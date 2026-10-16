@@ -192,37 +192,37 @@ Module UnivLoopChecking.
   Module LoopCheck := LoopChecking LS.
   Import LoopCheck.Impl.Abstract.
   Import LoopCheck.Impl.I.
-  Import Universes (valuation).
+  Import Levels (valuation).
   Import LoopCheck.
 
   Definition to_atom '(l, k) : LevelExpr.t := (l, Z.of_nat k).
 
-  Program Definition to_atoms (u : Universe.t) : NES.t :=
+  Program Definition to_atoms (u : UnivLvl.t) : NES.t :=
     {| NES.t_set := to_levelexprzset u |}.
   Next Obligation.
     destruct u. cbn.
     destruct (LevelExprZSet.is_empty _) eqn:he => //.
     apply LevelExprZSet.is_empty_spec in he.
-    assert (Universes.LevelExprSet.is_empty t_set0).
-    apply Universes.LevelExprSet.is_empty_spec. intros x hin.
+    assert (Levels.LevelExprSet.is_empty t_set0).
+    apply Levels.LevelExprSet.is_empty_spec. intros x hin.
     destruct x. eapply (he (t0, Z.of_nat n)).
     now apply to_levelexprzset_spec_1.
     congruence.
   Qed.
 
-  Lemma to_atoms_singleton l k  : to_atoms (Universe.singleton (l, k)) = NES.singleton (l, Z.of_nat k).
+  Lemma to_atoms_singleton l k  : to_atoms (UnivLvl.singleton (l, k)) = NES.singleton (l, Z.of_nat k).
   Proof.
     apply NES.equal_exprsets.
     rewrite /to_atoms //=.
   Qed.
 
-  Lemma to_atoms_add le u : to_atoms (Universe.add le u) = NES.add (to_atom le) (to_atoms u).
+  Lemma to_atoms_add le u : to_atoms (UnivLvl.add le u) = NES.add (to_atom le) (to_atoms u).
   Proof. apply NES.equal_exprsets => //=.
     move=> [l k].
     rewrite LevelExprSet.add_spec.
     split.
     - move/to_levelexprzset_spec_2 => [].
-      rewrite Universes.LevelExprSet.add_spec => -[<-|hin].
+      rewrite Levels.LevelExprSet.add_spec => -[<-|hin].
       * move=> pos.
         left. cbn. lia_f_equal.
       * move=> pos. right.
@@ -231,20 +231,20 @@ Module UnivLoopChecking.
     - move=> [eq|hin].
       destruct le; noconf eq.
       * apply to_levelexprzset_spec_1.
-        rewrite Universes.LevelExprSet.add_spec.
+        rewrite Levels.LevelExprSet.add_spec.
         now left.
       * apply to_levelexprzset_spec_2 in hin as [hin pos].
         have [k' eq] : exists z, Z.of_nat z = k. exists (Z.to_nat k).
         rewrite Z2Nat.id //. subst k.
         apply to_levelexprzset_spec_1.
         rewrite Nat2Z.id in hin.
-        rewrite Universes.LevelExprSet.add_spec. now right.
+        rewrite Levels.LevelExprSet.add_spec. now right.
   Qed.
 
-  Program Definition from_atoms (u : NES.t) : Universe.t :=
-    {| Universe.t_set := from_levelexprzset (NES.t_set u) |}.
+  Program Definition from_atoms (u : NES.t) : UnivLvl.t :=
+    {| UnivLvl.t_set := from_levelexprzset (NES.t_set u) |}.
   Next Obligation.
-    apply Universe.NES.not_Empty_is_empty => he.
+    apply UnivLvl.NES.not_Empty_is_empty => he.
     eapply (NES.not_Empty_is_empty u). apply t_ne.
     intros [] hin.
     apply from_levelexprzset_spec in hin. now apply he in hin.
@@ -252,16 +252,16 @@ Module UnivLoopChecking.
 
   Definition from_atom (le : LevelExprZ.t) := (le.1, Z.to_nat le.2).
 
-  Lemma from_atoms_singleton l k  : from_atoms (singleton (l, k)) = Universe.singleton (l, Z.to_nat k).
+  Lemma from_atoms_singleton l k  : from_atoms (singleton (l, k)) = UnivLvl.singleton (l, Z.to_nat k).
   Proof.
-    apply Universe.equal_exprsets.
+    apply UnivLvl.equal_exprsets.
     rewrite /from_atoms //=.
   Qed.
 
-  Lemma from_atoms_add le u : from_atoms (NES.add le u) = Universe.add (from_atom le) (from_atoms u).
-  Proof. apply Universe.equal_exprsets => //=.
+  Lemma from_atoms_add le u : from_atoms (NES.add le u) = UnivLvl.add (from_atom le) (from_atoms u).
+  Proof. apply UnivLvl.equal_exprsets => //=.
     move=> [l k].
-    rewrite Universes.LevelExprSet.add_spec.
+    rewrite Levels.LevelExprSet.add_spec.
     split.
     - move/from_levelexprzset_spec_2 => [] z.
       rewrite LevelExprZSet.add_spec => -[[<-|hin] eq]. subst k.
@@ -316,9 +316,9 @@ Module ZUnivConstraint.
         (compare_cont (ConstraintType.compare t t')
                     (LevelExprSet.compare l2 l2')).
 
-  Lemma universe_eq (x y : Universe.t) : Universe.t_set x = Universe.t_set y -> x = y.
+  Lemma universe_eq (x y : UnivLvl.t) : UnivLvl.t_set x = UnivLvl.t_set y -> x = y.
   Proof.
-    apply Universe.eq_univ.
+    apply UnivLvl.eq_univ.
   Qed.
 
   Lemma compare_spec x y
@@ -453,14 +453,14 @@ End ZUnivConstraint.
 
   Module Clauses := LoopCheck.Impl.I.Model.Model.Clauses.Clauses.
 
-  Definition U0 : Universe.t := Universe.make (Level.lzero, 0%nat).
-  Definition U1 : Universe.t := Universe.singleton LevelExpr.type1.
+  Definition U0 : UnivLvl.t := UnivLvl.make (Level.lzero, 0%nat).
+  Definition U1 : UnivLvl.t := UnivLvl.singleton LevelExpr.type1.
 
   Definition init_constraint_of_level l :=
     match l with
     | Level.lzero => None
-    | Level.level s => Some (U1, ConstraintType.Le, Universe.singleton (l, 0%nat))
-    | Level.lvar n => Some (U0, ConstraintType.Le, Universe.singleton (l, 0%nat))
+    | Level.level s => Some (U1, ConstraintType.Le, UnivLvl.singleton (l, 0%nat))
+    | Level.lvar n => Some (U0, ConstraintType.Le, UnivLvl.singleton (l, 0%nat))
     end.
 
   Definition declared_init_constraint_of_level l cstrs :=
@@ -490,7 +490,7 @@ End ZUnivConstraint.
 
   Lemma exists_to_atoms a u :
     LevelExprSet.Exists (fun lk : LevelExprSet.elt => a = lk) (to_atoms u) ->
-    Universes.LevelExprSet.Exists (fun lk => a = (fst lk, Z.of_nat (snd lk))) u.
+    Levels.LevelExprSet.Exists (fun lk => a = (fst lk, Z.of_nat (snd lk))) u.
   Proof.
     rewrite /to_atoms; cbn; move=> [] [l k] [] hin ->.
     move/to_levelexprzset_spec_2: hin => [] hin hpos.
@@ -499,7 +499,7 @@ End ZUnivConstraint.
   Qed.
 
   Lemma in_to_atoms a u :
-    LevelExprSet.In (a.1, Z.of_nat a.2) (to_atoms u) <-> Universes.LevelExprSet.In a u.
+    LevelExprSet.In (a.1, Z.of_nat a.2) (to_atoms u) <-> Levels.LevelExprSet.In a u.
   Proof.
     destruct a as [l k].
     rewrite /to_atoms //=.
@@ -510,20 +510,20 @@ End ZUnivConstraint.
   Qed.
 
   Lemma levels_in_to_atoms l u :
-    LevelSet.In l (NES.levels (to_atoms u)) <-> Universes.LevelSet.In l (Universe.levels u).
+    LevelSet.In l (NES.levels (to_atoms u)) <-> Levels.LevelSet.In l (UnivLvl.levels u).
   Proof.
     rewrite levels_spec.
     rewrite /in_to_atoms.
     split.
     - move=> [] k. move/to_levelexprzset_spec_2 => [] hin _.
-      apply Universe.levels_spec. now eexists.
-    - rewrite Universe.levels_spec => -[] k hin.
+      apply UnivLvl.levels_spec. now eexists.
+    - rewrite UnivLvl.levels_spec => -[] k hin.
       exists (Z.of_nat k). now rewrite (in_to_atoms (l, k)).
   Qed.
 
   Lemma exists_to_atoms_spec f u :
     LevelExprSet.Exists f (to_atoms u) <->
-    exists le, Universes.LevelExprSet.In le u /\ f (to_atom le).
+    exists le, Levels.LevelExprSet.In le u /\ f (to_atom le).
   Proof.
     rewrite /to_atoms //=; split; rewrite /LevelExprSet.Exists.
     - move=> [] [] l k [] /to_levelexprzset_spec_2 [] hin hpos hf.
@@ -532,8 +532,8 @@ End ZUnivConstraint.
       now apply to_levelexprzset_spec_1.
     Qed.
 
-  Lemma exists_to_atoms_2 a (u : Universe.t) :
-    Universes.LevelExprSet.Exists (fun lk => a = lk) u ->
+  Lemma exists_to_atoms_2 a (u : UnivLvl.t) :
+    Levels.LevelExprSet.Exists (fun lk => a = lk) u ->
     LevelExprSet.Exists (fun lk : LevelExprSet.elt => a = (lk.1, Z.to_nat lk.2)) (to_atoms u).
   Proof.
     rewrite /to_atoms; cbn; move=> [] [l k] [] hin ->.
@@ -829,14 +829,14 @@ End ZUnivConstraint.
 
   Definition univ_constraint_levels (c : UnivConstraint.t) :=
     let '(l, d, r) := c in
-    LevelSet.union (Universe.levels l) (Universe.levels r).
+    LevelSet.union (UnivLvl.levels l) (UnivLvl.levels r).
 
   Lemma declared_univ_cstr_levels_spec ls c :
-    declared_univ_cstr_levels ls c <->
+    declared_ulvl_cstr_levels ls c <->
     univ_constraint_levels c ⊂_lset ls.
   Proof.
     destruct c as [[l d] r].
-    rewrite /declared_univ_cstr_levels /univ_constraint_levels.
+    rewrite /declared_ulvl_cstr_levels /univ_constraint_levels.
     split.
     - move=> [] hl hr l'.
       rewrite LevelSet.union_spec. firstorder.
@@ -871,7 +871,7 @@ End ZUnivConstraint.
   Qed.
 
   Lemma ndecl_nin_levels ls c :
-    declared_univ_cstr_levels ls c <->
+    declared_ulvl_cstr_levels ls c <->
     clauses_levels (LoopCheck.to_clauses (to_constraint c)) ⊂_lset ls.
   Proof.
     rewrite declared_univ_cstr_levels_spec.
@@ -882,7 +882,7 @@ End ZUnivConstraint.
   Qed.
 
   Lemma enforce_not_none m c : enforce m c <> None <->
-    declared_univ_cstr_levels (LoopCheck.levels (model m)) c.
+    declared_ulvl_cstr_levels (LoopCheck.levels (model m)) c.
   Proof.
     have := @LoopCheck.enforce_not_None (model m) (to_constraint c).
     rewrite /enforce.
@@ -896,7 +896,7 @@ End ZUnivConstraint.
   Qed.
 
   Lemma enforce_None m c :
-    enforce m c = None <-> ~ declared_univ_cstr_levels (LoopCheck.levels m.(model)) c.
+    enforce m c = None <-> ~ declared_ulvl_cstr_levels (LoopCheck.levels m.(model)) c.
   Proof.
     rewrite /enforce.
     destruct inspect as [[[] | ] eq]. simpl.
@@ -921,7 +921,7 @@ End ZUnivConstraint.
     - clear H Heqcall. reflexivity.
   Qed.
 
-  Definition valuation_to_Z (v : Universes.valuation) : Level.t -> Z :=
+  Definition valuation_to_Z (v : Levels.valuation) : Level.t -> Z :=
     fun l => Z.of_nat (val v l).
 
   Lemma positive_valuation_to_Z v :
@@ -933,10 +933,10 @@ End ZUnivConstraint.
   Existing Instance Zopt_semi.
 
   Lemma interp_nes_valuation_to_Z_to_atoms v u :
-    interp_nes (valuation_to_Z v) (to_atoms u) = Z.of_nat (Universes.val v u).
+    interp_nes (valuation_to_Z v) (to_atoms u) = Z.of_nat (Levels.val v u).
   Proof.
     move: u.
-    apply: Universe.elim.
+    apply: UnivLvl.elim.
     - intros [l k]; rewrite to_atoms_singleton interp_nes_singleton //= val_singleton //=.
       rewrite /valuation_to_Z; cbn; lia_f_equal.
     - intros [l k] x hx hnin.
@@ -1069,8 +1069,8 @@ End ZUnivConstraint.
 
   Lemma enforce_constraints_None {m cstrs} :
     enforce_constraints m cstrs = None ->
-    ~ (declared_univ_cstrs_levels (levels m) cstrs) \/
-    ~ (exists v : Universes.valuation, satisfies v (UnivConstraintSet.union cstrs (constraints m))).
+    ~ (declared_ulvl_cstrs_levels (levels m) cstrs) \/
+    ~ (exists v : Levels.valuation, satisfies v (UnivConstraintSet.union cstrs (constraints m))).
   Proof.
     funelim (enforce_constraints m cstrs) => //= _.
     - right. move=> [v /satisfies_union [satc satm]].
@@ -1124,7 +1124,7 @@ End ZUnivConstraint.
         rewrite /to_atoms //=.
       * clsets.
       * move/Clauses.singleton_spec => -> //=.
-        left. f_equal. unfold LevelExprSet.elt, Universes.Level.t.
+        left. f_equal. unfold LevelExprSet.elt, Levels.Level.t.
         f_equal. apply equal_exprsets. rewrite /to_atoms //=.
     - intros l. cbn. unfold flip.
       rewrite Clauses.add_spec. cbn.
@@ -1136,7 +1136,7 @@ End ZUnivConstraint.
         rewrite /to_atoms //=.
       * clsets.
       * move/Clauses.singleton_spec => -> //=.
-        left. f_equal. unfold LevelExprSet.elt, Universes.Level.t.
+        left. f_equal. unfold LevelExprSet.elt, Levels.Level.t.
         f_equal. apply equal_exprsets. rewrite /to_atoms //=.
   Qed.
 
@@ -1165,7 +1165,7 @@ End ZUnivConstraint.
     end).
     pose P := fun ls f => forall l : LevelSet.elt,
       LevelSet.In l ls ->
-      forall c : (Universe.t × ConstraintType.t_) × Universe.t,
+      forall c : (UnivLvl.t × ConstraintType.t_) × UnivLvl.t,
       init_constraint_of_level l = Some c -> UnivConstraintSet.In c f.
     change (P ls (LevelSet.fold fn ls UnivConstraintSet.empty)).
     eapply LevelSetProp.fold_rec; subst P; cbn in *.
@@ -1431,12 +1431,12 @@ End ZUnivConstraint.
       now rewrite hd.
   Qed. *)
 
-  Definition to_valuation (v : Level.t -> nat) : Universes.valuation :=
+  Definition to_valuation (v : Level.t -> nat) : Levels.valuation :=
     {| valuation_mono := fun s => Pos.of_nat (v (Level.level s));
        valuation_poly := fun i => v (Level.lvar i);
     |}.
 
-  Definition of_valuation V (v : Universes.valuation) : LevelMap.t nat :=
+  Definition of_valuation V (v : Levels.valuation) : LevelMap.t nat :=
     let add_val l := LevelMap.add l (val v l) in
     LevelSet.fold add_val V (LevelMap.empty _).
 
@@ -1461,61 +1461,61 @@ End ZUnivConstraint.
     destruct l => //.
     - rewrite eqb_refl //= /to_Z_val; cbn. now move => ->.
     - cbn. rewrite /to_Z_val => hin. hnf in hin.
-      change (Level.level t0) with (Universes.Level.level t0). lia.
+      change (Level.level t0) with (Levels.Level.level t0). lia.
     - cbn. unfold to_Z_val; cbn. lia.
   Qed.
 
-  Lemma interp_nes_to_atoms {V v} (u : Universe.t) :
+  Lemma interp_nes_to_atoms {V v} (u : UnivLvl.t) :
     wf_valuation V v ->
-    LevelSet.Subset (Universe.levels u) V ->
-    interp_nes (to_Z_val v) (to_atoms u) = Z.of_nat (Universes.val (to_valuation v) u).
+    LevelSet.Subset (UnivLvl.levels u) V ->
+    interp_nes (to_Z_val v) (to_atoms u) = Z.of_nat (Levels.val (to_valuation v) u).
   Proof.
     move: u.
-    apply: Universe.elim.
+    apply: UnivLvl.elim.
     - intros [l k] => //= hin.
       rewrite to_atoms_singleton interp_nes_singleton.
-      rewrite val_singleton Universe.levels_singleton => hwf.
+      rewrite val_singleton UnivLvl.levels_singleton => hwf.
       rewrite (interp_prem_to_atom V (l, k)) //.
       cbn in *; lsets.
     - move=> le x eq nin wf. specialize (eq wf).
       rewrite to_atoms_add interp_nes_add val_add.
-      rewrite Universe.levels_add => hincl.
+      rewrite UnivLvl.levels_add => hincl.
       forward eq by lsets.
       rewrite (interp_prem_to_atom V) //. cbn in *. apply hincl. rsets. now left.
-      cbn. rewrite eq. unfold Universes.LevelExpr.t.
+      cbn. rewrite eq. unfold Levels.LevelExpr.t.
       lia.
   Qed.
 
-  Lemma clauses_sem_val {V v} {l r : Universe.t} :
+  Lemma clauses_sem_val {V v} {l r : UnivLvl.t} :
     wf_valuation V v ->
-    LevelSet.Subset (Universe.levels l) V ->
-    LevelSet.Subset (Universe.levels r) V ->
+    LevelSet.Subset (UnivLvl.levels l) V ->
+    LevelSet.Subset (UnivLvl.levels r) V ->
     clauses_sem (to_Z_val v) (clauses_of_le (to_atoms l) (to_atoms r)) ->
-    Universes.val (to_valuation v) l <=
-    Universes.val (to_valuation v) r.
+    Levels.val (to_valuation v) l <=
+    Levels.val (to_valuation v) r.
   Proof.
     move=> wf decll declr.
     move/clauses_sem_clauses_of_le.
     have he := @interp_nes_to_atoms V v l wf decll.
     have he' := @interp_nes_to_atoms V v r wf declr.
-    cbn in *. unfold Universes.LevelExpr.t in *. lia.
+    cbn in *. unfold Levels.LevelExpr.t in *. lia.
   Qed.
 
-  Lemma clauses_sem_val_in_clauses {V v} {l r : Universe.t} :
+  Lemma clauses_sem_val_in_clauses {V v} {l r : UnivLvl.t} :
     wf_valuation V v ->
     clauses_sem (to_Z_val v) (to_atoms l ⋞ to_atoms r) ->
-    Universe.levels l ⊂_lset V ->
-    Universe.levels r ⊂_lset V ->
-    Universes.val (to_valuation v) l <= Universes.val (to_valuation v) r.
+    UnivLvl.levels l ⊂_lset V ->
+    UnivLvl.levels r ⊂_lset V ->
+    Levels.val (to_valuation v) l <= Levels.val (to_valuation v) r.
   Proof.
     move=> wf cls incl incl'.
     eapply clauses_sem_val; tea; etransitivity.
   Qed.
 
-  Lemma declared_clauses_levels {m} {l r : Universe.t} {d} :
+  Lemma declared_clauses_levels {m} {l r : UnivLvl.t} {d} :
     LoopCheck.to_clauses (to_constraint (l, d, r)) ⊂_clset Impl.Abstract.clauses m ->
-    Universe.levels l ⊂_lset (Impl.Abstract.levels m) /\
-    Universe.levels r ⊂_lset (Impl.Abstract.levels m).
+    UnivLvl.levels l ⊂_lset (Impl.Abstract.levels m) /\
+    UnivLvl.levels r ⊂_lset (Impl.Abstract.levels m).
   Proof.
     intros; split.
     1-2:etransitivity; [|apply clauses_levels_declared].
@@ -1602,30 +1602,30 @@ End ZUnivConstraint.
   Qed.
 
   Lemma to_of_valuation_univ V v :
-    forall u : Universe.t, LevelSet.Subset (Universe.levels u) V ->
+    forall u : UnivLvl.t, LevelSet.Subset (UnivLvl.levels u) V ->
     val (to_valuation (to_val (of_valuation V v))) u = val v u.
   Proof.
-    apply: Universe.NES.elim.
+    apply: UnivLvl.NES.elim.
     - move=> le incl.
       cbn.
       rewrite to_of_valuation.
       apply incl.
-      rewrite Universe.levels_spec. exists le.2.
-      now destruct le; apply Universes.LevelExprSet.singleton_spec.
+      rewrite UnivLvl.levels_spec. exists le.2.
+      now destruct le; apply Levels.LevelExprSet.singleton_spec.
       reflexivity.
     - move=> le u hincl hnin hincl'.
-      have hl : Universe.levels u ⊂_lset V.
+      have hl : UnivLvl.levels u ⊂_lset V.
       { intros ? hin. apply hincl'.
-        rewrite Universe.levels_spec in hin.
+        rewrite UnivLvl.levels_spec in hin.
         destruct hin as [k hin].
-        rewrite Universe.levels_spec. exists k.
-        rewrite Universes.LevelExprSet.add_spec. now right. }
+        rewrite UnivLvl.levels_spec. exists k.
+        rewrite Levels.LevelExprSet.add_spec. now right. }
       rewrite !val_add // hincl //.
       forward hincl by assumption.
       rewrite to_of_valuation //.
       apply hincl'.
-      rewrite Universe.levels_spec. exists le.2.
-      rewrite Universes.LevelExprSet.add_spec. now left; destruct le.
+      rewrite UnivLvl.levels_spec. exists le.2.
+      rewrite Levels.LevelExprSet.add_spec. now left; destruct le.
   Qed.
 
   Lemma clauses_levels_mon {cls cls'} :
@@ -1666,7 +1666,7 @@ End ZUnivConstraint.
     transitivity (Z.of_nat (val v l)).
     rewrite interp_level_of_valuation.
     { apply hlev; cbn.
-      eapply LevelSet.union_spec; left. eapply Universe.levels_spec.
+      eapply LevelSet.union_spec; left. eapply UnivLvl.levels_spec.
       now eexists. }
     have vle := val_In_le l v _ inl'. cbn in vle.
     cbn; u; lia.
@@ -1745,7 +1745,7 @@ End ZUnivConstraint.
 
   Section interp_nat.
     Import Semilattice.
-    Import -(notations) Universe.
+    Import -(notations) UnivLvl.
     Context {S : Type} {SL : Semilattice S nat}.
     Context (v : Level.t -> S).
 
@@ -1820,7 +1820,7 @@ End ZUnivConstraint.
   Qed.
 
 
-  Lemma to_valuation_val V (v : Level.t -> nat) (l : Universes.Level.t) :
+  Lemma to_valuation_val V (v : Level.t -> nat) (l : Levels.Level.t) :
     wf_valuation V v ->
     LevelSet.In l V ->
     v l = val (to_valuation v) l.
@@ -1830,25 +1830,25 @@ End ZUnivConstraint.
     cbn. lia.
   Qed.
 
-  Hint Rewrite Universe.levels_singleton : set_specs.
+  Hint Rewrite UnivLvl.levels_singleton : set_specs.
 
   (** Interpretation in the semilattice of natural numbers *)
-  Lemma interp_nes_val {V} (v : Level.t -> nat) (u : Universe.t) :
-    Universe.levels u ⊂_lset V ->
+  Lemma interp_nes_val {V} (v : Level.t -> nat) (u : UnivLvl.t) :
+    UnivLvl.levels u ⊂_lset V ->
     wf_valuation V v ->
-    Universe.interp_nes v u = Universes.val (to_valuation v) u.
+    UnivLvl.interp_nes v u = Levels.val (to_valuation v) u.
   Proof.
-    move: u. refine (Universe.interp_nes_elim v (fun u i => _ -> _ -> i = val (to_valuation v) u) _ _ _).
+    move: u. refine (UnivLvl.interp_nes_elim v (fun u i => _ -> _ -> i = val (to_valuation v) u) _ _ _).
     - intros [l k]; rewrite val_singleton //= /val; rsets. cbn in *.
-      rewrite /Universe.interp_expr (to_valuation_val V) //; cbn. apply H; lsets.
+      rewrite /UnivLvl.interp_expr (to_valuation_val V) //; cbn. apply H; lsets.
     - move=>[l k] u k' ih hnin.
-      rewrite Universe.levels_add //= => hincl wfv.
+      rewrite UnivLvl.levels_add //= => hincl wfv.
       rewrite val_add; cbn. rewrite (to_valuation_val V) //; cbn. lsets.
       forward ih. lsets. specialize (ih wfv). lia.
   Qed.
 
   Lemma interp_univ_cstr_nat V {v} cl :
-    wf_valuation V v -> declared_univ_cstr_levels V cl ->
+    wf_valuation V v -> declared_ulvl_cstr_levels V cl ->
     interp_univ_cstr (to_Z_val v) cl <-> interp_nat_cstr v cl.
   Proof.
     move=> wfv.
@@ -1859,7 +1859,7 @@ End ZUnivConstraint.
 
   Lemma interp_univ_cstrs_nat V v cl :
     wf_valuation V v ->
-    UnivConstraintSet.For_all (declared_univ_cstr_levels V) cl ->
+    UnivConstraintSet.For_all (declared_ulvl_cstr_levels V) cl ->
     interp_univ_cstrs (to_Z_val v) cl <-> interp_cstrs v cl.
   Proof.
     move=> wfV hcl.
@@ -1904,15 +1904,15 @@ End ZUnivConstraint.
     Context (v' : Level.t -> nat).
     Context (hv : forall l, v l = Z.of_nat (v' l)).
 
-    Lemma interp_nes_equiv u : interp_nes v (to_atoms u) = Z.of_nat (Universe.interp_nes v' u).
+    Lemma interp_nes_equiv u : interp_nes v (to_atoms u) = Z.of_nat (UnivLvl.interp_nes v' u).
     Proof.
-      move: u; apply: Universe.elim.
+      move: u; apply: UnivLvl.elim.
       - intros [l k]. rewrite to_atoms_singleton
-          interp_nes_singleton Universe.interp_nes_singleton /interp_expr //=.
+          interp_nes_singleton UnivLvl.interp_nes_singleton /interp_expr //=.
         rewrite (hv l). lia.
       - intros [l k] u he hnin.
         rewrite to_atoms_add
-          interp_nes_add Universe.interp_nes_add /interp_expr //= he.
+          interp_nes_add UnivLvl.interp_nes_add /interp_expr //= he.
         rewrite (hv l). lia.
     Qed.
 
@@ -1954,7 +1954,7 @@ End ZUnivConstraint.
     forall l, LevelSet.In l V -> exists x, v l = Some x.
 
   Theorem check_completeness {m : univ_model} {c} :
-    declared_univ_cstr_levels (levels m) c ->
+    declared_ulvl_cstr_levels (levels m) c ->
     check m c <-> m ⊩Z c.
   Proof.
     intros hwf.
@@ -1966,7 +1966,7 @@ End ZUnivConstraint.
   Qed.
 
   Theorem check_nat_completeness {m : univ_model} {c} :
-    declared_univ_cstr_levels (levels m) c ->
+    declared_ulvl_cstr_levels (levels m) c ->
     check m c <-> m ⊩𝐍 c.
   Proof.
     intros hwf.
@@ -2041,7 +2041,7 @@ End ZUnivConstraint.
   Qed.
 
   Lemma declared_cstrs {m : univ_model} :
-    UnivConstraintSet.For_all (declared_univ_cstr_levels (levels m)) (constraints m).
+    UnivConstraintSet.For_all (declared_ulvl_cstr_levels (levels m)) (constraints m).
   Proof.
     intros cl hin. destruct cl as [[l d] r]. cbn. split.
     transitivity (univ_constraint_levels (l, d, r)); cbn; try lsets.
