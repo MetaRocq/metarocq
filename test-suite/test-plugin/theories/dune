@@ -1,0 +1,7 @@
+(rocq.theory
+ (name MetaRocq.TestPlugin)
+ (package rocq-metarocq-test-suite)
+ (plugins rocq-metarocq-test-suite.test-plugin)
+ (theories
+  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
+  MetaRocq.Template))
