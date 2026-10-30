@@ -10,8 +10,8 @@
   wasmcert,
   coqprime,
   compcert,
-  metarocq-erasure-plugin,
-  metarocq-safechecker-plugin,
+  metarocq-erasure,
+  metarocq-safechecker,
   ExtLib,
   version ? null,
 }:
@@ -36,8 +36,8 @@ mkCoqDerivation {
     coqprime
     compcert
     ExtLib
-    metarocq-erasure-plugin
-    metarocq-safechecker-plugin
+    metarocq-erasure
+    metarocq-safechecker
   ];
 
   patchPhase = ''
