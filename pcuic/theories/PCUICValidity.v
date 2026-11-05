@@ -34,7 +34,7 @@ Section Validity.
 
   Hint Resolve isType_weaken_full : pcuic.
 
-  Lemma isType_extends (Σ : global_env) (Σ' : global_env) (φ : universes_decl) :
+  Lemma isType_extends (Σ : global_env) (Σ' : global_env) (φ : ulvls_decl) :
     wf Σ -> wf Σ' ->
     extends Σ Σ' ->
     forall Γ : context,
@@ -45,22 +45,22 @@ Section Validity.
     eapply weaken_env_prop_typing; cbn; tas. 3: eassumption. all: assumption.
   Qed.
 
-  Lemma isType_Sort_inv {Σ : global_env_ext} {Γ s} : wf Σ -> isType Σ Γ (tSort s) -> wf_sort Σ s.
+  Lemma isType_Univ_inv {Σ : global_env_ext} {Γ s} : wf Σ -> isType Σ Γ (tUniv s) -> wf_univ Σ s.
   Proof using Type.
     intros wfΣ (_ & u & Hu & _).
-    now eapply inversion_Sort in Hu as [? [? ?]].
+    now eapply inversion_Univ in Hu as [? [? ?]].
   Qed.
 
   Lemma isWfArity_subst_instance_decl {Σ Γ T c decl u} :
     wf Σ.1 ->
     lookup_env Σ.1 c = Some decl ->
-    isWfArity (Σ.1, universes_decl_of_decl decl) Γ T ->
-    consistent_instance_ext Σ (universes_decl_of_decl decl) u ->
+    isWfArity (Σ.1, ulvls_decl_of_decl decl) Γ T ->
+    consistent_instance_ext Σ (ulvls_decl_of_decl decl) u ->
     isWfArity Σ (subst_instance u Γ) (subst_instance u T).
   Proof using Type.
     destruct Σ as [Σ φ]. intros X X0 [isTy [ctx [s eq]]] X1.
     split. eapply isType_subst_instance_decl; eauto.
-    exists (subst_instance u ctx), (subst_instance_sort u s).
+    exists (subst_instance u ctx), (subst_instance_univ u s).
     rewrite (subst_instance_destArity []) eq. intuition auto.
   Qed.
 
@@ -75,7 +75,7 @@ Section Validity.
   Qed.
 
   Notation type_ctx := (type_local_ctx (lift_typing typing)).
-  Lemma type_ctx_wf_univ Σ Γ Δ s : type_ctx Σ Γ Δ s -> wf_sort Σ s.
+  Lemma type_ctx_wf_univ Σ Γ Δ s : type_ctx Σ Γ Δ s -> wf_univ Σ s.
   Proof using Type.
     induction Δ as [|[na [b|] ty]]; simpl; auto with pcuic.
   Qed.
@@ -147,13 +147,13 @@ Section Validity.
 
   Lemma validity_wf_local {Σ} Γ Δ:
     All_local_rel (lift_typing typing Σ) Γ Δ ->
-    ∑ xs, sorts_local_ctx (lift_typing typing) Σ Γ Δ xs.
+    ∑ xs, univs_local_ctx (lift_typing typing) Σ Γ Δ xs.
   Proof using Type.
     induction 1.
     - exists []; cbn; auto.
     - destruct IHX as [xs Hxs].
       eexists (_ :: xs). cbn. split; auto.
-      unshelve eapply lift_sorting_extract; tea.
+      unshelve eapply lift_univing_extract; tea.
     - destruct IHX as [xs Hxs].
       exists xs; cbn. split; auto.
   Qed.
@@ -167,13 +167,13 @@ Section Validity.
 
   Theorem validity_env :
     env_prop (fun Σ Γ t T => isType Σ Γ T)
-      (fun Σ Γ j => lift_sorting (fun _ T => isType Σ Γ T) (fun _ s => wf_sort Σ s) j)
+      (fun Σ Γ j => lift_univing (fun _ T => isType Σ Γ T) (fun _ s => wf_univ Σ s) j)
       (fun Σ Γ => wf_local Σ Γ).
   Proof using Type.
     apply typing_ind_env; intros; rename_all_hyps.
 
-    - apply lift_sorting_impl with (1 := X) => ?? [] HT //.
-      apply/isType_Sort_inv.
+    - apply lift_univing_impl with (1 := X) => ?? [] HT //.
+      apply/isType_Univ_inv.
 
     - assumption.
 
@@ -181,34 +181,34 @@ Section Validity.
       destruct (All_local_env_nth_error X heq_nth_error) as (_ & s & Hs & _).
       eapply isType_lift; eauto.
       1: now apply nth_error_Some_length in heq_nth_error.
-      now eapply has_sort_isType.
+      now eapply has_univ_isType.
 
     - (* Universe *)
-      eapply has_sort_isType with (s := Sort.super (Sort.super u)).
+      eapply has_univ_isType with (s := Universe.super (Universe.super u)).
       constructor; auto.
-      now apply wf_sort_super.
+      now apply wf_univ_super.
 
     - (* Product *)
-      eapply has_sort_isType.
-      apply unlift_TypUniv in X1; eapply isType_Sort_inv in X3; auto.
+      eapply has_univ_isType.
+      apply unlift_TypUniv in X1; eapply isType_Univ_inv in X3; auto.
       econstructor; eauto.
-      now apply wf_sort_product.
+      now apply wf_univ_product.
 
     - (* Lambda *)
-      eapply lift_sorting_ex_it_impl_gen with X3 => // Hs.
-      pose proof (lift_sorting_extract X0).
+      eapply lift_univing_ex_it_impl_gen with X3 => // Hs.
+      pose proof (lift_univing_extract X0).
       eexists; split; constructor; eauto.
 
     - (* Let *)
-      apply lift_sorting_it_impl_gen with X3 => // Hs.
+      apply lift_univing_it_impl_gen with X3 => // Hs.
       eapply type_Cumul.
       eapply type_LetIn; eauto.  econstructor; pcuic.
       eapply convSpec_cumulSpec, red1_cumulSpec; constructor.
 
     - (* Application *)
-      apply lift_sorting_it_impl_gen with X3 => // Hs'.
-      move: (typing_wf_sort wf Hs') => wfs.
-      eapply (substitution0 (n := na) (T := tSort _)); eauto.
+      apply lift_univing_it_impl_gen with X3 => // Hs'.
+      move: (typing_wf_univ wf Hs') => wfs.
+      eapply (substitution0 (n := na) (T := tUniv _)); eauto.
       apply inversion_Prod in Hs' as [na' [s1 [s2 [Hs Hle]]]]; tas.
       eapply (weakening_ws_cumul_pb (pb:=Cumul) (Γ' := []) (Γ'' := [vass na A])) in Hle; pcuic.
       simpl in Hle.
@@ -217,11 +217,11 @@ Section Validity.
       eapply into_ws_cumul_pb => //.
       all:eauto with fvs.
       do 2 constructor.
-      apply leq_sort_product.
+      apply leq_univ_product.
 
     - (* Constant *)
       eapply declared_constant_inv in wf as Hc; eauto.
-      apply lift_sorting_forget_body, lift_sorting_forget_rel in Hc.
+      apply lift_univing_forget_body, lift_univing_forget_rel in Hc.
       eapply isType_weakening; eauto.
       unshelve eapply declared_constant_to_gen in H; eauto.
       eapply isType_subst_instance_decl with (Γ:=[]); eauto. simpl.
@@ -241,7 +241,6 @@ Section Validity.
       pose proof (on_ctype onc) as Hc.
       apply isTypeRel_isType in Hc.
       eapply lift_typing_fu_impl with (f := fun t => _ (_ t)) (1 := Hc) => //= ?? Hs.
-      2: now eapply relevance_subst_opt.
       eapply instantiate_minductive in Hs; eauto.
       2:(destruct isdecl as [[] ?]; eauto).
       simpl in Hs.
@@ -251,7 +250,7 @@ Section Validity.
       now rewrite app_context_nil_l.
 
     - (* Case predicate application *)
-      assert (cu : consistent_instance_ext Σ (ind_universes mdecl) (puinst p)).
+      assert (cu : consistent_instance_ext Σ (ind_ulvls mdecl) (puinst p)).
       { eapply (isType_mkApps_Ind_inv wf isdecl) in X7 as [parsubst [argsubst Hind]];
         repeat intuition auto. }
       eassert (ctx_inst Σ Γ _ (List.rev _)).
@@ -262,16 +261,16 @@ Section Validity.
       now apply (on_minductive_wf_params_indices_inst isdecl _ cu).
       eapply spine_subst_smash in X6; tea.
       destruct (on_declared_inductive isdecl) as [onmind oib].
-      rewrite /ptm. eapply has_sort_isType with (s := ps).
+      rewrite /ptm. eapply has_univ_isType with (s := ps).
       eapply type_mkApps; eauto.
       eapply type_it_mkLambda_or_LetIn; tea.
-      have typred : isType Σ Γ (it_mkProd_or_LetIn predctx (tSort ps)).
+      have typred : isType Σ Γ (it_mkProd_or_LetIn predctx (tUniv ps)).
       { eapply All_local_env_app_inv in X2 as [_ onp].
         eapply validity_wf_local in onp as [xs Hs].
-        eapply has_sort_isType.
-        eapply type_it_mkProd_or_LetIn_sorts; tea.
+        eapply has_univ_isType.
+        eapply type_it_mkProd_or_LetIn_univs; tea.
         exact X3.2.π2.1. }
-      have wfps : wf_sort Σ ps.
+      have wfps : wf_univ Σ ps.
       { pcuic. }
       eapply typing_spine_strengthen; tea.
       2:{ rewrite /predctx /case_predicate_context /case_predicate_context_gen.
@@ -279,7 +278,7 @@ Section Validity.
           2:{ red.
               instantiate (1 :=
                 it_mkProd_or_LetIn (pre_case_predicate_context_gen ci mdecl idecl (pparams p) (puinst p))
-                    (tSort ps)).
+                    (tUniv ps)).
             eapply PCUICEquality.eq_term_leq_term.
             eapply eq_term_set_binder_name. 2:reflexivity.
             now eapply wf_pre_case_predicate_context_gen. }
@@ -306,7 +305,6 @@ Section Validity.
         lenpars lenargs cu]]]; eauto.
       2:eapply isdecl.p1.
       eapply lift_typing_fu_impl with (f := fun t => _ (_ t)) (1 := isdecl') => // ?? Hs.
-      2: now eapply relevance_subst_opt.
       unshelve epose proof (isdecl_ := declared_projection_to_gen isdecl); eauto.
       eapply (typing_subst_instance_decl _ _ _ _ _ _ _ wf isdecl_.p1.p1.p1) in Hs; eauto.
       simpl in Hs.
@@ -338,13 +336,14 @@ Section Validity.
 
     - (* Primitive *)
       depelim X0; depelim X1; simp prim_type; cbn in *.
-      1-3:destruct H1 as [hty hbod huniv]; eapply has_sort_isType with (s := _@[[]]); change (tSort ?s@[[]]) with (tSort s)@[[]];
+      1-3:destruct H1 as [hty hbod huniv]; eapply has_univ_isType with (s := _@[[]]); change (tUniv ?s@[[]]) with (tUniv s)@[[]];
           rewrite <- hty; refine (type_Const _ _ _ [] _ wfΓ H0 _); rewrite huniv //.
-      set (s := sType (array_universe a)).
+      set (s := uType (array_ulvl a)).
       destruct H1 as [hty' hbod huniv].
-      eapply has_sort_isType with s.
-      eapply (type_App _ _ _ _ (tSort s) (tSort s)); tea; cycle 1.
-      + eapply (type_Const _ _ _ [array_universe a]) in H0; tea. rewrite hty' in H0. cbn in H0.
+      eapply has_univ_isType with s.
+      eapply (type_App _ _ _ _ (tUniv s) (tUniv s)); tea; cycle 1.
+      + eapply (type_Const _ _ _ [array_ulvl a]) in H0; tea. rewrite hty' in H0.
+        cbn in H0; unfold subst_instance_univ in H0; cbn in H0.
         rewrite subst_instance_level_expr_0 in H0. exact H0.
         red. rewrite huniv. simpl. rtoProp; intuition eauto. eapply LevelSet.subset_spec, subset_levels. eapply wfl.
         cbn. red. destruct check_univs => //. red. red. intros v H c. ucsets.
@@ -354,7 +353,7 @@ Section Validity.
         all: apply relevance_super.
 
     - (* Conv *)
-      now eapply has_sort_isType with (s := s).
+      now eapply has_univ_isType with (s := s).
   Qed.
 
 End Validity.
@@ -367,7 +366,7 @@ Defined.
 
 Lemma wf_local_validity `{cf : checker_flags} {Σ} {wfΣ : wf Σ} Γ Δ :
   wf_local Σ (Γ ,,, Δ) ->
-  ∑ us, sorts_local_ctx (lift_typing typing) Σ Γ Δ us.
+  ∑ us, univs_local_ctx (lift_typing typing) Σ Γ Δ us.
 Proof.
   move=> wfΓΔ.
   apply: validity_wf_local.
