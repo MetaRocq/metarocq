@@ -1397,8 +1397,11 @@ Definition string_of_univ (u : Universe.t) :=
   | sType => "Type(" ^ string_of_ulvl (ulvl u) ^ ")"
   end.
 
-Definition string_of_universe_instance u :=
+Definition string_of_universe_level_instance (u : LevelInstance.t) :=
   string_of_list string_of_level u.
+
+Definition string_of_universe_instance u :=
+  string_of_list string_of_ulvl u.
 
 Inductive ulvls_entry :=
 | Monomorphic_entry (ctx : ContextSet.t)
@@ -1426,7 +1429,7 @@ Definition abstract_instance decl :=
 Definition print_universe_instance u :=
   match u with
   | [] => ""
-  | _ => "@{" ^ print_list string_of_level " " u ^ "}"
+  | _ => "@{" ^ print_list string_of_ulvl " " u ^ "}"
   end.
 
 Definition print_lset t :=
