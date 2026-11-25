@@ -496,7 +496,7 @@ Section TypedPipelineTheorem.
   Variable expt : PCUICEtaExpand.expanded Σ.1 [] t.
   Variable v : PCUICAst.term.
   Variable i : inductive.
-  Variable u : Universes.Instance.t.
+  Variable u : Levels.Instance.t.
   Variable args : list PCUICAst.term.
   Variable Normalisation :
     (forall Σ, PCUICTyping.wf_ext Σ -> PCUICSN.NormalizationIn Σ).
