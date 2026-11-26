@@ -73,6 +73,7 @@ Extract
 EEtaExpanded
 EInlining
 EBeta
+EBetaCorrect
 ERemoveParams
 ErasureFunction
 ErasureFunctionProperties

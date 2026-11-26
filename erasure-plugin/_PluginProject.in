@@ -140,6 +140,8 @@ src/eInlining.mli
 src/eInlining.ml
 src/eBeta.mli
 src/eBeta.ml
+src/eBetaCorrect.mli
+src/eBetaCorrect.ml
 src/eProgram.mli
 src/eProgram.ml
 src/eInlineProjections.mli

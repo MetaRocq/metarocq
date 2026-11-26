@@ -7,6 +7,7 @@ From MetaRocq.PCUIC Require PCUICAst PCUICAstUtils PCUICProgram.
 From MetaRocq.SafeChecker Require Import PCUICErrors PCUICWfEnvImpl.
 From MetaRocq.Erasure Require EAstUtils ErasureFunction ErasureCorrectness EPretty Extract.
 From MetaRocq.Erasure Require Import EProgram EBeta ERemapInductives.
+From MetaRocq.Erasure.Optimizations Require EBetaCorrect.
 From MetaRocq.ErasurePlugin Require Import ETransform.
 From MetaRocq.ErasurePlugin.transforms Require Import GuardedToUnguardedFix
   RebuildWfEnv RemoveParams RemoveMatchOnBox InlineProjections
@@ -144,8 +145,8 @@ Program Definition optional_unsafe_transforms econf :=
        forget_inductive_extraction_info_transformation efl' final_wcbv_flags) ▷
   (* Heuristically do it twice for more beta-normal terms *)
   ETransform.optional_self_transform passes.(betared)
-    (betared_transformation efl' final_wcbv_flags ▷
-     betared_transformation efl' final_wcbv_flags).
+    (EBetaCorrect.betared_transformation efl' (hasapp := eq_refl) ▷
+     EBetaCorrect.betared_transformation efl' (hasapp := eq_refl)).
 
 Next Obligation.
   destruct (enable_unsafe econf) as [[] [] []] eqn:heq; cbn in * => //; intuition auto.
