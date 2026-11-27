@@ -81,6 +81,20 @@ let reduce_fix_types_opt =
   | None ->
     match declare_bool_option_and_ref ~key ~value:false () with { get } -> get
 
+(* Restrict the quoted universe graph to the universes of the quoted terms
+   (on by default). Unset, the whole universe graph is quoted. *)
+let restrict_universes_opt =
+  let open Goptions in
+  let key = ["MetaRocq"; "Quote"; "Restrict"; "Universes"] in
+  match get_option_value key with
+  | Some get -> fun () ->
+      begin match get () with
+      | BoolValue b -> b
+      | _ -> assert false
+      end
+  | None ->
+    match declare_bool_option_and_ref ~key ~value:true () with { get } -> get
+
 let debug (m : unit ->Pp.t) =
   if debug_opt () then
     Feedback.(msg_debug (m ()))
