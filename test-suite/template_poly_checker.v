@@ -43,6 +43,28 @@ Definition list_arg (f : Type -> Type) := f nat.
 Definition list_arg_list := list_arg list.
 MetaRocq SafeCheck list_arg_list.
 
+(** Applications to all the template parameters are eta-expanded to full
+    applications, which the safe checker (without eta) then identifies with
+    their explicit eta-expansions. *)
+Definition eq_part (P : (nat -> Prop) -> Prop) (H : P (@eq nat 0)) :
+  P (fun y => @eq nat 0 y) := H.
+MetaRocq SafeCheck eq_part.
+
+Definition cons_part := List.map (@cons nat 0) (cons nil nil).
+MetaRocq SafeCheck cons_part.
+
+(* After beta-reduction, [@cons T] has the instance inferred for the variable
+   [T] (the universe of [Type@{u}]), while [@cons nat] has [Set]: only full
+   applications ignore their (irrelevant) instances in conversion. *)
+Universe u.
+Definition cons_beta (P : (nat -> list nat -> list nat) -> Prop)
+  (H : P ((fun T : Type@{u} => @cons T) nat)) : P (@cons nat) := H.
+MetaRocq SafeCheck cons_beta.
+
+Definition eq_beta (P : (nat -> nat -> Prop) -> Prop)
+  (H : P ((fun T : Type@{u} => @eq T) nat)) : P (@eq nat) := H.
+MetaRocq SafeCheck eq_beta.
+
 (** Arguments in Prop: MetaRocq has no sort qualities and counts them as
     Set, so applications of template polymorphic inductive types to
     propositions live in Set, while Rocq can put them in Prop. This is

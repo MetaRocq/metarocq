@@ -338,6 +338,55 @@ struct
          (quote_ind_instance env sigma mib pu args),
        add_inductive mind mib acc)
     in
+    (* An inductive type or constructor [f] of a template polymorphic
+       inductive type applied to [args], which determine its universe instance
+       (they include all its template parameters), but not to all its
+       parameters and indices or constructor arguments, is eta-expanded to a
+       full application: conversion only uses the (irrelevant) variances of
+       the template universes for full applications. The types of the missing
+       arguments are those of the type of the application, as inferred by
+       Rocq. *)
+    let template_eta_expand env sigma f args =
+      let ind_nargs = match Constr.kind f with
+        | Constr.Ind ((mind, i), _) ->
+          let mib = Environ.lookup_mind mind (snd env) in
+          Some (mib, mib.Declarations.mind_packets.(i).Declarations.mind_nrealargs)
+        | Constr.Construct (((mind, i), c), _) ->
+          let mib = Environ.lookup_mind mind (snd env) in
+          Some (mib, mib.Declarations.mind_packets.(i).Declarations.mind_consnrealargs.(c - 1))
+        | _ -> None
+      in
+      match ind_nargs with
+      | None -> None
+      | Some (mib, nargs) ->
+        let npars = mib.Declarations.mind_nparams in
+        let missing = npars + nargs - Array.length args in
+        (* The number of parameters up to the last template one. *)
+        let ntempl = match mib.Declarations.mind_template with
+          | None -> None
+          | Some templ ->
+            let args = templ.Declarations.template_param_arguments in
+            Some (fst (List.fold_left (fun (n, i) a ->
+                ((if Option.has_some a then i + 1 else n), i + 1))
+                (0, 0) args))
+        in
+        match ntempl with
+        | None -> None
+        | Some ntempl ->
+        if Array.length args < ntempl || missing <= 0
+        then None
+        else try
+          let app = Constr.mkApp (f, args) in
+          let ty = Retyping.get_type_of ~lax:true (snd env) sigma (EConstr.of_constr app) in
+          let ctx, _ =
+            Reductionops.whd_decompose_prod_n_assum (snd env) sigma missing ty in
+          let ctx = EConstr.to_rel_context sigma ctx in
+          let n = Context.Rel.length ctx in
+          let body =
+            Constr.mkApp (Vars.lift n app, Context.Rel.instance Constr.mkRel 0 ctx) in
+          Some (Term.it_mkLambda_or_LetIn body ctx)
+        with e when CErrors.noncritical e -> None
+    in
     let rec quote_term (acc : 'a) env sigma trm =
       let aux acc env trm =
       match Constr.kind trm with
@@ -372,15 +421,19 @@ struct
       	(Q.mkLetIn (Q.quote_aname n) e' t' b', acc)
 
       | Constr.App (f,xs) ->
-        let (f',acc) =
-          match Constr.kind f with
-          | Constr.Ind (mind, pu) -> quote_ind acc env sigma mind pu (Array.to_list xs)
-          | Constr.Construct (c, pu) ->
-            quote_construct acc env sigma c pu (Array.to_list xs)
-          | _ -> quote_term acc env sigma f
-        in
-        let (xs',acc) = quote_terms quote_term acc env sigma xs in
-        (Q.mkApp f' xs', acc)
+        begin match template_eta_expand env sigma f xs with
+        | Some t -> quote_term acc env sigma t
+        | None ->
+          let (f',acc) =
+            match Constr.kind f with
+            | Constr.Ind (mind, pu) -> quote_ind acc env sigma mind pu (Array.to_list xs)
+            | Constr.Construct (c, pu) ->
+              quote_construct acc env sigma c pu (Array.to_list xs)
+            | _ -> quote_term acc env sigma f
+          in
+          let (xs',acc) = quote_terms quote_term acc env sigma xs in
+          (Q.mkApp f' xs', acc)
+        end
 
       | Constr.Const (c,pu) ->
         let kn = Constant.canonical c in

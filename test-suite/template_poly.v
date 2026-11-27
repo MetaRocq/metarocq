@@ -58,6 +58,39 @@ MetaRocq Quote Definition q_match :=
   (fun x : list Type@{big} => match x with nil => 0 | cons _ _ => 1 end).
 Check eq_refl : (inst_of q_match == Some [Universe.succ big_univ]) = true.
 
+(** Applications to all the template parameters, but not to all the
+    parameters and indices or constructor arguments, are eta-expanded to full
+    applications: conversion only uses the irrelevant variances of the
+    template universes for full applications. *)
+
+(* [eq] has one template parameter, [A], and another parameter, [x]. *)
+MetaRocq Quote Definition q_eq_nat := (@eq nat).
+Check eq_refl : match q_eq_nat with
+  | tLambda _ _ (tLambda _ _ (tApp (tInd _ _) [_; tRel 1; tRel 0])) => true
+  | _ => false end = true.
+
+MetaRocq Quote Definition q_eq_nat_0 := (@eq nat 0).
+Check eq_refl : match q_eq_nat_0 with
+  | tLambda _ _ (tApp (tInd _ _) [_; _; tRel 0]) => true
+  | _ => false end = true.
+Check eq_refl : (inst_of q_eq_nat_0 == Some [set]) = true.
+
+MetaRocq Quote Definition q_cons_part := (@cons nat).
+Check eq_refl : match q_cons_part with
+  | tLambda _ _ (tLambda _ _ (tApp (tConstruct _ _ _) [_; tRel 1; tRel 0])) =>
+    true
+  | _ => false end = true.
+
+MetaRocq Quote Definition q_pair_part := (@pair nat bool 0).
+Check eq_refl : match q_pair_part with
+  | tLambda _ _ (tApp (tConstruct _ _ _) [_; _; _; tRel 0]) => true
+  | _ => false end = true.
+
+(* Not all the template parameters: no expansion. *)
+MetaRocq Quote Definition q_cons := (@cons).
+Check eq_refl : match q_cons with tConstruct _ _ _ => true | _ => false end
+  = true.
+
 (** Arguments in Prop or SProp: MetaRocq has no sort qualities, so their
     universe is Set. Hence [prod True True] lives in Set in MetaRocq, while
     it lives in Prop in Rocq. *)
@@ -122,3 +155,10 @@ MetaRocq Run (t <- tmQuote (option Type@{big}) ;;
               t' <- tmUnquoteTyped Type t ;;
               tmDefinition "u_option_big" t').
 Check eq_refl : u_option_big = option Type@{big}.
+
+(* Eta-expanded partial applications unquote to eta-convertible terms. *)
+MetaRocq Unquote Definition u_eq_nat_0 := q_eq_nat_0.
+Check eq_refl : u_eq_nat_0 = @eq nat 0.
+
+MetaRocq Unquote Definition u_cons_part := q_cons_part.
+Check eq_refl : u_cons_part = @cons nat.
