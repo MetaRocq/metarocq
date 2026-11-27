@@ -82,6 +82,11 @@ let
     version = "main";
     src = builtins.fetchTarball
       "https://github.com/rocq-community/rocq-lsp/archive/main.tar.gz";
+    # buildDunePackage installs libraries into a "dev" output by default, but
+    # the binaries load them at run time (see postInstall): with "out"
+    # referring to "dev" and "dev" to "out", nix reports a cycle.  Keep
+    # everything in "out".
+    outputs = [ "out" ];
     nativeBuildInputs = [
       rocqPackages.rocq-core
       ocamlPackages.menhir

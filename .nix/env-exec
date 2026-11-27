@@ -27,6 +27,11 @@ env_file="$root/.nix/shell-env"
 update_env() {
   echo "nix env-exec: computing the nix-shell environment" >&2
   local tmp="$env_file.tmp.$$"
+  # Do not leave the temporary file behind if we are interrupted, e.g. by an
+  # editor or MCP client giving up while nix-shell runs.
+  # shellcheck disable=SC2064 # expand $tmp now, it is local
+  trap "rm -f $(printf %q "$tmp")" EXIT
+  trap 'exit 1' INT TERM HUP
   # Leave out any opam switch of the caller: its OCaml libraries and
   # binaries must not be mixed with the ones of the nix-shell.
   local path
@@ -44,6 +49,7 @@ update_env() {
   skip="$skip|TMP|TEMP|TMPDIR|TEMPDIR|NIX_BUILD_TOP"
   grep -Ev "^declare -x ($skip)=" "$tmp" >"$env_file"
   rm -f "$tmp"
+  trap - EXIT INT TERM HUP
 }
 
 if [[ "${1-}" == "--update-env" ]]; then
