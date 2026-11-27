@@ -67,6 +67,20 @@ let debug_opt =
   | None ->
     match declare_bool_option_and_ref ~key ~value:false () with { get } -> get
 
+(* Weak-head reduce the types of the recursive arguments of fixpoints and the
+   return types of cofixpoints when quoting. *)
+let reduce_fix_types_opt =
+  let open Goptions in
+  let key = ["MetaRocq"; "Quote"; "Reduce"; "Fix"; "Types"] in
+  match get_option_value key with
+  | Some get -> fun () ->
+      begin match get () with
+      | BoolValue b -> b
+      | _ -> assert false
+      end
+  | None ->
+    match declare_bool_option_and_ref ~key ~value:false () with { get } -> get
+
 let debug (m : unit ->Pp.t) =
   if debug_opt () then
     Feedback.(msg_debug (m ()))

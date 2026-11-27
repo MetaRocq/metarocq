@@ -279,6 +279,36 @@ struct
     time (Pp.str"Quoting universe context")
     (fun uctx -> Q.quote_univ_contextset uctx) uctx
 
+  (* MetaRocq's guard conditions expect, syntactically, an inductive type
+     applied as the type of the recursive argument of a fixpoint, and a
+     coinductive type applied as the return type of a cofixpoint. With
+     [MetaRocq Quote Reduce Fix Types], these types are weak-head
+     reduced (with the products before them), so that fixpoints on
+     definitions of inductive types, e.g., are accepted. *)
+  let whd_constr env sigma t =
+    EConstr.to_constr sigma (Reductionops.whd_all env sigma t)
+
+  let reduce_fix_type env sigma rarg ty =
+    try
+      let ctx, concl =
+        Reductionops.whd_decompose_prod_n_assum env sigma (rarg + 1)
+          (EConstr.of_constr ty) in
+      match ctx with
+      | Context.Rel.Declaration.LocalAssum (na, t) :: ctx' ->
+        let env' = EConstr.push_rel_context ctx' env in
+        let t = Reductionops.whd_all env' sigma t in
+        let ctx = Context.Rel.Declaration.LocalAssum (na, t) :: ctx' in
+        Term.it_mkProd_or_LetIn (EConstr.to_constr sigma concl)
+          (EConstr.to_rel_context sigma ctx)
+      | _ -> ty
+    with Invalid_argument _ -> ty
+
+  let reduce_cofix_type env sigma ty =
+    let ctx, concl =
+      Reductionops.whd_decompose_prod_decls env sigma (EConstr.of_constr ty) in
+    let concl = whd_constr (EConstr.push_rel_context ctx env) sigma concl in
+    Term.it_mkProd_or_LetIn concl (EConstr.to_rel_context sigma ctx)
+
   let quote_inductive' (ind, i) : Q.quoted_inductive =
     Q.quote_inductive (Q.quote_kn (Names.MutInd.canonical ind), Q.quote_int i)
 
@@ -496,14 +526,22 @@ struct
       let ts', acc = quote_terms quote_term acc env sigma ts in
       let ds', acc = quote_terms quote_term acc envfix sigma ds in
       ((b',(ns',ts',ds')), acc)
-    and quote_fixpoint acc env sigma ((a,b),decl) =
+    and quote_fixpoint acc env sigma ((a,b),(ns,ts,ds)) =
+      let ts =
+        if reduce_fix_types_opt () then
+          Array.map2 (reduce_fix_type (snd env) sigma) a ts
+        else ts in
       let a' = Array.map Q.quote_int a in
-      let (b',decl'),acc = quote_recdecl acc env sigma b decl in
+      let (b',decl'),acc = quote_recdecl acc env sigma b (ns,ts,ds) in
       (Q.mkFix ((a',b'),decl'), acc)
-    and quote_cofixpoint acc env sigma (a,(_, ts, _ as decl)) =
+    and quote_cofixpoint acc env sigma (a,(ns, ts, ds)) =
+      let ts =
+        if reduce_fix_types_opt () then
+          Array.map (reduce_cofix_type (snd env) sigma) ts
+        else ts in
       let arities = cofixpoint_arities ts in
       let qarities = Array.map Q.quote_int arities in
-      let (a',decl'),acc = quote_recdecl acc env sigma a decl in
+      let (a',decl'),acc = quote_recdecl acc env sigma a (ns,ts,ds) in
       (Q.mkCoFix ((qarities,a'),decl'), acc)
     and quote_minductive_type (acc : 'a) env sigma (t : MutInd.t) mib =
       let uctx = get_abstract_inductive_universes mib.Declarations.mind_universes in
