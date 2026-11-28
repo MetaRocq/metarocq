@@ -799,6 +799,48 @@ Section Conversion.
   Notation isconv_fallback leq t1 π1 t2 π2 aux :=
     (repack (isconv_fallback_raw leq t1 π1 t2 π2 aux)) (only parsing).
 
+  Lemma welltyped_wf Σ Γ t : wf Σ -> welltyped Σ Γ t -> wf_ulvls Σ t.
+  Proof using Type.
+    intros ? [? Ht]. apply typing_wf_ulvls in Ht; eauto.
+    cbn in Ht. rtoProp; intuition.
+  Qed.
+
+  Definition compare_global_instance_correct {Σ}
+    (wfΣ : abstract_env_ext_rel X Σ) pb ref n l l' :
+      wf_instance Σ l ->
+      wf_instance Σ l' ->
+      cmp_global_instance Σ (compare_ulvl Σ) pb ref n l l' <->
+      abstract_env_compare_global_instance pb ref n l l'.
+  Proof.
+    intros hl hl'. apply reflect_iff. eapply reflect_cmp_global_instance; eauto.
+    all: try rewrite -> wf_universeb_instance_forall.
+    - intros ? ? Hu Hu'; apply iff_reflect; apply (abstract_env_compare_ulvl_correct _ wfΣ).
+      all: now apply wf_ulvl_iff.
+    - intros ? ? Hu Hu'; apply iff_reflect; apply (abstract_env_compare_ulvl_correct _ wfΣ).
+      all: now apply wf_ulvl_iff.
+    - intros; now eapply abstract_env_lookup_correct'.
+    - rewrite wf_ulvlb_instance_forall.
+      revert hl. apply reflect_iff, wf_instanceP.
+    - rewrite wf_ulvlb_instance_forall.
+      revert hl'. apply reflect_iff, wf_instanceP.
+  Qed.
+
+  Lemma cmpb_term_correct Σ (wfΣ : abstract_env_ext_rel X Σ) pb napp t u :
+    wf_ulvls Σ t ->
+    wf_ulvls Σ u ->
+    cmpb_term_napp pb napp t u <~>
+    compare_term_napp Σ Σ pb napp t u.
+  Proof.
+    intros ht hu.
+    eassert _ as H.
+    2: split; [eapply elimT|eapply introT]; apply H.
+    eapply reflect_eq_term_upto_univ; tea.
+    1,2: intros ????; apply iff_reflect, abstract_env_compare_ulvl_correct; tea; now apply wf_ulvl_iff.
+    1,2: intros ????; apply iff_reflect, abstract_env_compare_univ_correct; tea; now apply wf_univ_iff.
+    1,2: intros ??????; apply iff_reflect, compare_global_instance_correct; tea.
+    all: rewrite -> wf_ulvlb_instance_forall in *; now eapply wf_instance_iff.
+  Qed.
+
   Equations(noeqns) _isconv_red (Γ : context) (leq : conv_pb)
             (t1 : term) (π1 : stack) (h1 : wtp Γ t1 π1)
             (t2 : term) (π2 : stack) (h2 : wtp Γ t2 π2)
@@ -806,7 +848,12 @@ Section Conversion.
             (aux : Aux Reduction Γ t1 π1 t2 π2 h2)
     : ConversionResult (conv_term leq Γ t1 π1 t2 π2) :=
 
+    (* Syntactically equal terms (up to universes) are convertible: this
+       avoids descending into them, which is costly for large terms. *)
     _isconv_red Γ leq t1 π1 h1 t2 π2 h2 hx aux
+    with inspect (cmpb_term leq (zipp t1 π1) (zipp t2 π2)) := {
+    | @exist true eqt => yes ;
+    | @exist false noteqt
     with inspect (decompose_stack π1) := {
     | @exist (args1, ρ1) e1 with inspect (decompose_stack π2) := {
       | @exist (args2, ρ2) e2
@@ -821,7 +868,23 @@ Section Conversion.
           }
         }
       }
-    }.
+    } }.
+  Next Obligation.
+    match goal with e : true = cmpb_term _ _ _ |- _ => rename e into eqt end.
+    pose proof (hΣ _ H) as [wΣ].
+    destruct (hx _ H) as [hx'].
+    pose proof (h1 _ H) as w1. pose proof (h2 _ H) as w2.
+    eapply welltyped_zipc_zipp in w1; auto.
+    eapply welltyped_zipc_zipp in w2; auto.
+    symmetry in eqt.
+    eapply (cmpb_term_correct _ H leq 0) in eqt.
+    2-3: now apply welltyped_wf in w1, w2.
+    sq. constructor.
+    - fvs.
+    - fvs.
+    - rewrite (All2_fold_length hx'). fvs.
+    - exact eqt.
+  Qed.
   Next Obligation.
     symmetry in e1.
     pose proof (heΣ _ wfΣ); sq.
@@ -2665,42 +2728,6 @@ Qed.
     now apply invert_type_mkApps_tProd in typ.
   Qed.
 
-  Definition compare_global_instance_correct {Σ}
-    (wfΣ : abstract_env_ext_rel X Σ) pb ref n l l' :
-      wf_instance Σ l ->
-      wf_instance Σ l' ->
-      cmp_global_instance Σ (compare_ulvl Σ) pb ref n l l' <->
-      abstract_env_compare_global_instance pb ref n l l'.
-  Proof.
-    intros hl hl'. apply reflect_iff. eapply reflect_cmp_global_instance; eauto.
-    all: try rewrite -> wf_universeb_instance_forall.
-    - intros ? ? Hu Hu'; apply iff_reflect; apply (abstract_env_compare_ulvl_correct _ wfΣ).
-      all: now apply wf_ulvl_iff.
-    - intros ? ? Hu Hu'; apply iff_reflect; apply (abstract_env_compare_ulvl_correct _ wfΣ).
-      all: now apply wf_ulvl_iff.
-    - intros; now eapply abstract_env_lookup_correct'.
-    - rewrite wf_ulvlb_instance_forall.
-      revert hl. apply reflect_iff, wf_instanceP.
-    - rewrite wf_ulvlb_instance_forall.
-      revert hl'. apply reflect_iff, wf_instanceP.
-  Qed.
-
-  Lemma cmpb_term_correct Σ (wfΣ : abstract_env_ext_rel X Σ) pb napp t u :
-    wf_ulvls Σ t ->
-    wf_ulvls Σ u ->
-    cmpb_term_napp pb napp t u <~>
-    compare_term_napp Σ Σ pb napp t u.
-  Proof.
-    intros ht hu.
-    eassert _ as H.
-    2: split; [eapply elimT|eapply introT]; apply H.
-    eapply reflect_eq_term_upto_univ; tea.
-    1,2: intros ????; apply iff_reflect, abstract_env_compare_ulvl_correct; tea; now apply wf_ulvl_iff.
-    1,2: intros ????; apply iff_reflect, abstract_env_compare_univ_correct; tea; now apply wf_univ_iff.
-    1,2: intros ??????; apply iff_reflect, compare_global_instance_correct; tea.
-    all: rewrite -> wf_ulvlb_instance_forall in *; now eapply wf_instance_iff.
-  Qed.
-
   Lemma reduced_case_discriminee_whne Σ (wfΣ : abstract_env_ext_rel X Σ) Γ π ci p c brs h :
     eqb_term (reduce_term
                 RedFlags.default
@@ -2745,12 +2772,6 @@ Qed.
     intros ? Ht. apply welltyped_zipc_zipp in Ht; eauto.
     apply welltyped_zipp_inv in Ht; eauto.
   Defined.
-
-  Lemma welltyped_wf Σ Γ t : wf Σ -> welltyped Σ Γ t -> wf_ulvls Σ t.
-  Proof using Type.
-    intros ? [? Ht]. apply typing_wf_ulvls in Ht; eauto.
-    cbn in Ht. rtoProp; intuition.
-  Qed.
 
   Lemma inv_reduced_discriminees_case Σ (wfΣ : abstract_env_ext_rel X Σ) leq Γ π π' ci ci' p p' c c' brs brs' h h' :
     conv_stack_ctx Γ π π' ->
