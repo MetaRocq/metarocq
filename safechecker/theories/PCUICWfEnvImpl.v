@@ -66,10 +66,27 @@ Proof.
   - apply Nat.le_antisymm; now apply leq_universe_syntactic_spec.
 Qed.
 
+(** Constraints of the model: the constraints of the context and the
+    initial constraints of its levels. *)
+Lemma mem_model_constraints_valid {cf : checker_flags} G uctx c :
+  model_of_uctx G uctx ->
+  UnivConstraintSet.mem c (UnivLoopChecking.UnivLoopChecking.constraints G) ->
+  valid0_cstr uctx.2 c.
+Proof.
+  intros [_ hc] hm v sat.
+  apply UnivConstraintSet.mem_spec, hc, UnivConstraintSet.union_spec in hm
+    as [h|h].
+  - now apply sat.
+  - now apply (satisfies_init v uctx.1).
+Qed.
+
 (** The universe checks of the safe checker: syntactically valid
-    constraints first, then the universe model. *)
+    constraints first, then the constraints of the model, then the
+    universe model. *)
 Definition check_univ_cstr (G : universe_model) (c : UnivConstraint.t) :=
-  valid_syntactic c || checkb G c.
+  valid_syntactic c ||
+  UnivConstraintSet.mem c (UnivLoopChecking.UnivLoopChecking.constraints G) ||
+  checkb G c.
 
 (** The universe graphs are stored fields, computed once when an environment
     is built. As let-fields, they were recomputed at every access in the
@@ -415,6 +432,10 @@ Next Obligation.
   rewrite /check_univ_cstr.
   case hs: valid_syntactic => /=.
   { split => // _. now apply valid_syntactic_spec. }
+  case hm: UnivConstraintSet.mem => /=.
+  { split => // _.
+    exact (mem_model_constraints_valid _ _ _
+      (reference_impl_ext_graph_wf X) hm). }
   rewrite (checkb_spec (reference_impl_ext_graph X) (clean_uctx (global_ext_uctx X))).
   + eapply wf_ext_global_uctx_invariants, H0.
   + eapply model_of_clean_uctx.
