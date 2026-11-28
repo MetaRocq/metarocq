@@ -15,6 +15,62 @@ Class abstract_guard_impl :=
 Definition fake_guard_impl : FixCoFix -> global_env_ext -> context -> mfixpoint term -> bool
   := fun fix_cofix Σ Γ mfix => true.
 
+(** Universe constraints valid under every valuation, recognised
+    syntactically: each expression [l + k] on the left is below an
+    expression [l' + k'] on the right with [k <= k'], and [l' = l] or
+    [l = Set]. The universe checker decides them by a propagation over the
+    whole universe model, which is costly for large models, while they are
+    frequent (e.g. [Set <= l]). *)
+Definition leq_expr_syntactic (e e' : LevelExpr.t) : bool :=
+  (e.2 <=? e'.2) && (Level.is_set e.1 || Level.eqb e.1 e'.1).
+
+Definition leq_universe_syntactic (u u' : UnivLvl.t) : bool :=
+  LevelExprSet.for_all
+    (fun e => LevelExprSet.exists_ (leq_expr_syntactic e) u') u.
+
+Definition valid_syntactic (c : UnivConstraint.t) : bool :=
+  let '(u, d, u') := c in
+  leq_universe_syntactic u u' &&
+  match d with
+  | UnivConstraintType.ConstraintType.Le => true
+  | UnivConstraintType.ConstraintType.Eq => leq_universe_syntactic u' u
+  end.
+
+Lemma leq_expr_syntactic_spec v e e' :
+  leq_expr_syntactic e e' -> val v e <= val v e'.
+Proof.
+  destruct e as [l k], e' as [l' k'].
+  rewrite /leq_expr_syntactic /=.
+  change (val v (l, k)) with (k + val v l).
+  change (val v (l', k')) with (k' + val v l').
+  move=> /andP [/Nat.leb_le hk /orP [hs|/Level.eqb_spec <-]].
+  - destruct l => //. change (val v Level.lzero) with 0. lia.
+  - lia.
+Qed.
+
+Lemma leq_universe_syntactic_spec v u u' :
+  leq_universe_syntactic u u' -> val v u <= val v u'.
+Proof.
+  move/LevelExprSet.for_all_spec => /(_ ltac:(proper)) hall.
+  apply val_ge_caract => e /hall.
+  move/LevelExprSet.exists_spec => [e' [hin hle]].
+  apply leq_expr_syntactic_spec with (v := v) in hle.
+  etransitivity; tea. now apply val_In_le.
+Qed.
+
+Lemma valid_syntactic_spec {cf : checker_flags} φ c :
+  valid_syntactic c -> valid0_cstr φ c.
+Proof.
+  destruct c as [[u []] u'] => /= /andP [h1 h2] v _; constructor.
+  - now apply leq_universe_syntactic_spec.
+  - apply Nat.le_antisymm; now apply leq_universe_syntactic_spec.
+Qed.
+
+(** The universe checks of the safe checker: syntactically valid
+    constraints first, then the universe model. *)
+Definition check_univ_cstr (G : universe_model) (c : UnivConstraint.t) :=
+  valid_syntactic c || checkb G c.
+
 (** The universe graphs are stored fields, computed once when an environment
     is built. As let-fields, they were recomputed at every access in the
     extracted checker, so that every universe comparison rebuilt the whole
@@ -98,7 +154,8 @@ Program Global Instance canonical_abstract_env_struct {cf:checker_flags} {guard 
   abstract_env_struct reference_impl reference_impl_ext :=
   {|
   abstract_env_lookup := fun Σ => lookup_env (reference_impl_env_ext Σ) ;
-  abstract_env_check := fun Σ => checkb (reference_impl_ext_graph Σ) ;
+  abstract_env_check :=
+    fun Σ => check_univ_cstr (reference_impl_ext_graph Σ) ;
   abstract_env_level_mem := fun Σ l => LevelSet.mem l (global_ext_levels (reference_impl_env_ext Σ));
   abstract_env_guard := fun Σ fix_cofix => guard_impl fix_cofix (reference_impl_env_ext Σ);
   abstract_env_ext_rel := fun X Σ => Σ = reference_impl_env_ext X;
@@ -355,6 +412,9 @@ Next Obligation.
   pose proof (reference_impl_ext_wf X); sq.
   assert (consistent (global_ext_uctx X).2) as HC.
       { sq; apply (global_ext_uctx_consistent _ H0). }
+  rewrite /check_univ_cstr.
+  case hs: valid_syntactic => /=.
+  { split => // _. now apply valid_syntactic_spec. }
   rewrite (checkb_spec (reference_impl_ext_graph X) (clean_uctx (global_ext_uctx X))).
   + eapply wf_ext_global_uctx_invariants, H0.
   + eapply model_of_clean_uctx.
