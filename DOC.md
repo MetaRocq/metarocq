@@ -81,7 +81,7 @@ terms can be exponentially larger than the kernel terms, so the cache saves
 much time and memory on them. On small terms, the cache costs some time.
 When this option is off, quoting builds a new quoted node for each kernel node
 it visits.
-It is on by default.
+It is off by default.
 
 
 

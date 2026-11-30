@@ -27,7 +27,7 @@ let quote_sharing =
       | _ -> assert false
       end
   | None ->
-    match declare_bool_option_and_ref ~key ~value:true () with { get } -> get
+    match declare_bool_option_and_ref ~key ~value:false () with { get } -> get
 
 let metarocq_cat = match CWarnings.get_category "metarocq" with
   | There c -> c
