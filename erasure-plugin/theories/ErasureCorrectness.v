@@ -137,18 +137,8 @@ Qed.
 From MetaRocq.Erasure Require Import Erasure Extract ErasureFunction.
 From MetaRocq.PCUIC Require Import PCUICTyping.
 
-Lemma firstorder_value_cofix_lambdas {cf : checker_flags} Σ Γ v :
-  PCUICFirstorder.firstorder_value Σ Γ v -> cofix_lambdas v.
-Proof.
-  revert v.
-  apply: (PCUICFirstorder.firstorder_value_inds Σ Γ
-    (fun v => cofix_lambdas v)) => i n ui u args pandi _ _ IH _.
-  rewrite cofix_lambdas_mkApps /=. now apply forallb_Forall.
-Qed.
-
 Lemma extends_erase_pcuic_program (efl := EWcbvEval.default_wcbv_flags) {guard : abstract_guard_impl} (Σ : global_env_ext_map) t v nin nin' nin0 nin0'
   wf wf' ty ty' i u args :
-  cofix_lambdas_env Σ -> cofix_lambdas t ->
   PCUICWcbvEval.eval Σ t v ->
   axiom_free Σ ->
   Σ ;;; [] |- t : PCUICAst.mkApps (PCUICAst.tInd i u) args ->
@@ -157,8 +147,7 @@ Lemma extends_erase_pcuic_program (efl := EWcbvEval.default_wcbv_flags) {guard :
   let pv := @erase_pcuic_program guard (Σ, v) nin nin' wf ty in
   EGlobalEnv.extends pv.1 pt.1 /\ ∥ eval pt.1 pt.2 pv.2 ∥ /\ firstorder_evalue pt.1 pv.2.
 Proof.
-  intros hcld hclt ev axf ht fo.
-  unfold cofix_lambdas_env in hcld.
+  intros ev axf ht fo.
   cbn -[erase_pcuic_program].
   unfold erase_pcuic_program.
   set (prf0 := (fun (Σ0 : PCUICAst.PCUICEnvironment.global_env) => _)).
@@ -189,8 +178,7 @@ Proof.
   { cbn. now intros ? ? -> ->. }
   clearbody prf0 prf1 prf2 prf3 prf4 prf5 prf6 prf7.
   epose proof (erase_correct_strong optimized_abstract_env_impl (v:=v) env ext prf2
-    (PCUICAst.PCUICEnvironment.declarations Σ) norm' prf hcld hclt prf6 X
-    eq_refl axf ht fo).
+    (PCUICAst.PCUICEnvironment.declarations Σ) norm' prf prf6 X eq_refl axf ht fo).
   pose proof wf as [].
   forward H by unshelve (eapply PCUICClassification.wcbveval_red; tea).
   forward H. {
@@ -202,7 +190,6 @@ Proof.
   destruct H as [wt' [[] hfo]].
   split => //.
   eapply (erase_global_deps_eval optimized_abstract_env_impl env env' ext).
-  exact hcld.
   unshelve erewrite (ErasureFunction.erase_irrel_global_env (X_type:=optimized_abstract_env_impl) (t:=v)); tea.
   red. intros. split; reflexivity.
   split => //.
@@ -289,14 +276,14 @@ Section PCUICProof.
         now eapply PCUICWeakeningEnv.lookup_global_Some_fresh in H0. }
     Qed.
 
-  Lemma erase_tranform_firstorder (wfl := default_wcbv_flags)
+  Lemma erase_tranform_noeta_firstorder (wfl := default_wcbv_flags)
     {p : Transform.program global_env_ext_map PCUICAst.term} {pr v i u args}
     {normalization_in : PCUICSN.NormalizationIn p.1} :
     forall (wt : p.1 ;;; [] |- p.2 : PCUICAst.mkApps (PCUICAst.tInd i u) args),
     axiom_free p.1 ->
     @PCUICFirstorder.firstorder_ind p.1 (PCUICFirstorder.firstorder_env p.1) i ->
     PCUICWcbvEval.eval p.1 p.2 v ->
-    forall ep, transform erase_transform p pr = ep ->
+    forall ep, transform erase_transform_noeta p pr = ep ->
       erase_preserves_inductives p.1 ep.1 /\
       ∥ EWcbvEval.eval ep.1 ep.2 (compile_value_erase v []) ∥ /\
       firstorder_evalue ep.1 (compile_value_erase v []).
@@ -323,10 +310,7 @@ Section PCUICProof.
     rewrite eq.
     set (eg := erase_global_deps _ _ _ _ _ _).
     intros obl.
-    have hcld := expanded_global_env_cofix_lambdas _ (proj1 (proj1 (proj2 pr))).
-    have hclt := expanded_cofix_lambdas _ _ _ (proj2 (proj1 (proj2 pr))).
-    epose proof (@erase_correct_strong optimized_abstract_env_impl g Σ.2 prf0
-      t v i u args _ _ hprefix prf1 hcld hclt prf2 Σ eq_refl ax ht fo).
+    epose proof (@erase_correct_strong optimized_abstract_env_impl g Σ.2 prf0 t v i u args _ _ hprefix prf1 prf2 Σ eq_refl ax ht fo).
     pose proof (proj1 pr) as [[]].
     forward H. eapply PCUICClassification.wcbveval_red; tea.
     assert (PCUICFirstorder.firstorder_value Σ [] v).
@@ -342,8 +326,7 @@ Section PCUICProof.
       clearbody prf0 prf1.
       destruct pr as [].
       destruct s as [[]].
-      epose proof (erases_erase (X_type := optimized_abstract_env_impl) wt' _
-        eq_refl (firstorder_value_cofix_lambdas _ _ _ H0)).
+      epose proof (erases_erase (X_type := optimized_abstract_env_impl) wt' _ eq_refl).
       eapply erases_firstorder' in H; eauto. }
     rewrite H in ev', fo'.
     intros [=]; subst te Σe.
@@ -355,8 +338,25 @@ Section PCUICProof.
     eapply wf_fresh_globals, w.
   Qed.
 
-  Lemma erase_transform_preserves_inductives (p : pcuic_program) pr :
-    erase_preserves_inductives p.1 (transform erase_transform p pr).1.
+  Lemma erase_tranform_firstorder (wfl := default_wcbv_flags)
+    {p : Transform.program global_env_ext_map PCUICAst.term} {pr v i u args}
+    {normalization_in : PCUICSN.NormalizationIn p.1} :
+    forall (wt : p.1 ;;; [] |- p.2 : PCUICAst.mkApps (PCUICAst.tInd i u) args),
+    axiom_free p.1 ->
+    @PCUICFirstorder.firstorder_ind p.1 (PCUICFirstorder.firstorder_env p.1) i ->
+    PCUICWcbvEval.eval p.1 p.2 v ->
+    forall ep, transform erase_transform p pr = ep ->
+      erase_preserves_inductives p.1 ep.1 /\
+      ∥ EWcbvEval.eval ep.1 ep.2 (compile_value_erase v []) ∥ /\
+      firstorder_evalue ep.1 (compile_value_erase v []).
+  Proof.
+    intros wt ax fo ev ep. rewrite erase_transform_noeta_pre.
+    now eapply erase_tranform_noeta_firstorder.
+  Qed.
+
+  Lemma erase_transform_noeta_preserves_inductives_guard {guard_impl : abstract_guard_impl}
+    (p : pcuic_program) pr :
+    erase_preserves_inductives p.1 (transform erase_transform_noeta p pr).1.
   Proof.
     destruct p as [Σ t]. cbn.
     unfold erase_program, erase_pcuic_program. cbn [fst snd].
@@ -374,10 +374,20 @@ Section PCUICProof.
     rewrite /lookup_env hl in hl'. now noconf hl'.
     destruct pr as [[[w ?]] ?]. eapply wf_fresh_globals, w.
   Qed.
+
+  Lemma erase_transform_noeta_preserves_inductives (p : pcuic_program) pr :
+    erase_preserves_inductives p.1 (transform erase_transform_noeta p pr).1.
+  Proof. exact (erase_transform_noeta_preserves_inductives_guard p pr). Qed.
+
+  Lemma erase_transform_preserves_inductives (p : pcuic_program) pr :
+    erase_preserves_inductives p.1 (transform erase_transform p pr).1.
+  Proof.
+    rewrite erase_transform_noeta_pre. apply erase_transform_noeta_preserves_inductives.
+  Qed.
 End PCUICProof.
-Lemma erase_transform_fo_gen (p : pcuic_program) pr :
+Lemma erase_transform_noeta_fo_gen (p : pcuic_program) pr :
   PCUICFirstorder.firstorder_value p.1 [] p.2 ->
-  forall ep, transform erase_transform p pr = ep ->
+  forall ep, transform erase_transform_noeta p pr = ep ->
   ep.2 = compile_value_erase p.2 [].
 Proof.
   destruct p as [Σ t]. cbn.
@@ -389,9 +399,16 @@ Proof.
   clearbody prf0 prf1.
   destruct pr as [].
   destruct s as [[]].
-  epose proof (erases_erase (X_type := optimized_abstract_env_impl) prf1 _
-    eq_refl (firstorder_value_cofix_lambdas _ _ _ fo)).
+  epose proof (erases_erase (X_type := optimized_abstract_env_impl) prf1 _ eq_refl).
   eapply erases_firstorder' in H; eauto.
+Qed.
+
+Lemma erase_transform_fo_gen (p : pcuic_program) pr :
+  PCUICFirstorder.firstorder_value p.1 [] p.2 ->
+  forall ep, transform erase_transform p pr = ep ->
+  ep.2 = compile_value_erase p.2 [].
+Proof.
+  rewrite erase_transform_noeta_pre. apply erase_transform_noeta_fo_gen.
 Qed.
 
 Lemma erase_transform_fo (p : pcuic_program) pr :
@@ -486,6 +503,112 @@ Section PCUICInv.
       { rewrite forallb_mapi_forallbi. rewrite forallb_forallbi in hctx.
         eapply forallbi_impl; tea.
         intros n [na [b'|] ty]; cbn; eauto. auto. }
+  Qed.
+
+  Lemma closed_prod_type_gen {Σ : global_env_ext} {f na A B} {wfΣ : wf_ext Σ}
+    (wf : Σ ;;; [] |- f : PCUICAst.tProd na A B) :
+    value Σ f ->
+    match decompose_app f with
+    | (tLambda na ty b, []) => True
+    | (tInd i u, args) => True
+    | (tFix mfix idx, args) => True
+    | (tCoFix mfix idx, args) => True
+    | (tConstruct ind c u, args) => exists mdecl idecl cdecl,
+      declared_constructor Σ (ind, c) mdecl idecl cdecl /\ #|args| < cstr_arity mdecl cdecl
+    | _ => False
+    end.
+  Proof.
+    induction 1 using value_values_ind.
+    - destruct t0 => //.
+      + eapply inversion_Sort in wf as [? []]; eauto.
+        now eapply ws_cumul_pb_Sort_Prod_inv in w0.
+      + eapply inversion_Prod in wf as [? [? [? []]]]; eauto.
+        now eapply ws_cumul_pb_Sort_Prod_inv in w.
+      + cbn.
+        eapply inversion_Construct in wf as [mdecl [idecl' [cdecl' [wf [hd [cu hty]]]]]]; eauto.
+        destruct (Nat.ltb_spec 0 (cstr_arity mdecl cdecl')) as [hlt|hle].
+        { exists mdecl, idecl', cdecl'. split => //. }
+        exfalso.
+        assert (hca : context_assumptions (cstr_args cdecl') = 0) by (rewrite /cstr_arity in hle; lia).
+        assert (hnp : ind_npars mdecl = 0) by (rewrite /cstr_arity in hle; lia).
+        unfold type_of_constructor in hty.
+        destruct (PCUICWeakeningEnvTyp.on_declared_constructor hd) as [[onmib onind] [univs [[]]]].
+        destruct onmib, o. rewrite hnp in onNpars.
+        cbn in on_lets_in_type.
+        move: hty. rewrite cstr_eq.
+        rewrite PCUICUnivSubst.subst_instance_it_mkProd_or_LetIn.
+        rewrite PCUICLiftSubst.subst_it_mkProd_or_LetIn.
+        move/ws_cumul_pb_Prod_r_inv => [na' [dom' [codom' []]]] hred eqb eqdom cumcod; move: hred.
+        set (pars := subst_context _ _ _).
+        rewrite PCUICUnivSubst.subst_instance_it_mkProd_or_LetIn.
+        rewrite PCUICLiftSubst.subst_it_mkProd_or_LetIn.
+        set (args := subst_context _ _ _).
+        assert (hpars : forallb is_vdef pars).
+        { clear -onNpars. subst pars.
+          generalize 0.
+          induction (ind_params mdecl) using rev_ind; cbn; intros n'. now rewrite subst_context_nil.
+          rewrite PCUICUnivSubstitutionConv.subst_instance_app.
+          rewrite context_assumptions_app /= in onNpars.
+          destruct x as [na [d|] ty]; cbn in * => //; try lia. cbn.
+          rewrite PCUICSubstitution.subst_context_app' /= forallb_app.
+          rewrite IHc //. lia. }
+        assert (hargs : forallb is_vdef args).
+        { clear -hca. subst args.
+          generalize 0.
+          induction (cstr_args cdecl') using rev_ind; cbn; intros n'. now rewrite subst_context_nil.
+          rewrite PCUICUnivSubstitutionConv.subst_instance_app.
+          rewrite context_assumptions_app /= in hca.
+          destruct x as [na [d|] ty]; cbn in * => //; try lia. cbn.
+          rewrite PCUICSubstitution.subst_context_app' /= forallb_app. cbn.
+          rewrite -Nat.add_assoc.
+          rewrite IHc //. lia. }
+        rewrite -it_mkProd_or_LetIn_app.
+        move/red_vdefs_tProd. rewrite forallb_app hpars hargs //=.
+        rewrite /cstr_concl. len. rewrite PCUICSubstitution.subst_cstr_concl_head.
+        destruct hd as [[_ hnth] _]. now eapply nth_error_Some_length in hnth.
+        rewrite expand_lets_mkApps //=. cbn.
+        intros h. specialize (h eq_refl).
+        eapply invert_red_mkApps_tInd in h as [args' []]. solve_discr.
+    - eapply inversion_Prim in wf as [prim_ty [cdecl []]]; eauto.
+      now eapply invert_cumul_prim_type_prod in w; tea.
+    - clear X1. depelim X.
+      all:rewrite decompose_app_mkApps //.
+      destruct (Nat.ltb_spec #|args| (cstr_arity mdecl cdecl)) as [hlt|hge].
+      { exists mdecl, idecl, cdecl. split => //. now eapply declared_constructor_from_gen. }
+      exfalso.
+      eapply PCUICValidity.inversion_mkApps in wf as (? & ? & ?).
+      eapply inversion_Construct in t0 as [mdecl' [idecl'' [cdecl' [wf [hd [cu hty]]]]]]; eauto.
+      eapply PCUICSpine.typing_spine_strengthen in t1. 3:tea.
+      2:{ eapply PCUICValidity.validity. econstructor; eauto. }
+      clear hty.
+      unfold type_of_constructor in t1.
+      unshelve eapply declared_constructor_to_gen in hd. 3:apply wfΣ.
+      eapply (PCUICGlobalEnv.declared_constructor_inj d) in hd as [? []]; subst.
+      eapply declared_constructor_from_gen in d.
+      destruct (PCUICWeakeningEnvTyp.on_declared_constructor d) as [[onmib onind] [univs [[]]]].
+      destruct onmib, o.
+      cbn in on_lets_in_type.
+      move: t1. rewrite cstr_eq.
+      rewrite PCUICUnivSubst.subst_instance_it_mkProd_or_LetIn.
+      rewrite PCUICLiftSubst.subst_it_mkProd_or_LetIn.
+      set (pars := subst_context _ _ _).
+      rewrite PCUICUnivSubst.subst_instance_it_mkProd_or_LetIn.
+      rewrite PCUICLiftSubst.subst_it_mkProd_or_LetIn.
+      set (args' := subst_context _ _ _).
+      rewrite /cstr_concl. len. rewrite PCUICSubstitution.subst_cstr_concl_head.
+      destruct d as [[_ hnth] _]. now eapply nth_error_Some_length in hnth.
+      rewrite -it_mkProd_or_LetIn_app.
+      rewrite /cstr_arity -onNpars in l, hge.
+      move/PCUICClassification.typing_spine_smash.
+      rewrite expand_lets_mkApps.
+      have lenargs : #|args| = context_assumptions (ind_params mdecl) + context_assumptions (cstr_args cdecl') by lia.
+      move/(PCUICClassification.typing_spine_all_inv _).
+      intros h; forward h. rewrite context_assumptions_smash_context /= context_assumptions_app.
+      rewrite /args' /pars. now len.
+      rewrite expand_lets_mkApps PCUICLiftSubst.subst_mkApps /= in h.
+      move: h => [] h _; move: h.
+      move/ws_cumul_pb_Prod_r_inv => [na' [dom' [codom' []]]] hred eqb eqdom cumcod; move: hred.
+      move/invert_red_mkApps_tInd => [args'' [heq]]. solve_discr.
   Qed.
 
   (* Constructors are impossible as they are eta expanded. Primitives can't have type Prod.
@@ -625,6 +748,25 @@ Section PCUICInv.
     eapply closed_prod_type; tea.
   Qed.
 
+  Lemma pcuic_eval_function_gen `{WcbvFlags} (cf:=config.extraction_checker_flags) (Σ:global_env_ext_map) f v na A B
+    (wfΣ : wf_ext Σ) (wf : Σ ;;; [] |- f : PCUICAst.tProd na A B) :
+    eval Σ f v ->
+    match decompose_app v with
+    | (tLambda na ty b, []) => True
+    | (tInd i u, args) => True
+    | (tFix mfix idx, args) => True
+    | (tCoFix mfix idx, args) => True
+    | (tConstruct ind c u, args) => exists mdecl idecl cdecl,
+      declared_constructor Σ (ind, c) mdecl idecl cdecl /\ #|args| < cstr_arity mdecl cdecl
+    | _ => False
+    end.
+  Proof.
+    intros ev.
+    eapply PCUICClassification.subject_reduction_eval in wf; tea.
+    eapply eval_to_value in ev.
+    exact (closed_prod_type_gen (Σ := Σ) (wfΣ := wfΣ) wf ev).
+  Qed.
+
   Lemma nisErasable_eval {Σ : global_env_ext} {t t'} {wfΣ : wf Σ} :
     nisErasable Σ [] t ->
     eval Σ t t' ->
@@ -717,10 +859,7 @@ Section ErasureFunction.
     rewrite /erase_global_fast. erewrite eq. clear eq nin.
     set (eg := erase_global_deps _ _ _ _ _ _).
 
-    have hcld := expanded_global_env_cofix_lambdas _ expΣ.
-    have hclt := expanded_cofix_lambdas _ _ _ expt.
-    unshelve epose proof (erase_correct optimized_abstract_env_impl Σ' Σ.2 _
-      f v _ _ deps _ eqdecls hcld hclt _ eq_refl _ eq_refl _ Σ eq_refl); eauto.
+    unshelve epose proof (erase_correct optimized_abstract_env_impl Σ' Σ.2 _ f v _ _ deps _ eqdecls _ eq_refl _ eq_refl _ Σ eq_refl); eauto.
     { eapply Kernames.KernameSet.subset_spec. rewrite /deps -/env'. cbn [fst snd]. apply Kernames.KernameSetProp.subset_refl. }
     { cbn => ? -> //. }
     destruct H as [v'' [ervv'' [ev]]].
@@ -795,6 +934,109 @@ Section ErasureFunction.
     destruct transform. intros h ev'. now move/andP: (h ev') => [].
   Qed.
 
+  Lemma erase_function_noeta_strict_gen (wfl := default_wcbv_flags)
+    {guard_impl : abstract_guard_impl}
+    (cf:=config.extraction_checker_flags) (Σ:global_env_ext_map) f v v' na A B
+    (wf : ∥ Σ ;;; [] |- f : PCUICAst.tProd na A B ∥) pr :
+    ∥ nisErasable Σ [] f ∥ ->
+    PCUICWcbvEval.eval Σ f v ->
+    let (Σ', f') := transform erase_transform_noeta (Σ, f) pr in
+    eval Σ' f' v' -> isFunctionS v' = true \/
+    exists ind c args, v' = EAst.mkApps (EAst.tConstruct ind c []) args /\
+      exists mdecl idecl cdecl, PCUICAst.declared_constructor Σ (ind, c) mdecl idecl cdecl /\
+        #|args| < PCUICWcbvEval.cstr_arity mdecl cdecl.
+  Proof.
+    intros [ne]. destruct wf as [hty].
+    intros evf.
+    unfold transform, erase_transform_noeta.
+    destruct pr as [pre [norm norm']]. destruct pre as [[wfΣ wft]].
+    eapply nisErasable_eval in ne; tea.
+    eapply nisErasable_spec in ne; eauto.
+    eapply PCUICClassification.subject_reduction_eval in hty as hty'; tea.
+    unfold erase_program, erase_pcuic_program.
+    set (Σ' := build_wf_env_from_env _ _).
+    set (env' := PCUICWfEnv.abstract_make_wf_env_ext _ _ _).
+    set (obl := (fun Σ (wfΣ : _) => _)) at 5.
+    set (obl' := (fun Σ => _)) at 12.
+    cbn -[env'].
+    set (wtf := (fun Σ => _)) at 13. change obl' with wtf. clear obl'. clearbody wtf.
+    set (eqdecls := (fun Σ => _)) at 9. clearbody eqdecls.
+    set (deps := term_global_deps _).
+    set (nin := (fun (n : nat) => _)). clearbody nin.
+    epose proof (@erase_global_deps_fast_erase_global_deps deps optimized_abstract_env_impl Σ' (PCUICAst.PCUICEnvironment.declarations Σ) nin _ _) as [nin2 eq].
+    rewrite /erase_global_fast. erewrite eq. clear eq nin.
+    set (eg := erase_global_deps _ _ _ _ _ _).
+
+    unshelve epose proof (erase_correct optimized_abstract_env_impl Σ' Σ.2 _ f v _ _ deps _ eqdecls _ eq_refl _ eq_refl _ Σ eq_refl); eauto.
+    { eapply Kernames.KernameSet.subset_spec. rewrite /deps -/env'. cbn [fst snd]. apply Kernames.KernameSetProp.subset_refl. }
+    { cbn => ? -> //. }
+    destruct H as [v'' [ervv'' [ev]]].
+    eset (eg' := erase_global_deps _ _ _ _ _ _) in ev.
+    replace eg with eg'. 2:{ rewrite /eg /eg'. eapply reflexivity. }
+    intros ev'.
+    assert (v' = v''). { epose proof (eval_deterministic ev). symmetry. eapply H.
+      set(er := erase _ _ _ _ _) in ev'.
+      set(er' := erase _ _ _ _ _).
+      replace er' with er. exact ev'.
+      rewrite /er /er' /env'. apply reflexivity. }
+    subst v''. cbn in ev.
+    eapply pcuic_eval_function_gen in evf; tea.
+    destruct (PCUICAstUtils.decompose_app v) eqn:da.
+    eapply PCUICAstUtils.decompose_app_inv in da. cbn in da.
+    move: evf. destruct t0 => //; cbn in da; subst v. 1:destruct l => //.
+    - intros _. left. clear -ne ervv''. depelim ervv''. cbn => //. elim ne. sq. exact X.
+    - intros _. clear -wfΣ hty' ne. elim ne.
+      assert (exists mdecl idecl, PCUICAst.declared_inductive Σ ind mdecl idecl) as [mdecl [idecl decli]].
+      { eapply PCUICValidity.inversion_mkApps in hty' as [? [hty _]]. clear -hty.
+        depind hty; eauto. }
+      eapply PCUICInductives.invert_type_mkApps_ind in hty' as [sp cu]; eauto.
+      pose proof (typing_spine_isArity ltac:(constructor) sp).
+      forward H.
+      { apply (PCUICUnivSubstitutionTyp.isArity_subst_instance ui).
+        now eapply isArity_ind_type. }
+      destruct H as [ar [[spar] isa']].
+      sq.
+      eexists; cbn. split.
+      eapply PCUICSpine.type_mkApps. econstructor; eauto with pcuic. exact spar.
+      now left.
+    - intros [mdecl [idecl [cdecl [hdecl hlt]]]]. right. clear -wfΣ hty' ne ervv'' hdecl hlt.
+      eapply ErasureProperties.erases_mkApps_inv in ervv'' as [[L1 [L2 [L2' [? [? [? []]]]]]]|[f'[L'[eq [erf erargs]]]]].
+      + subst l v'. elim ne. destruct H0. rewrite PCUICAstUtils.mkApps_app. eapply Is_type_app; [eauto|eauto| |eauto].
+        now rewrite -PCUICAstUtils.mkApps_app.
+      + depelim erf.
+        * subst v'. do 3 eexists. split; [reflexivity|].
+          exists mdecl, idecl, cdecl. split; [exact hdecl|].
+          rewrite -(Forall2_length erargs). exact hlt.
+        * subst v'. elim ne. eapply Is_type_app; eauto.
+    - intros _. left. clear -wfΣ hty' ne ervv''.
+      assert (exists mfix' l', v' = EAst.mkApps (EAst.tFix mfix' idx) l') as [mfix' [l' ->]].
+      { eapply ErasureProperties.erases_mkApps_inv in ervv'' as [[L1 [L2 [L2' [? [? [? []]]]]]]|[f'[L'[eq [erf erargs]]]]].
+        - subst l v'. elim ne. destruct H0. rewrite PCUICAstUtils.mkApps_app. eapply Is_type_app; [eauto|eauto| |eauto].
+          now rewrite -PCUICAstUtils.mkApps_app.
+        - depelim erf. do 2 eexists; trea. subst v'.
+          elim ne. eapply Is_type_app; eauto. }
+      now rewrite /isFunctionS /cofix_unsaturated /isFunction /isFixApp
+        !head_mkApps decompose_app_mkApps //= orb_true_r.
+    - intros _. left. clear -wfΣ hty' ne ervv''.
+      destruct (typing_cofix_prod_unsaturated (wfΣ := wfΣ) hty')
+        as [d [hnth hlt]].
+      assert (exists mfix' l' d',
+        [/\ v' = EAst.mkApps (EAst.tCoFix mfix' idx) l',
+          nth_error mfix' idx = Some d', EAst.rarg d' = BasicAst.rarg d &
+          #|l'| = #|l|]) as (mfix' & l' & d' & [-> hnth' hr hlen]).
+      { eapply ErasureProperties.erases_mkApps_inv in ervv'' as [[L1 [L2 [L2' [? [? [? []]]]]]]|[f'[L'[eq [erf erargs]]]]].
+        - subst l v'. elim ne. destruct H0. rewrite PCUICAstUtils.mkApps_app. eapply Is_type_app; [eauto|eauto| |eauto].
+          now rewrite -PCUICAstUtils.mkApps_app.
+        - depelim erf.
+          + eapply All2_nth_error_Some in X as [d' [hnth' []]]; tea.
+            exists mfix', L', d'. split => //.
+            now eapply Forall2_length in erargs.
+          + subst v'. elim ne. eapply Is_type_app; eauto. }
+      rewrite /isFunctionS /cofix_unsaturated /isFunction /isFixApp
+        !head_mkApps decompose_app_mkApps //= hnth' orb_true_r /=.
+      apply Nat.ltb_lt. lia.
+  Qed.
+
   Lemma pcuic_function_value (wfl := default_wcbv_flags)
     {guard_impl : abstract_guard_impl}
     (cf:=config.extraction_checker_flags) {Σ : global_env_ext} {f na A B}
@@ -803,6 +1045,14 @@ Section ErasureFunction.
     eapply (PCUICNormalization.wcbv_normalization wfΣ axfree wf). Unshelve.
     exact PCUICSN.extraction_normalizing.
     now eapply PCUICSN.normalization.
+  Qed.
+
+  Lemma pcuic_function_value_in (wfl := default_wcbv_flags)
+    (cf:=config.extraction_checker_flags) {Σ : global_env_ext} {f na A B}
+    (norm : PCUICSN.NormalizationIn (no := PCUICSN.extraction_normalizing) Σ)
+    (wfΣ : wf_ext Σ) (axfree : axiom_free Σ) (wf : Σ ;;; [] |- f : PCUICAst.tProd na A B) : { v & PCUICWcbvEval.eval Σ f v }.
+  Proof.
+    exact (@PCUICNormalization.wcbv_normalization _ PCUICSN.extraction_normalizing Σ norm _ _ wfΣ axfree wf).
   Qed.
 
   Lemma erase_function_to_function_strict (wfl := default_wcbv_flags)
@@ -919,6 +1169,24 @@ Proof.
   eapply (Forall_skipn _ (PCUICAst.PCUICEnvironment.ind_npars mdecl)) in ih.
   rewrite !skipn_map /flip map_map.
   ELiftSubst.solve_all.
+Qed.
+
+Lemma erase_ctor_tree (Σ : PCUICAst.PCUICEnvironment.global_env_ext) (Σ' : EAst.global_declarations) v :
+  wf Σ.1 ->
+  PCUICFirstorder.firstorder_value Σ [] v ->
+  erase_preserves_inductives (PCUICAst.PCUICEnvironment.fst_ctx Σ) Σ' ->
+  EEtaExpandSim.ctor_tree Σ' (compile_value_erase v []).
+Proof.
+  move=> wf fo hΣ; move: v fo.
+  apply: PCUICFirstorder.firstorder_value_inds.
+  intros i n ui u args pandi hty hargs ih isp.
+  eapply PCUICInductiveInversion.Construct_Ind_ind_eq' in hty as [mdecl [idecl [cdecl [declc [hcstr _]]]]] => //.
+  destruct hcstr as [_ hcstr].
+  rewrite compile_value_erase_mkApps app_nil_r.
+  constructor.
+  - intros p a hl. eapply pres_inductives_lookup in hl as [-> ->]; tea.
+    rewrite length_map hcstr (MetaRocq.Erasure.ErasureCorrectness.declared_constructor_arity (wf := wf) declc). lia.
+  - eapply Forall_map. eapply Forall_impl; [exact ih|]. cbn. auto.
 Qed.
 
 
@@ -1144,7 +1412,6 @@ Section PCUICErase.
   Lemma fst_erase_pcuic_program' {no : PCUICSN.normalizing_flags} {guard_impl : abstract_guard_impl} (p : pcuic_program) (nin : wf_ext p.1 -> PCUICSN.NormalizationIn p.1)
     (nin' : wf_ext p.1 -> PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn p.1)
     (wfΣ : ∥ wf_ext p.1 ∥) (wt : ∥ ∑ T : term, p.1;;; [] |- p.2 : T ∥) :
-    expanded_global_env p.1 ->
     expanded p.1 [] p.2 ->
     let wfe := build_wf_env_from_env p.1.1 (map_squash (wf_ext_wf p.1) wfΣ) in
     let Xext := abstract_make_wf_env_ext (X_type := optimized_abstract_env_impl (guard := guard_impl)) wfe p.1.2 (lift_wfext p.1 wfΣ) in
@@ -1167,13 +1434,13 @@ Section PCUICErase.
     Unshelve. cbn; intros ? ->; reflexivity.
   Qed.
 
-  Lemma erase_eta_app (Σ : global_env_ext_map) t u pre :
+  Lemma erase_noeta_eta_app (Σ : global_env_ext_map) t u pre :
     ~ ∥ isErasable Σ [] (tApp t u) ∥ ->
     PCUICEtaExpand.expanded Σ [] t ->
     exists pre' pre'',
-    let trapp := transform erase_transform (Σ, PCUICAst.tApp t u) pre in
-    let trt := transform erase_transform (Σ, t) pre' in
-    let tru := transform erase_transform (Σ, u) pre'' in
+    let trapp := transform erase_transform_noeta (Σ, PCUICAst.tApp t u) pre in
+    let trt := transform erase_transform_noeta (Σ, t) pre' in
+    let tru := transform erase_transform_noeta (Σ, u) pre'' in
     EEtaExpandedFix.isEtaExp trt.1 [] trt.2 /\
     EGlobalEnv.extends trt.1 trapp.1 /\
     EGlobalEnv.extends tru.1 trapp.1 /\
@@ -1181,22 +1448,14 @@ Section PCUICErase.
   Proof.
     intros er etat.
     unshelve eexists.
-    { destruct pre as [[] []]. cbn in *. split => //. 2:split => //.
-      destruct X. split. split => //. destruct s as [appty tyapp].
-      eapply PCUICInversion.inversion_App in tyapp as [na [A [B [hp [hu hcum]]]]]. now eexists.
-      cbn. apply w.
-      destruct H; split => //. }
+    { destruct pre as [[[wfΣ [T tyapp]]] nin]. split => //. sq. split => //.
+      eapply PCUICInversion.inversion_App in tyapp as [na [A [B [hp [hu hcum]]]]].
+      now eexists. apply wfΣ. }
     unshelve eexists.
-    { destruct pre as [[] []]. cbn in *. split => //. 2:split => //.
-      destruct X. split. split => //. destruct s as [appty tyapp].
-      eapply PCUICInversion.inversion_App in tyapp as [na [A [B [hp [hu hcum]]]]]. now eexists.
-      cbn. apply w.
-      destruct H; split => //. cbn. cbn in H1. now eapply expanded_tApp_arg in H1. }
-    have etaΣ : PCUICEtaExpand.expanded_global_env Σ.
-    { exact (proj1 (proj1 (proj2 pre))). }
-    have hcld : cofix_lambdas_decls (declarations Σ).
-    { exact (expanded_global_env_cofix_lambdas _ etaΣ). }
-    unfold transform, erase_transform. cbn -[erase_program].
+    { destruct pre as [[[wfΣ [T tyapp]]] nin]. split => //. sq. split => //.
+      eapply PCUICInversion.inversion_App in tyapp as [na [A [B [hp [hu hcum]]]]].
+      now eexists. apply wfΣ. }
+    unfold transform, erase_transform_noeta. cbn -[erase_program].
     unfold erase_program.
     set (prf := map_squash _ _); clearbody prf.
     set (prf0 := map_squash _ _); clearbody prf0.
@@ -1224,11 +1483,10 @@ Section PCUICErase.
     - cbn [fst snd]. eapply EEtaExpandedFix.expanded_isEtaExp.
       match goal with
       [ |- context [ @erase_pcuic_program ?guard ?p ?nin ?nin' ?prf ?prf' ] ] =>
-        epose proof (fst_erase_pcuic_program' p nin nin' prf prf' etaΣ etat)
+        epose proof (fst_erase_pcuic_program' p nin nin' prf prf' etat)
       end.
       eapply H.
-    - clear -er heq hcld. apply (f_equal fst) in heq. cbn [fst] in heq.
-      rewrite -heq. clear -er hcld.
+    - clear -er heq. apply (f_equal fst) in heq. cbn [fst] in heq. rewrite -heq. clear -er.
       match goal with
       [ |- context [ @erase_pcuic_program ?guard ?p ?nin ?nin' ?prf ?prf' ] ] =>
         set (ninprf := nin); clearbody ninprf;
@@ -1247,14 +1505,14 @@ Section PCUICErase.
       rewrite !erase_global_deps_erase_global.
       (* assert (wfg : wf_glob (erase_global (build_wf_env_from_env Σ.1 (map_squash (wf_ext_wf Σ) prf))). *)
       erewrite -> @filter_deps_filter.
-      2:{ eapply erase_global_wf_glob. exact hcld. }
+      2:{ eapply erase_global_wf_glob. }
       erewrite -> @filter_deps_filter.
-      2:{ eapply erase_global_wf_glob. exact hcld. }
+      2:{ eapply erase_global_wf_glob. }
       assert (prf = prf1) by apply proof_irrelevance.
       assert (hpref = hpref') by apply proof_irrelevance. subst prf1 hpref'.
       assert (ning = ning') by apply proof_irrelevance. subst ning'.
       eapply extends_filter_impl.
-      2:{ eapply erase_global_wf_glob. exact hcld. }
+      2:{ eapply erase_global_wf_glob. }
       intros x. unfold flip.
       clear -er.
       set (env := abstract_make_wf_env_ext _ _ _).
@@ -1275,9 +1533,7 @@ Section PCUICErase.
       set (er1 := @erase _ _ _ _ _ _).
       assert (er0 = er1). { unfold er0, er1. eapply ErasureFunction.erase_irrel_global_env. intro. cbn. intros -> ? ->; cbn; intuition eauto. }
       now rewrite -H.
-    - clear -prf0 er heq etat hcld. apply (f_equal fst) in heq.
-      cbn [fst] in heq.
-      rewrite -heq. clear -er etat prf0 hcld.
+    - clear -prf0 er heq etat. apply (f_equal fst) in heq. cbn [fst] in heq. rewrite -heq. clear -er etat prf0.
       match goal with
       [ |- context [ @erase_pcuic_program ?guard ?p ?nin ?nin' ?prf ?prf' ] ] =>
         set (ninprf := nin); clearbody ninprf;
@@ -1296,14 +1552,14 @@ Section PCUICErase.
       rewrite !erase_global_deps_erase_global.
       (* assert (wfg : wf_glob (erase_global (build_wf_env_from_env Σ.1 (map_squash (wf_ext_wf Σ) prf))). *)
       erewrite -> @filter_deps_filter.
-      2:{ eapply erase_global_wf_glob. exact hcld. }
+      2:{ eapply erase_global_wf_glob. }
       erewrite -> @filter_deps_filter.
-      2:{ eapply erase_global_wf_glob. exact hcld. }
+      2:{ eapply erase_global_wf_glob. }
       assert (prf3 = prf1) by apply proof_irrelevance.
       assert (hpref = hpref') by apply proof_irrelevance. subst prf1 hpref'.
       assert (ning = ning') by apply proof_irrelevance. subst ning'.
       eapply extends_filter_impl.
-      2:{ eapply erase_global_wf_glob. exact hcld. }
+      2:{ eapply erase_global_wf_glob. }
       intros x. unfold flip.
       clear -er prf0.
       set (env := abstract_make_wf_env_ext _ _ _).
@@ -1331,6 +1587,42 @@ Section PCUICErase.
       - intros. constructor.
       - now cbn; intros ? ->.
       - cbn; intros ? ->. destruct prf0 as [[? wtt]]. eexists; apply wtt.
+  Qed.
+
+  Lemma erase_eta_app (Σ : global_env_ext_map) t u pre :
+    ~ ∥ isErasable Σ [] (tApp t u) ∥ ->
+    PCUICEtaExpand.expanded Σ [] t ->
+    exists pre' pre'',
+    let trapp := transform erase_transform (Σ, PCUICAst.tApp t u) pre in
+    let trt := transform erase_transform (Σ, t) pre' in
+    let tru := transform erase_transform (Σ, u) pre'' in
+    EEtaExpandedFix.isEtaExp trt.1 [] trt.2 /\
+    EGlobalEnv.extends trt.1 trapp.1 /\
+    EGlobalEnv.extends tru.1 trapp.1 /\
+    trapp = (trapp.1, EAst.tApp trt.2 tru.2).
+  Proof.
+    intros er etat.
+    unshelve eexists.
+    { destruct pre as [[] []]. cbn in *. split => //. 2:split => //.
+      destruct X. split. split => //. destruct s as [appty tyapp].
+      eapply PCUICInversion.inversion_App in tyapp as [na [A [B [hp [hu hcum]]]]]. now eexists.
+      cbn. apply w.
+      destruct H; split => //. }
+    unshelve eexists.
+    { destruct pre as [[] []]. cbn in *. split => //. 2:split => //.
+      destruct X. split. split => //. destruct s as [appty tyapp].
+      eapply PCUICInversion.inversion_App in tyapp as [na [A [B [hp [hu hcum]]]]]. now eexists.
+      cbn. apply w.
+      destruct H; split => //. cbn. cbn in H1. now eapply expanded_tApp_arg in H1. }
+    destruct (erase_noeta_eta_app Σ t u (erase_transform_pre_noeta _ pre) er etat)
+      as [pt [pu H]].
+    have irr : forall p (pr pr' : Transform.pre erase_transform_noeta p),
+      transform erase_transform_noeta p pr = transform erase_transform_noeta p pr'.
+    { intros p pr pr'. now rewrite (proof_irrelevance _ pr pr'). }
+    cbv zeta. rewrite !erase_transform_noeta_pre.
+    rewrite (irr _ (erase_transform_pre_noeta _ _) pt).
+    rewrite (irr _ (erase_transform_pre_noeta _ _) pu).
+    exact H.
   Qed.
 
   Lemma expand_lets_eta_app (Σ : global_env_ext_map) t u K pre :
@@ -1623,6 +1915,344 @@ Section PCUICErase.
     destruct_compose_no_clear. intros ? ?.
     eapply transform_erase_pres_term. cbn [fst].
     { red. cbn. split => //. } reflexivity.
+  Qed.
+
+  Lemma transform_pre_rewrite {env env' term term' value value' : Type} {eval eval'}
+    (o : Transform.t env env' term term' value value' eval eval') p p' (pr : pre o p) :
+    p = p' -> exists pr' : pre o p', transform o p pr = transform o p' pr'.
+  Proof. intros ->. now exists pr. Qed.
+
+  Lemma verified_lbox_eta_erasure_pipeline_unfold {guard : abstract_guard_impl} econf (p : pcuic_program) pr :
+    exists pr1 pr2 pr3,
+    transform (verified_lbox_eta_erasure_pipeline econf) p pr =
+    transform (verified_lambdabox_pipeline econf)
+      (transform lambdabox_eta_expand_transform
+        (transform erase_transform_noeta (PCUICExpandLets.expand_lets_program p) pr1) pr2) pr3.
+  Proof.
+    unfold verified_lbox_eta_erasure_pipeline.
+    repeat (destruct_compose; intros).
+    do 3 eexists. reflexivity.
+  Qed.
+
+  Lemma lbox_eta_tail_app econf (Σ : global_env_ext_map) t u
+    (pa : pre erase_transform_noeta (Σ, tApp t u))
+    (pt : pre erase_transform_noeta (Σ, t))
+    (pu : pre erase_transform_noeta (Σ, u)) a2 a3 b2 b3 c2 c3 :
+    ~ ∥ isErasable Σ [] (tApp t u) ∥ ->
+    PCUICEtaExpand.expanded Σ [] t ->
+    let trapp := transform (verified_lambdabox_pipeline econf)
+      (transform lambdabox_eta_expand_transform (transform erase_transform_noeta (Σ, tApp t u) pa) a2) a3 in
+    let trt := transform (verified_lambdabox_pipeline econf)
+      (transform lambdabox_eta_expand_transform (transform erase_transform_noeta (Σ, t) pt) b2) b3 in
+    let tru := transform (verified_lambdabox_pipeline econf)
+      (transform lambdabox_eta_expand_transform (transform erase_transform_noeta (Σ, u) pu) c2) c3 in
+    (EGlobalEnv.extends trt.1 trapp.1 /\ EGlobalEnv.extends tru.1 trapp.1) /\
+    trapp = (trapp.1, EAst.tApp trt.2 tru.2).
+  Proof.
+    intros ner expt; cbv zeta.
+    destruct (erase_noeta_eta_app Σ t u pa ner expt) as [pt' [pu' H]]. cbv zeta in H.
+    destruct H as [etat [ext1 [ext2 eqapp]]].
+    assert (pt = pt') by apply proof_irrelevance. subst pt'.
+    assert (pu = pu') by apply proof_irrelevance. subst pu'.
+    set (E := transform erase_transform_noeta (Σ, tApp t u) pa) in *.
+    set (Et := transform erase_transform_noeta (Σ, t) pt) in *.
+    set (Eu := transform erase_transform_noeta (Σ, u) pu) in *.
+    clearbody E Et Eu. destruct Et as [Σt tt]. set (Et := (Σt, tt)) in *.
+    (* η-expansion step *)
+    set (ETA := lambdabox_eta_expand_etransform).
+    have wfE : wf_glob (efl := EWellformed.all_env_flags) E.1 by have [[wfE _] _ _] := a2.
+    destruct (transform_pre_rewrite lambdabox_eta_expand_transform _ _ a2 eqapp) as [a2' eqF].
+    have etaEt : is_eta_fix_app_map (E.1, Et.2).
+    { red. eapply (EEtaExpandedFix.isEtaExp_extends (efl := EWellformed.all_env_flags)); [exact ext1|exact wfE|exact etat]. }
+    destruct (ETransform.transform_app ETA E.1 Et.2 Eu.2 a2' etaEt) as [prt [pru eqF']].
+    have eqt : (transform lambdabox_eta_expand_transform Et b2).2 =
+               (transform lambdabox_eta_expand_transform (E.1, Et.2) prt).2.
+    { abstract (exact (ETransform.transform_ext_term ETA Et (E.1, Et.2) b2 prt ext1 eq_refl)). }
+    have equ : (transform lambdabox_eta_expand_transform Eu c2).2 =
+               (transform lambdabox_eta_expand_transform (E.1, Eu.2) pru).2.
+    { abstract (exact (ETransform.transform_ext_term ETA Eu (E.1, Eu.2) c2 pru ext2 eq_refl)). }
+    have extFt : extends_map (transform lambdabox_eta_expand_transform Et b2)
+                             (transform lambdabox_eta_expand_transform E a2).
+    { abstract (exact (ETransform.transform_ext ETA Et E b2 a2 ext1)). }
+    have extFu : extends_map (transform lambdabox_eta_expand_transform Eu c2)
+                             (transform lambdabox_eta_expand_transform E a2).
+    { abstract (exact (ETransform.transform_ext ETA Eu E c2 a2 ext2)). }
+    set (F := transform lambdabox_eta_expand_transform E a2) in *.
+    set (Ft := transform lambdabox_eta_expand_transform (Σt, tt) b2) in *.
+    set (Fu := transform lambdabox_eta_expand_transform Eu c2) in *.
+    have etaFt : EEtaExpandedFix.isEtaExp Ft.1 [] Ft.2.
+    { abstract (exact (ETransform.transform_etaexp ETA Σt tt b2 etat)). }
+    have extFt' : EGlobalEnv.extends Ft.1 F.1 := extFt.
+    have extFu' : EGlobalEnv.extends Fu.1 F.1 := extFu.
+    have eqFapp : F = (F.1, EAst.tApp Ft.2 Fu.2).
+    { rewrite eqt equ. rewrite {1}eqF eqF'. f_equal; try now rewrite eqF. }
+    have wfF : wf_glob (efl := EWellformed.all_env_flags) F.1.
+    { have [[wfF _] _] := correctness lambdabox_eta_expand_transform E a2. exact wfF. }
+    clear eqF eqF' eqt equ a2' prt pru.
+    (* λ□ pipeline step *)
+    destruct (transform_pre_rewrite (verified_lambdabox_pipeline econf) _ _ a3 eqFapp) as [a3' eqG].
+    have etaFt' : EEtaExpandedFix.isEtaExp F.1 [] Ft.2.
+    { eapply (EEtaExpandedFix.isEtaExp_extends (efl := EWellformed.all_env_flags)); [exact extFt'|exact wfF|exact etaFt]. }
+    destruct (transform_lambda_box_eta_app F.1 Ft.2 Fu.2 a3' econf etaFt') as [q [q' eqG']].
+    split.
+    - split; eapply verified_lambdabox_pipeline_extends; tea.
+    - rewrite {1}eqG eqG'. f_equal.
+      + now rewrite eqG.
+      + f_equal; symmetry; eapply transform_lambdabox_pres_term; split => //; first [exact extFt'|exact extFu'].
+  Qed.
+
+  (* Stated negatively, so that it passes to the function part ([EArities.Is_type_app]). *)
+  Lemma lbox_eta_erasure_pipeline_extends_app_gen (Σ : global_env_ext_map) t u pre econf :
+    ~ ∥ isErasable (PCUICExpandLets.expand_lets_program (Σ, tApp t u)).1 []
+        (PCUICExpandLets.trans (tApp t u)) ∥ ->
+    PCUICEtaExpand.expanded Σ [] t ->
+    exists pre' pre'',
+    let trapp := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, PCUICAst.tApp t u) pre in
+    let trt := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pre' in
+    let tru := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, u) pre'' in
+    (EGlobalEnv.extends trt.1 trapp.1 /\ EGlobalEnv.extends tru.1 trapp.1) /\
+    trapp = (trapp.1, EAst.tApp trt.2 tru.2).
+  Proof.
+    intros ner expt.
+    have [[wfΣ [T tyapp]]] := proj1 pre.
+    eapply PCUICInversion.inversion_App in tyapp as [na [A [B [hp [hu hcum]]]]]; [|apply wfΣ].
+    unshelve eexists. { split; [sq; split => //; now eexists|exact (proj2 pre)]. }
+    unshelve eexists. { split; [sq; split => //; now eexists|exact (proj2 pre)]. }
+    cbv zeta.
+    destruct (verified_lbox_eta_erasure_pipeline_unfold econf _ pre) as [a1 [a2 [a3 ->]]].
+    match goal with |- context [transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) ?pr] =>
+      destruct (verified_lbox_eta_erasure_pipeline_unfold econf (Σ, t) pr) as [b1 [b2 [b3 ->]]] end.
+    match goal with |- context [transform (verified_lbox_eta_erasure_pipeline econf) (Σ, u) ?pr] =>
+      destruct (verified_lbox_eta_erasure_pipeline_unfold econf (Σ, u) pr) as [c1 [c2 [c3 ->]]] end.
+    unshelve eapply (lbox_eta_tail_app econf (PCUICExpandLets.expand_lets_program (Σ, t)).1
+      (PCUICExpandLets.trans t) (PCUICExpandLets.trans u) a1 b1 c1 a2 a3 b2 b3 c2 c3).
+    - exact ner.
+    - eapply PCUICExpandLetsCorrectness.expanded_expand_lets; first [exact expt|apply wfΣ].
+  Qed.
+
+  Lemma lbox_eta_erasure_pipeline_extends_app (Σ : global_env_ext_map) t u pre econf :
+    ∥ nisErasable Σ [] (tApp t u) ∥ ->
+    PCUICEtaExpand.expanded Σ [] t ->
+    exists pre' pre'',
+    let trapp := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, PCUICAst.tApp t u) pre in
+    let trt := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pre' in
+    let tru := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, u) pre'' in
+    (EGlobalEnv.extends trt.1 trapp.1 /\ EGlobalEnv.extends tru.1 trapp.1) /\
+    trapp = (trapp.1, EAst.tApp trt.2 tru.2).
+  Proof.
+    intros [ner] expt.
+    apply lbox_eta_erasure_pipeline_extends_app_gen; [|exact expt].
+    have [[wfΣ _]] := proj1 pre.
+    destruct (verified_lbox_eta_erasure_pipeline_unfold econf _ pre) as [a1 _].
+    have [[wtp _]] := proj1 a1.
+    eapply (nisErasable_lets (Σ, tApp t u)) in ner; [|exact wfΣ].
+    eapply nisErasable_spec in ner => //; apply wtp.
+  Qed.
+
+  Lemma lbox_eta_erasure_pipeline_const_app (Σ : global_env_ext_map) kn inst u pre econf :
+    ∥ nisErasable Σ [] (tApp (tConst kn inst) u) ∥ ->
+    exists pre' pre'',
+    let trapp := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, PCUICAst.tApp (tConst kn inst) u) pre in
+    let trt := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, tConst kn inst) pre' in
+    let tru := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, u) pre'' in
+    (EGlobalEnv.extends trt.1 trapp.1 /\ EGlobalEnv.extends tru.1 trapp.1) /\
+    trapp = (trapp.1, EAst.tApp trt.2 tru.2).
+  Proof.
+    intros ner. eapply lbox_eta_erasure_pipeline_extends_app; [exact ner|].
+    apply PCUICEtaExpand.expanded_tConst.
+  Qed.
+
+  Lemma firstorder_value_expanded (Σ : global_env_ext) v :
+    wf Σ -> PCUICFirstorder.firstorder_value Σ [] v -> expanded Σ [] v.
+  Proof.
+    move=> wf; move: v. apply: PCUICFirstorder.firstorder_value_inds.
+    intros i n ui u args pandi hty hargs ih isp.
+    eapply PCUICInductiveInversion.Construct_Ind_ind_eq' in hty as [mdecl [idecl [cdecl [declc [hcstr _]]]]] => //.
+    destruct hcstr as [_ hcstr].
+    eapply expanded_tConstruct_app; tea. lia.
+  Qed.
+
+  Lemma lbox_eta_erasure_pipeline_const_apps_gen (Σ : global_env_ext_map) kn inst us pre econf :
+    Forall (PCUICFirstorder.firstorder_value Σ []) us ->
+    ~ ∥ isErasable (PCUICExpandLets.expand_lets_program (Σ, tConst kn inst)).1 []
+        (PCUICExpandLets.trans (mkApps (tConst kn inst) us)) ∥ ->
+    let tr := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, mkApps (tConst kn inst) us) pre in
+    exists pre0,
+    let trc := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, tConst kn inst) pre0 in
+    EGlobalEnv.extends trc.1 tr.1 /\
+    exists us', Forall2 (fun u u' => exists pru,
+        let tru := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, u) pru in
+        EGlobalEnv.extends tru.1 tr.1 /\ tru.2 = u') us us' /\
+    tr = (tr.1, EAst.mkApps trc.2 us').
+  Proof.
+    revert pre. induction us as [|x us IH] using rev_ind; intros pre.
+    - intros _ _. cbv zeta. exists pre. split; [now intros kn' b h|].
+      exists []. split; [constructor|]. cbn [EAst.mkApps]. now destruct transform.
+    - revert pre. rewrite mkApps_app. cbn [mkApps]. intros pre fo ner.
+      eapply Forall_app in fo as [fous fox].
+      have [[wfΣ _]] := proj1 pre.
+      have expt : expanded Σ [] (mkApps (tConst kn inst) us).
+      { eapply expanded_mkApps; [done|constructor|].
+        eapply Forall_impl; [exact fous|]. intros a. now eapply firstorder_value_expanded, wf_ext_wf. }
+      destruct (lbox_eta_erasure_pipeline_extends_app_gen Σ (mkApps (tConst kn inst) us) x pre econf ner expt)
+        as [pre' [pre'' H]].
+      cbv zeta in H. destruct H as [[e1 e2] eq].
+      have ner' : ~ ∥ isErasable (PCUICExpandLets.expand_lets_program (Σ, tConst kn inst)).1 []
+        (PCUICExpandLets.trans (mkApps (tConst kn inst) us)) ∥.
+      { intros [er]. apply ner.
+        destruct (verified_lbox_eta_erasure_pipeline_unfold econf _ pre) as [a1 _].
+        have [[wfE [T ty]]] := proj1 a1.
+        exact (EArities.Is_type_app _ [] (PCUICExpandLets.trans (mkApps (tConst kn inst) us))
+          [PCUICExpandLets.trans x] T wfE localenv_nil ty er). }
+      destruct (IH pre' fous ner') as [pre0 [ext0 [us' [hus' equs]]]].
+      cbv zeta. exists pre0. split.
+      { intros kn' b h. apply e1, ext0, h. }
+      exists (us' ++ [(transform (verified_lbox_eta_erasure_pipeline econf) (Σ, x) pre'').2]).
+      split.
+      + eapply Forall2_app.
+        * eapply Forall2_impl; [exact hus'|]. cbv zeta.
+          intros a a' [pra [ea <-]]. exists pra. split; [|reflexivity].
+          intros kn' b h. apply e1, ea, h.
+        * constructor; [|constructor]. exists pre''. split; [exact e2|reflexivity].
+      + rewrite {1}eq equs EAstUtils.mkApps_app. reflexivity.
+  Qed.
+
+  Lemma lbox_eta_erasure_pipeline_const_apps (Σ : global_env_ext_map) kn inst us pre econf :
+    Forall (PCUICFirstorder.firstorder_value Σ []) us ->
+    ∥ nisErasable Σ [] (mkApps (tConst kn inst) us) ∥ ->
+    let tr := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, mkApps (tConst kn inst) us) pre in
+    exists pre0,
+    let trc := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, tConst kn inst) pre0 in
+    EGlobalEnv.extends trc.1 tr.1 /\
+    exists us', Forall2 (fun u u' => exists pru,
+        let tru := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, u) pru in
+        EGlobalEnv.extends tru.1 tr.1 /\ tru.2 = u') us us' /\
+    tr = (tr.1, EAst.mkApps trc.2 us').
+  Proof.
+    intros fo [ner].
+    apply lbox_eta_erasure_pipeline_const_apps_gen; [exact fo|].
+    have [[wfΣ _]] := proj1 pre.
+    destruct (verified_lbox_eta_erasure_pipeline_unfold econf _ pre) as [a1 _].
+    have [[wtp _]] := proj1 a1.
+    eapply (nisErasable_lets (Σ, mkApps (tConst kn inst) us)) in ner; [|exact wfΣ].
+    eapply nisErasable_spec in ner => //; apply wtp.
+  Qed.
+
+  Lemma erase_function_noeta_strict (wfl := default_wcbv_flags)
+    {guard_impl : abstract_guard_impl}
+    (cf:=config.extraction_checker_flags) (Σ:global_env_ext_map) f v v' na A B
+    (wf : ∥ Σ ;;; [] |- f : PCUICAst.tProd na A B ∥) pr :
+    ∥ nisErasable Σ [] f ∥ ->
+    PCUICWcbvEval.eval Σ f v ->
+    let (Σ', f') := transform erase_transform_noeta (Σ, f) pr in
+    eval Σ' f' v' -> isFunctionS v' = true \/
+    exists ind c args, v' = EAst.mkApps (EAst.tConstruct ind c []) args /\
+      forall p a, EGlobalEnv.lookup_constructor_pars_args Σ' ind c = Some (p, a) -> #|args| < p + a.
+  Proof.
+    intros ne ev.
+    have hpres : erase_preserves_inductives Σ (transform erase_transform_noeta (Σ, f) pr).1
+      := erase_transform_noeta_preserves_inductives_guard (Σ, f) pr.
+    have [[wfΣ _]] := proj1 pr.
+    move: hpres.
+    generalize (erase_function_noeta_strict_gen Σ f v v' na A B wf pr ne ev).
+    destruct transform as [Σ' f']. intros h hpres ev'. cbn [fst] in hpres.
+    destruct (h ev') as [hf|[ind [c [args [-> [mdecl [idecl [cdecl [hd hlt]]]]]]]]]; [now left|right].
+    exists ind, c, args. split; [reflexivity|]. intros p a hl.
+    destruct (pres_inductives_lookup _ _ _ _ _ _ _ (PCUICTyping.wf_ext_wf _ wfΣ) hpres hd _ _ hl) as [-> ->].
+    destruct (PCUICWeakeningEnvTyp.on_declared_constructor (wfΣ := PCUICTyping.wf_ext_wf _ wfΣ) hd)
+      as [_ [univs [_ onc]]].
+    rewrite -(cstr_args_length onc). rewrite /PCUICWcbvEval.cstr_arity in hlt. exact hlt.
+  Qed.
+
+  Lemma eta_partial_ctor_isFunctionS (Σ : EAst.global_declarations) ind c args w :
+    (forall p a, EGlobalEnv.lookup_constructor_pars_args Σ ind c = Some (p, a) -> #|args| < p + a) ->
+    EEtaExpandSim.eta_value_rel Σ (EAst.mkApps (EAst.tConstruct ind c []) args) w ->
+    EWcbvEval.value (wfl := EWcbvEval.default_wcbv_flags) (EEtaExpand.eta_expand_env Σ) w ->
+    EEtaExpandedFix.isEtaExp (EEtaExpand.eta_expand_env Σ) [] w ->
+    isFunctionS w = true.
+  Proof.
+    intros hlt [hR _] hv heta.
+    destruct (EEtaExpandSim.R_mkApps_construct_inv _ _ _ _ _ _ hR)
+      as [[args' [-> hargs]]|[na [b [rest [-> _]]]]].
+    - exfalso. rewrite EEtaExpandedFix.isEtaExp_Constructor in heta.
+      move/andP: heta => [/andP [hea _] _].
+      rewrite /EEtaExpandedFix.isEtaExp_app /EGlobalEnv.lookup_constructor_pars_args in hea.
+      change (EEtaExpand.eta_expand_env Σ) with (EEtaExpand.eta_env_gen Σ Σ) in hea.
+      rewrite EEtaExpand.lookup_constructor_eta_env_gen in hea.
+      destruct (EGlobalEnv.lookup_constructor Σ ind c) as [[[mdecl idecl] cdecl]|] eqn:hl => //.
+      move/Nat.leb_le: hea => hea.
+      have := hlt _ _ ltac:(rewrite /EGlobalEnv.lookup_constructor_pars_args hl; reflexivity).
+      apply EEtaExpandSim.Rl_length in hargs. lia.
+    - destruct rest as [|r rest]; [reflexivity|exfalso].
+      eapply EWcbvEval.value_mkApps_inv in hv as [[[[=] _]|[[=] _]]|[_ hvh _]]; auto.
+      depelim hvh.
+  Qed.
+
+  Lemma transform_lbox_eta_erasure_pipeline_function
+    (wfl := default_wcbv_flags)
+    {guard_impl : abstract_guard_impl}
+    (cf:=config.extraction_checker_flags) (Σ:global_env_ext_map)
+    {f v' na A B}
+    (wf : ∥ Σ ;;; [] |- f : PCUICAst.tProd na A B ∥) pr econf :
+    axiom_free Σ ->
+    ∥ nisErasable Σ [] f ∥ ->
+    let tr := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, f) pr in
+    eval (wfl := extraction_wcbv_flags) tr.1 tr.2 v' -> isFunction v' = true.
+  Proof.
+    intros axfree nise; cbv zeta.
+    match goal with |- context [transform (verified_lbox_eta_erasure_pipeline _) _ ?pr0] =>
+      destruct (verified_lbox_eta_erasure_pipeline_unfold econf (Σ, f) pr0) as [a1 [a2 [a3 ->]]] end.
+    (* PCUIC side: let expansion *)
+    have [[wtp] HK] := pr.
+    have tyl : ∥ (PCUICExpandLets.expand_lets_program (Σ, f)).1 ;;; [] |-
+      (PCUICExpandLets.expand_lets_program (Σ, f)).2 : PCUICExpandLets.trans (PCUICAst.tProd na A B) ∥.
+    { destruct wf as [wf]. have [wfΣ _] := wtp. cbn. sq.
+      eapply PCUICExpandLetsCorrectness.pcuic_expand_lets in wf; eauto.
+      now eapply PCUICExpandLetsCorrectness.trans_wf. }
+    set (pl := PCUICExpandLets.expand_lets_program (Σ, f)) in *.
+    have [[wtl] N] := a1.
+    eapply (PCUICExpandLetsCorrectness.trans_axiom_free Σ) in axfree.
+    have nise' : ∥ nisErasable pl.1 [] pl.2 ∥.
+    { destruct nise. sq. eapply nisErasable_lets; [apply wtp|assumption]. }
+    have [wfl1 _] := wtl.
+    destruct (map_squash (pcuic_function_value_in (proj1 N wfl1) wfl1 axfree) tyl) as [[v ev]].
+    (* Erasure *)
+    destruct (Transform.preservation erase_transform_noeta pl v a1 (sq ev)) as [v'' [[ev'] _]].
+    have isf : let (Σ', f') := transform erase_transform_noeta pl a1 in
+      EWcbvEval.eval Σ' f' v'' -> isFunctionS v'' = true \/
+      exists ind c args, v'' = EAst.mkApps (EAst.tConstruct ind c []) args /\
+        forall p a, EGlobalEnv.lookup_constructor_pars_args Σ' ind c = Some (p, a) -> #|args| < p + a
+      := erase_function_noeta_strict pl.1 pl.2 v v'' _ _ _ tyl a1 nise' ev.
+    destruct (transform erase_transform_noeta pl a1) as [ΣE tE] eqn:hE.
+    specialize (isf ev').
+    (* η-expansion *)
+    destruct (Transform.preservation lambdabox_eta_expand_transform (ΣE, tE) v'' a2 (sq ev'))
+      as [w [[evw] obsw]].
+    have heta : EEtaExpandedFix.isEtaExp (transform lambdabox_eta_expand_transform (ΣE, tE) a2).1 [] w.
+    { clear -wfl a3 evw. destruct a3 as [[] []].
+      eapply (@EEtaExpandedFix.eval_etaexp wfl); eauto.
+      now eapply EEtaExpandedFix.expanded_global_env_isEtaExp_env.
+      now eapply EEtaExpandedFix.expanded_isEtaExp. }
+    have isfw : isFunctionS w = true.
+    { destruct isf as [isf|[ind [c [args [-> hlt]]]]].
+      - exact (ETransform.obseq_function lambdabox_eta_expand_etransform _ _ _ _ _ obsw isf).
+      - destruct obsw as [rel [vw]].
+        exact (eta_partial_ctor_isFunctionS ΣE ind c args w hlt rel vw heta). }
+    set (F := transform lambdabox_eta_expand_transform (ΣE, tE) a2) in *.
+    clearbody F.
+    (* λ□ pipeline *)
+    intros ev2.
+    destruct (Transform.preservation (verified_lambdabox_pipeline econf) F w a3 (sq evw))
+      as [finalv [[evfinal] obs]].
+    pose proof (eval_deterministic evfinal ev2). subst v'.
+    have prev : Transform.pre (verified_lambdabox_pipeline econf) (F.1, w).
+    { clear -wfl a3 evw heta. cbn in evw.
+      destruct a3 as [[] []]. split; split => //=.
+      eapply EWcbvEval.eval_wellformed; eauto.
+      now eapply EEtaExpandedFix.isEtaExp_expanded. }
+    exact (obseq_lambdabox_function (guard := guard_impl) F (F.1, w)
+      econf a3 prev _ finalv ltac:(cbn; red; tauto) obs isfw
+      (eval_to_value _ _ evfinal)).
   Qed.
 
 Transparent erase_transform.
@@ -2091,13 +2721,7 @@ Section pipeline_theorem.
   cbn [transform erase_transform] in *.
   set (erase_program _ _). set (erase_program _ _).
   eapply verified_lambdabox_pipeline_extends.
-  have [hexpΣ hexpt] :=
-    PCUICExpandLetsCorrectness.expanded_expand_lets_program
-      (cf := extraction_checker_flags) (Σ, t) (HΣ, (_; typing'))
-      (conj expΣ expt).
-  eapply extends_erase_pcuic_program;
-    [exact (expanded_global_env_cofix_lambdas _ hexpΣ)
-    |exact (expanded_cofix_lambdas _ _ _ hexpt)|..]; eauto.
+  eapply extends_erase_pcuic_program; eauto.
     unshelve eapply (PCUICExpandLetsCorrectness.trans_wcbveval (cf := extraction_checker_flags) (Σ := (Σ.1, Σ.2))).
     { now eapply PCUICExpandLetsCorrectness.trans_wf. }
     { clear -HΣ typing'. now eapply PCUICClosedTyp.subject_closed in typing'. }
@@ -2403,13 +3027,7 @@ Section pipeline_theorem.
     Unshelve. all:eauto.
     2:{ eapply PCUICExpandLetsCorrectness.trans_wf, HΣ. }
     clear obs b0 ev e w.
-    have [hexpΣ hexpt] :=
-      PCUICExpandLetsCorrectness.expanded_expand_lets_program
-        (cf := extraction_checker_flags) (Σ, t) (HΣ, (_; typing''))
-        (conj expΣ expt).
-    eapply extends_erase_pcuic_program;
-      [exact (expanded_global_env_cofix_lambdas _ hexpΣ)
-      |exact (expanded_cofix_lambdas _ _ _ hexpt)|..]. cbn.
+    eapply extends_erase_pcuic_program. cbn.
     unshelve eapply (PCUICExpandLetsCorrectness.trans_wcbveval (cf := extraction_checker_flags) (Σ := (Σ.1, Σ.2))).
     { now eapply PCUICExpandLetsCorrectness.trans_wf. }
     { clear -HΣ typing''. now eapply PCUICClosedTyp.subject_closed in typing''. }

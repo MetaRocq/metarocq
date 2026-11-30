@@ -89,6 +89,8 @@ src/eInduction.ml
 src/eInduction.mli
 src/eEtaExpanded.mli
 src/eEtaExpanded.ml
+src/eEtaExpand.mli
+src/eEtaExpand.ml
 src/eLiftSubst.ml
 src/eLiftSubst.mli
 src/eCSubst.mli

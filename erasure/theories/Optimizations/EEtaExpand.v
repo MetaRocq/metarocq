@@ -10,29 +10,33 @@ From Equations Require Import Equations.
 
 Import ListNotations.
 
-Fixpoint mk_lams (n : nat) (t : term) : term :=
-  match n with
-  | 0 => t
-  | S n => tLambda nAnon (mk_lams n t)
-  end.
-
-(** [tRel (n-1); ..; tRel 0] *)
-Fixpoint rels_down (n : nat) : list term :=
-  match n with
-  | 0 => []
-  | S n => tRel n :: rels_down n
-  end.
-
-(** [fun x1 .. xn => t x1 .. xn] *)
-Definition eta_wrap (n : nat) (t : term) : term :=
-  mk_lams n (mkApps (lift0 n t) (rels_down n)).
-
 (** Lazy bodies are not wrapped; [isLambda] (not [~~ isLazy]) is stable under substitution. *)
 Definition fix_arity (d : def term) : nat :=
   if isLambda d.(dbody) then S d.(rarg) else 0.
 
 Section Eta.
   Context (Σ : global_declarations).
+
+  Fixpoint spine_missing (Γ : list nat) (t : term) : nat :=
+    match t with
+    | tApp u _ => Nat.pred (spine_missing Γ u)
+    | tRel i =>
+      match nth_error Γ i with
+      | Some m => m
+      | None => 0
+      end
+    | tConstruct ind c [] =>
+      match lookup_constructor_pars_args Σ ind c with
+      | Some (p, a) => p + a
+      | None => 0
+      end
+    | tFix mfix idx =>
+      match nth_error mfix idx with
+      | Some d => fix_arity d
+      | None => 0
+      end
+    | _ => 0
+    end.
 
   Fixpoint eta (Γ : list nat) (napp : nat) (t : term) {struct t} : term :=
     match t with
@@ -44,7 +48,11 @@ Section Eta.
     | tEvar n args => tEvar n (map (eta Γ 0) args)
     | tLambda na b => tLambda na (eta (0 :: Γ) 0 b)
     | tLetIn na b b' => tLetIn na (eta Γ 0 b) (eta (0 :: Γ) 0 b')
-    | tApp u v => tApp (eta Γ (S napp) u) (eta Γ 0 v)
+    | tApp u v =>
+      (* [fun xs => h us xs], not [(fun ys xs => h ys xs) us] *)
+      let k := spine_missing Γ t in
+      if napp <? k then eta_wrap k (tApp (eta Γ (S k) u) (eta Γ 0 v))
+      else tApp (eta Γ (S napp) u) (eta Γ 0 v)
     | tConstruct ind c args =>
       let t' := tConstruct ind c (map (eta Γ 0) args) in
       match args, lookup_constructor_pars_args Σ ind c with
@@ -124,6 +132,50 @@ Proof. now rewrite /lookup_projection lookup_constructor_eta_env_gen. Qed.
 Lemma rels_down_length n : #|rels_down n| = n.
 Proof. induction n; cbn; congruence. Qed.
 
+Lemma eta_tApp Σ Γ napp u v :
+  eta Σ Γ napp (tApp u v) =
+  let k := spine_missing Σ Γ (tApp u v) in
+  if napp <? k then eta_wrap k (tApp (eta Σ Γ (S k) u) (eta Σ Γ 0 v))
+  else tApp (eta Σ Γ (S napp) u) (eta Σ Γ 0 v).
+Proof. reflexivity. Qed.
+
+Lemma spine_missing_mkApps Σ Γ f args :
+  spine_missing Σ Γ (mkApps f args) = spine_missing Σ Γ f - #|args|.
+Proof.
+  induction args in f |- *; cbn; [lia|]. rewrite IHargs /=. lia.
+Qed.
+
+Lemma eta_mkApps Σ Γ napp f args :
+  spine_missing Σ Γ f <= #|args| + napp ->
+  eta Σ Γ napp (mkApps f args) = mkApps (eta Σ Γ (#|args| + napp) f) (map (eta Σ Γ 0) args).
+Proof.
+  revert f napp; induction args as [|x args IH] using rev_ind; intros f napp H; [reflexivity|].
+  rewrite mkApps_app. cbn [mkApps]. rewrite eta_tApp. cbv zeta.
+  rewrite length_app /= in H.
+  replace (spine_missing Σ Γ (tApp (mkApps f args) x)) with (spine_missing Σ Γ f - S #|args|)
+    by (cbn [spine_missing]; rewrite spine_missing_mkApps; lia).
+  destruct (Nat.ltb_spec napp (spine_missing Σ Γ f - S #|args|)); [lia|].
+  rewrite IH; [lia|].
+  rewrite map_app mkApps_app length_app. cbn [mkApps map List.length].
+  now replace (#|args| + 1 + napp) with (#|args| + S napp) by lia.
+Qed.
+
+Lemma eta_mkApps_wrap Σ Γ napp f args k :
+  args <> [] -> spine_missing Σ Γ f = #|args| + k -> napp < k ->
+  eta Σ Γ napp (mkApps f args) =
+  eta_wrap k (mkApps (eta Σ Γ (#|args| + k) f) (map (eta Σ Γ 0) args)).
+Proof.
+  intros hne hm hn. destruct args as [|args x] using rev_case; [congruence|].
+  rewrite mkApps_app. cbn [mkApps]. rewrite eta_tApp. cbv zeta.
+  replace (spine_missing Σ Γ (tApp (mkApps f args) x)) with k
+    by (cbn [spine_missing]; rewrite spine_missing_mkApps; rewrite length_app /= in hm; lia).
+  destruct (Nat.ltb_spec napp k); [|lia]. f_equal.
+  rewrite length_app /= in hm |- *.
+  rewrite eta_mkApps; [lia|].
+  rewrite map_app mkApps_app. cbn [mkApps map].
+  now replace (#|args| + 1 + k) with (#|args| + S k) by lia.
+Qed.
+
 Lemma rev_map_rarg_map (f : term -> term) (g : def term -> nat) mfix :
   (forall d, g (map_def f d) = g d) ->
   rev_map g (map (map_def f) mfix) = rev_map g mfix.
@@ -141,6 +193,7 @@ Lemma eta_isLazy Σ Γ napp t : isLazy (eta Σ Γ napp t) = isLazy t.
 Proof.
   destruct t; cbn [eta]; try reflexivity.
   - destruct nth_error; [destruct Nat.ltb|]; try reflexivity. now rewrite isLazy_eta_wrap.
+  - destruct Nat.ltb; try reflexivity. now rewrite isLazy_eta_wrap.
   - match goal with |- context [tConstruct _ _ (map _ ?l)] => destruct l end; [|reflexivity]. cbn [map].
     destruct lookup_constructor_pars_args as [[p a]|]; [|reflexivity].
     destruct Nat.ltb; [now rewrite isLazy_eta_wrap|reflexivity].
@@ -159,29 +212,6 @@ Section Wf.
   Context (hlam : has_tLambda) (happ : has_tApp) (hrel : has_tRel).
   Context (hblocks : cstr_as_blocks = false).
 
-  Lemma wellformed_mk_lams Σ n k t :
-    wellformed Σ (n + k) t -> wellformed Σ k (mk_lams n t).
-  Proof using hlam.
-    induction n in k |- *; cbn; auto.
-    intros H. rewrite hlam /=. apply IHn. now rewrite Nat.add_succ_r.
-  Qed.
-
-  Lemma wellformed_rels_down Σ n k : forallb (wellformed Σ (n + k)) (rels_down n).
-  Proof using hrel.
-    assert (H : forall m, n <= m -> forallb (wellformed Σ m) (rels_down n)).
-    { induction n; cbn; auto. intros m Hm. rewrite hrel /= IHn; [lia|].
-      rewrite andb_true_r. apply Nat.ltb_lt. lia. }
-    apply H. lia.
-  Qed.
-
-  Lemma wellformed_eta_wrap Σ n k t :
-    wellformed Σ k t -> wellformed Σ k (eta_wrap n t).
-  Proof using hlam happ hrel.
-    intros H. apply wellformed_mk_lams.
-    rewrite wellformed_mkApps // wellformed_rels_down andb_true_r.
-    rewrite Nat.add_comm. now apply wellformed_lift.
-  Qed.
-
   Lemma eta_isLambda Σ0 Γ napp t : isLambda t -> isLambda (eta Σ0 Γ napp t).
   Proof. destruct t; cbn; auto. Qed.
 
@@ -192,6 +222,7 @@ Section Wf.
     all: try (cbn in wf |- *; rtoProp; intuition (solve_all; eauto); fail).
     - destruct nth_error; [destruct Nat.ltb|]; auto.
       now apply wellformed_eta_wrap.
+    - destruct Nat.ltb; [apply wellformed_eta_wrap; auto|]; cbn in wf |- *; rtoProp; intuition auto.
     - cbn in wf |- *. rewrite /lookup_constant lookup_env_eta_env_gen.
       rewrite /lookup_constant in wf.
       destruct lookup_env as [[[[]]|]|]; cbn in *; rtoProp; intuition auto.
@@ -253,25 +284,6 @@ Proof.
   intros [= <- <- <-]. auto.
 Qed.
 
-Lemma expanded_mk_lams Σ n Γ t :
-  expanded Σ (repeat 0 n ++ Γ) t -> expanded Σ Γ (mk_lams n t).
-Proof.
-  induction n in Γ |- *; cbn; auto.
-  intros H. constructor. apply IHn.
-  change (expanded Σ ((0 :: repeat 0 n) ++ Γ) t) in H.
-  now rewrite (repeat_cons n 0) -app_assoc in H.
-Qed.
-
-Lemma expanded_rels_down Σ n Γ :
-  Forall (expanded Σ (repeat 0 n ++ Γ)) (rels_down n).
-Proof.
-  assert (H : forall m, m <= n -> Forall (expanded Σ (repeat 0 n ++ Γ)) (rels_down m)).
-  { induction m; cbn; constructor; [|apply IHm; lia].
-    eapply (expanded_tRel_app _ _ _ [] 0); [|cbn; lia|constructor].
-    rewrite nth_error_app1 ?repeat_length //. now apply nth_error_repeat. }
-  now apply H.
-Qed.
-
 Lemma expanded_eta_wrap Σ n Γ h :
   (forall args, #|args| = n -> Forall (expanded Σ (repeat 0 n ++ Γ)) args ->
      expanded Σ (repeat 0 n ++ Γ) (mkApps (lift0 n h) args)) ->
@@ -289,10 +301,16 @@ Qed.
 Lemma eta_wrap_isLambda n t : 0 < n -> isLambda (eta_wrap n t).
 Proof. destruct n; [lia|reflexivity]. Qed.
 
-Lemma expanded_lift Σ Γ Γ' Γ'' t :
-  expanded Σ (Γ'' ++ Γ) t -> expanded Σ (Γ'' ++ Γ' ++ Γ) (lift #|Γ'| #|Γ''| t).
+Lemma expanded_mkApps_replace Σ Γ f l l' :
+  expanded Σ Γ (mkApps f l) -> #|l| = #|l'| -> Forall (expanded Σ Γ) l' -> expanded Σ Γ (mkApps f l').
 Proof.
-  intros H. apply isEtaExp_expanded, isEtaExp_lift. now apply expanded_isEtaExp.
+  intros h hl hl'. apply isEtaExp_expanded. apply expanded_isEtaExp in h.
+  have el' : forallb (isEtaExp Σ Γ) l' by solve_all; now apply expanded_isEtaExp.
+  destruct (decompose_app f) as [hd us] eqn:da.
+  have na := decompose_app_notApp _ _ _ da.
+  rewrite (decompose_app_inv da) -!mkApps_app in h |- *.
+  rewrite isEtaExp_mkApps // in h. rewrite isEtaExp_mkApps //.
+  destruct (expanded_head_viewc hd); rewrite ?length_app -?hl ?forallb_app in h |- *; rtoProp; intuition auto.
 Qed.
 
 Lemma rev_map_fix_arity_lambdas mfix :
@@ -340,9 +358,24 @@ Section Expanded.
     - (* tLetIn *)
       cbn in wf. rtoProp. constructor; [now apply (IHt1 Γ 0 [])|now apply (IHt2 (0 :: Γ) 0 [])].
     - (* tApp *)
-      cbn in wf. rtoProp. change (expanded Σ' Γ (mkApps (eta Σ0 Γ (S napp) t1) (eta Σ0 Γ 0 t2 :: args))).
-      apply IHt1; [intuition auto| |cbn; lia].
-      constructor; auto. apply (IHt2 Γ 0 []); intuition auto.
+      cbn in wf. rtoProp.
+      have IH2 : expanded Σ' Γ (eta Σ0 Γ 0 t2) by apply (IHt2 Γ 0 []); intuition auto.
+      set (k := spine_missing Σ0 Γ (tApp t1 t2)).
+      destruct (Nat.ltb_spec napp k).
+      + apply expanded_mkApps_lambda; [apply eta_wrap_isLambda; lia| |assumption].
+        apply expanded_eta_wrap. intros args' hlen hargs'.
+        have h0 : expanded Σ' Γ (mkApps (tApp (eta Σ0 Γ (S k) t1) (eta Σ0 Γ 0 t2)) (repeat tBox k)).
+        { change (expanded Σ' Γ (mkApps (eta Σ0 Γ (S k) t1) (eta Σ0 Γ 0 t2 :: repeat tBox k))).
+          apply IHt1; [intuition auto| |cbn; rewrite repeat_length; lia].
+          constructor; [exact IH2|]. apply Forall_forall. intros x hx.
+          apply repeat_spec in hx. subst x. constructor. }
+        have h1 := expanded_lift Σ' Γ (repeat 0 k) [] _ h0. cbn [app List.length] in h1.
+        rewrite repeat_length lift_mkApps in h1.
+        eapply expanded_mkApps_replace; [exact h1| |exact hargs'].
+        now rewrite length_map repeat_length hlen.
+      + change (expanded Σ' Γ (mkApps (eta Σ0 Γ (S napp) t1) (eta Σ0 Γ 0 t2 :: args))).
+        apply IHt1; [intuition auto| |cbn; lia].
+        constructor; auto.
     - (* tConstruct *)
       cbn -[lookup_constructor lookup_constructor_pars_args] in wf. rewrite hblocks in wf.
       move/andP: wf => [/andP [_ hl] hnil]. destruct args0; [|easy]. cbn [map].
@@ -449,6 +482,196 @@ Proof.
   - apply eta_env_gen_expanded; auto. now intros ? ?.
   - apply (eta_expanded hblocks hnolazy p.1 p.1 (eta_env_gen p.1 p.1) (fun _ _ _ H => H)
              (lookup_constructor_eta_env_gen p.1 p.1) p.2 [] 0 []); auto.
+Qed.
+
+Corollary eta_expand_program_expanded_lazy_free {efl : EEnvFlags} (p : eprogram) :
+  cstr_as_blocks = false ->
+  wf_eprogram efl p -> lazy_free_env p.1 -> lazy_free p.2 ->
+  expanded_eprogram (eta_expand_program p).
+Proof.
+  intros hblocks [wfe wft] lfe lft.
+  apply (eta_expand_program_expanded (efl := switch_off_lazy efl)); auto.
+  split; [now apply wf_glob_switch_off_lazy|now apply wellformed_switch_off_lazy].
+Qed.
+
+Lemma Forall_map_id {A} (f : A -> A) l : Forall (fun x => f x = x) l -> map f l = l.
+Proof. induction 1; cbn; congruence. Qed.
+
+Section Identity.
+  Context (Σ0 Σ : global_declarations).
+  Context (Hctor : forall ind c mdecl idecl cdecl,
+    declared_constructor Σ (ind, c) mdecl idecl cdecl ->
+    lookup_constructor Σ0 ind c = Some (mdecl, idecl, cdecl)).
+
+  Lemma eta_expanded_id_gen Γ t : expanded Σ Γ t ->
+    spine_missing Σ0 Γ t = 0 /\ forall napp, eta Σ0 Γ napp t = t.
+  Proof using Hctor.
+    induction 1 using expanded_ind.
+    - (* rel *)
+      have hs : spine_missing Σ0 Γ (tRel n) <= #|args| by cbn; rewrite H; lia.
+      split; [rewrite spine_missing_mkApps; lia|intros napp].
+      rewrite eta_mkApps; [lia|]. cbn [eta]. rewrite H.
+      replace (#|args| + napp <? m) with false by (symmetry; apply Nat.ltb_ge; lia).
+      f_equal. eapply Forall_map_id; solve_all.
+    - split; [reflexivity|reflexivity].
+    - split; [reflexivity|intros napp]. cbn. f_equal. eapply Forall_map_id; solve_all.
+    - split; [reflexivity|intros napp]. cbn. f_equal. now apply IHexpanded.
+    - split; [reflexivity|intros napp]. cbn. f_equal; [now apply IHexpanded1|now apply IHexpanded2].
+    - (* other head *)
+      destruct IHexpanded as [hs hf].
+      split; [rewrite spine_missing_mkApps hs; lia|intros napp].
+      rewrite eta_mkApps; [lia|]. rewrite hf.
+      f_equal. eapply Forall_map_id; solve_all.
+    - split; reflexivity.
+    - split; [reflexivity|intros napp]. cbn. destruct IHexpanded as [_ ->].
+      f_equal. rewrite -{2}(map_id branches).
+      eapply map_ext_Forall. solve_all; destruct x; cbn in *; f_equal; auto.
+    - split; [reflexivity|intros napp]. cbn. f_equal. now apply IHexpanded.
+    - (* fix *)
+      have hl : forallb (fun d => isLambda (dbody d)) mfix.
+      { solve_all; now destruct H. }
+      have hd : isLambda (dbody d) := nth_error_forallb H4 hl.
+      have hs : spine_missing Σ0 Γ (tFix mfix idx) <= #|args|.
+      { cbn. rewrite H4 /fix_arity hd. lia. }
+      split; [rewrite spine_missing_mkApps; lia|intros napp].
+      rewrite eta_mkApps; [lia|]. cbn [eta]. rewrite H4.
+      rewrite (rev_map_fix_arity_lambdas mfix hl).
+      replace (#|args| + napp <=? rarg d) with false.
+      2:{ symmetry; apply Nat.leb_gt; lia. }
+      rewrite andb_false_r. f_equal; [|eapply Forall_map_id; solve_all].
+      f_equal. eapply Forall_map_id. solve_all.
+    - split; [reflexivity|intros napp]. cbn. f_equal. eapply Forall_map_id. solve_all.
+    - (* constructor *)
+      have hl : lookup_constructor_pars_args Σ0 ind idx = Some (ind_npars mind, cstr_nargs cdecl).
+      { rewrite /lookup_constructor_pars_args (Hctor _ _ _ _ _ H) //. }
+      have hs : spine_missing Σ0 Γ (tConstruct ind idx []) <= #|args|.
+      { cbn -[lookup_constructor_pars_args]. rewrite hl. lia. }
+      split; [rewrite spine_missing_mkApps; lia|intros napp].
+      rewrite eta_mkApps; [lia|]. cbn [eta map]. rewrite hl.
+      replace (#|args| + napp <? _) with false.
+      2:{ symmetry; apply Nat.ltb_ge; lia. }
+      f_equal. eapply Forall_map_id; solve_all.
+    - split; [reflexivity|intros napp]. cbn. f_equal. eapply map_prim_id_prop; tea. cbn. intuition auto.
+    - split; [reflexivity|intros napp]. cbn. f_equal. now apply IHexpanded.
+    - split; [reflexivity|intros napp]. cbn. f_equal. now apply IHexpanded.
+    - split; reflexivity.
+  Qed.
+
+  Lemma eta_expanded_id Γ t : expanded Σ Γ t -> forall napp, eta Σ0 Γ napp t = t.
+  Proof using Hctor. intros h. exact (proj2 (eta_expanded_id_gen Γ t h)). Qed.
+End Identity.
+
+Lemma eta_env_gen_expanded_id {efl : EEnvFlags} Σ0 Σ :
+  wf_glob Σ0 -> extends Σ Σ0 -> wf_glob Σ ->
+  expanded_global_env Σ -> eta_env_gen Σ0 Σ = Σ.
+Proof.
+  intros wf0 Hext wf. induction wf; cbn; auto.
+  intros hexp; depelim hexp. f_equal.
+  - destruct d as [[[b|]]|]; cbn in *; auto.
+    have Hext' : extends Σ Σ0 by (eapply extends_tail; tea).
+    unfold on_snd, eta_decl, eta_constant_decl; cbn [fst snd option_map cst_body].
+    rewrite (eta_expanded_id Σ0 Σ _ [] b); tea; try reflexivity.
+    intros ind c mdecl' idecl cdecl hd.
+    eapply extends_lookup_constructor; tea.
+    now apply declared_constructor_lookup in hd.
+  - apply IHwf; auto. eapply extends_tail; tea.
+Qed.
+
+Lemma eta_expand_program_id {efl : EEnvFlags} (p : eprogram) :
+  wf_glob p.1 -> expanded_eprogram p -> eta_expand_program p = p.
+Proof.
+  intros wf [expΣ expt]. destruct p as [Σ t]; rewrite /eta_expand_program /=.
+  f_equal.
+  - eapply eta_env_gen_expanded_id; tea. now intros ? ?.
+  - eapply eta_expanded_id; tea.
+    intros ind c mdecl' idecl cdecl hd. now apply declared_constructor_lookup in hd.
+Qed.
+
+Section EtaExt.
+  Context {efl : EEnvFlags} (Σ Σ' : global_declarations).
+  Hypothesis Hl : forall ind c, isSome (lookup_constructor Σ ind c) ->
+    lookup_constructor_pars_args Σ ind c = lookup_constructor_pars_args Σ' ind c.
+
+  Lemma spine_missing_ext k Γ t : wellformed Σ k t -> spine_missing Σ Γ t = spine_missing Σ' Γ t.
+  Proof.
+    induction t in k |- *; cbn -[lookup_constructor_pars_args lookup_constructor]; intros wf;
+      rtoProp; try reflexivity.
+    - erewrite IHt1; eauto.
+    - destruct args; [|reflexivity]. rewrite Hl //; intuition auto.
+  Qed.
+
+  Lemma eta_ext k Γ napp t : wellformed Σ k t -> eta Σ Γ napp t = eta Σ' Γ napp t.
+  Proof.
+    induction t in k, Γ, napp |- * using term_forall_list_ind; intros wf.
+    all: try (cbn [eta]; cbn -[lookup_constructor] in wf; rtoProp; f_equal; solve_all; eauto; fail).
+    - rewrite !eta_tApp. cbn zeta. rewrite (spine_missing_ext k Γ _ wf).
+      cbn in wf; rtoProp. destruct Nat.ltb; [f_equal|]; f_equal; eauto.
+    - cbn [eta]. cbn -[lookup_constructor lookup_constructor_pars_args] in wf. rtoProp.
+      have -> : map (eta Σ Γ 0) args = map (eta Σ' Γ 0) args.
+      { destruct args; [reflexivity|]. destruct cstr_as_blocks; rtoProp; try discriminate; solve_all. }
+      destruct args; [|reflexivity]. rewrite Hl //.
+    - cbn [eta]. cbn in wf. rtoProp.
+      have -> : map (map_def (eta Σ (rev_map fix_arity m ++ Γ) 0)) m =
+        map (map_def (eta Σ' (rev_map fix_arity m ++ Γ) 0)) m.
+      { move: H0; rewrite /wf_fix_gen => /andP[_ hb]. solve_all. }
+      reflexivity.
+    - cbn [eta]. cbn in wf. rtoProp. f_equal.
+      move: H0; rewrite /wf_fix_gen => /andP[_ hb]. solve_all.
+  Qed.
+End EtaExt.
+
+Lemma eta_ext_extends {efl : EEnvFlags} Σ Σ' k Γ napp t :
+  wf_glob Σ' -> extends Σ Σ' -> wellformed Σ k t -> eta Σ Γ napp t = eta Σ' Γ napp t.
+Proof.
+  intros wf ext wft. eapply eta_ext; [|exact wft].
+  intros ind c h. rewrite /lookup_constructor_pars_args.
+  destruct (lookup_constructor Σ ind c) eqn:e; [|discriminate].
+  now rewrite (extends_lookup_constructor wf ext _ _ _ e).
+Qed.
+
+Lemma eta_expand_env_extends {efl : EEnvFlags} Σ Σ' :
+  wf_glob Σ -> wf_glob Σ' -> extends Σ Σ' -> extends (eta_expand_env Σ) (eta_expand_env Σ').
+Proof.
+  intros wf wf' ext kn d.
+  change (eta_expand_env Σ) with (eta_env_gen Σ Σ).
+  change (eta_expand_env Σ') with (eta_env_gen Σ' Σ').
+  rewrite !lookup_env_eta_env_gen.
+  destruct (lookup_env Σ kn) as [g|] eqn:e; cbn; [|discriminate].
+  intros [= <-]. rewrite (ext _ _ e) /=. f_equal.
+  have wfd := lookup_env_wellformed wf e.
+  destruct g as [[[b|]]|]; cbn in wfd |- *; try reflexivity.
+  rewrite /eta_constant_decl /=. erewrite (eta_ext_extends Σ Σ'); [reflexivity|tea..].
+Qed.
+
+Lemma isLambda_mkApps_cons f a l : isLambda (mkApps f (a :: l)) = false.
+Proof. induction l in f, a |- *; [reflexivity|]. exact (IHl (tApp f a) a0). Qed.
+
+Lemma eta_function Σ Γ t :
+  isLambda t || isFixApp t || isCoFix (head t) ->
+  isLambda (eta Σ Γ 0 t) || isFixApp (eta Σ Γ 0 t) || isCoFix (head (eta Σ Γ 0 t)).
+Proof.
+  destruct (decompose_app t) as [h args] eqn:Hd.
+  have Hna := decompose_app_notApp _ _ _ Hd.
+  rewrite (decompose_app_inv Hd). clear Hd.
+  destruct args as [|a args'].
+  - cbn [mkApps]. intros H. destruct h; cbn in H, Hna; try discriminate; cbn [eta].
+    + reflexivity.
+    + cbv zeta. lazymatch goal with |- context [nth_error ?m ?n] => destruct (nth_error m n) end; [|reflexivity].
+      destruct (isLambda _ && _); [|reflexivity]. now rewrite /eta_wrap.
+    + reflexivity.
+  - rewrite isLambda_mkApps_cons isFixApp_mkApps head_mkApps. intros H.
+    destruct (Nat.leb_spec (spine_missing Σ Γ h) #|a :: args'|).
+    + rewrite (eta_mkApps Σ Γ 0 h (a :: args')); [lia|]. cbn [map].
+      rewrite isLambda_mkApps_cons isFixApp_mkApps head_mkApps /=.
+      destruct h; cbn in H, Hna; try discriminate; cbn [eta].
+      * cbn [spine_missing] in *. cbv zeta.
+        lazymatch goal with |- context [nth_error ?m ?n] => destruct (nth_error m n) as [d|] end; [|reflexivity].
+        unfold fix_arity in *. destruct (isLambda (dbody d)); cbn; [|reflexivity].
+        rewrite (proj2 (Nat.leb_gt _ _)); [cbn in *; lia|]. reflexivity.
+      * reflexivity.
+    + destruct (spine_missing Σ Γ h - #|a :: args'|) as [|k] eqn:E; [lia|].
+      rewrite (eta_mkApps_wrap Σ Γ 0 h (a :: args') (S k)); [congruence|lia|lia|].
+      now rewrite /eta_wrap.
 Qed.
 
 From MetaRocq.Erasure.Typed Require ExAst.

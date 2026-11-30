@@ -21,10 +21,11 @@ Local Open Scope bs_scope.
 Program Definition erase_program (p : Ast.Env.program) : eprogram :=
   run_erase_program safe_erasure_config ([], p) _.
 Next Obligation.
+  unfold run_erase_program_pre; cbn.
   split; [reflexivity|].
   split.
   now eapply assume_that_we_only_erase_on_welltyped_programs.
-  cbv [PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn].
+  cbv [PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn untyped_normalization_pre].
   pose proof @PCUICSN.normalization.
   split; typeclasses eauto.
 Qed.

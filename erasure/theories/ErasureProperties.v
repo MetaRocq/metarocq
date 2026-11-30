@@ -247,8 +247,8 @@ Proof.
 
     eapply All2_impl. eapply All2_All_mix_left. exact X3. eassumption.
     intros. cbn in *.
-    destruct X7 as [IH []].
-    split; intuition auto.
+    destruct X7 as [IH [? ? ? [b [eb hb]]]].
+    split => //. exists b; split => //.
     eapply IH.
     + subst types. eapply conv_context_app_same; auto.
     + subst types. eapply conv_context_wf_local_app; eauto.
@@ -368,9 +368,8 @@ Proof.
   cbn. econstructor; eauto.
   eapply All2_map_left.
   eapply All2_impl. eapply All2_All_mix_left. eapply X3. eassumption.
-  intros d d' [IH []]; cbn in *.
-  split; eauto.
-  now rewrite PCUICEtaExpand.subst_instance_isLambdas.
+  intros d d' [IH [? ? ? [b [e1 hb]]]]; cbn in *.
+  split; [eauto|eauto|eauto|]. exists b; split; [|exact hb].
   eapply IH in e1.
   rewrite subst_instance_app in e1; eauto. subst types. 2:eauto.
   eapply erases_ctx_ext. eassumption. unfold app_context.
@@ -452,10 +451,11 @@ Proof.
     rewrite <-H. rewrite fix_context_length in b0.
     eapply b0. eauto. now rewrite length_app fix_context_length.
   - epose proof (All2_length X0).
-    solve_all. destruct b. destruct y ;  simpl in *; subst.
+    solve_all. destruct b as [? ? ? [b' [eb hb]]]. destruct y ;  simpl in *; subst.
     unfold EAst.test_def; simpl; eauto.
     rewrite <-H. rewrite fix_context_length in b0.
-    eapply b0. eauto. now rewrite length_app fix_context_length.
+    destruct hb as [-> | ->]; [|apply ELiftSubst.closedn_eta_wrap];
+    (eapply b0; [exact eb|now rewrite length_app fix_context_length]).
   - depelim H. depelim X0; solve_all.
     depelim X; solve_all. eapply primProp_impl_test_prim.
     constructor; intuition eauto. solve_all.
@@ -685,13 +685,14 @@ Proof.
     rewrite -H0. move/andP: wfa => [] ->.
     move/forallb_All. cbn. intros wfa.
     apply/andP; split; cbn; solve_all.
-    { now destruct b as [_ _ _ il _]. }
-    destruct b as [_ _ _ _ er].
+    { now destruct b as [_ _ il _]. }
+    destruct b as [_ _ _ [b' [er hb]]].
     destruct y ;  simpl in *; subst.
     unfold EAst.test_def; simpl; eauto.
     rewrite fix_context_length in b1.
-    eapply b1. now move: b0 => /andP[]. eauto.
-    now rewrite length_app fix_context_length. tea.
+    destruct hb as [-> | ->];
+      [|eapply EWellformed.wellformed_eta_wrap; [reflexivity|reflexivity|reflexivity|]];
+      (eapply b1; [now move: b0 => /andP[]|exact er|now rewrite length_app fix_context_length|tea]).
   - depelim H. solve_all. primProp.
     depelim X0; depelim X1; repeat constructor; cbn; intuition eauto. solve_all.
 Qed.

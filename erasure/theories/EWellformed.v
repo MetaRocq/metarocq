@@ -4,6 +4,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config Kernames Primitive.
 From MetaRocq.Erasure Require Import EPrimitive EAst EAstUtils ELiftSubst ECSubst EGlobalEnv.
 From MetaRocq.PCUIC Require Import PCUICTactics.
+From MetaRocq.Erasure Require EInduction.
 
 Local Open Scope string_scope.
 Set Asymmetric Patterns.
@@ -443,6 +444,33 @@ Section EEnvFlags.
 
 End EEnvFlags.
 
+Section EtaWrap.
+  Context {efl : EEnvFlags} (hlam : has_tLambda) (happ : has_tApp) (hrel : has_tRel).
+
+  Lemma wellformed_mk_lams Σ n k t :
+    wellformed Σ (n + k) t -> wellformed Σ k (mk_lams n t).
+  Proof using hlam.
+    induction n in k |- *; cbn; auto.
+    intros H. rewrite hlam /=. apply IHn. now rewrite Nat.add_succ_r.
+  Qed.
+
+  Lemma wellformed_rels_down Σ n k : forallb (wellformed Σ (n + k)) (rels_down n).
+  Proof using hrel.
+    assert (H : forall m, n <= m -> forallb (wellformed Σ m) (rels_down n)).
+    { induction n; cbn; auto. intros m Hm. rewrite hrel /= IHn; [lia|].
+      rewrite andb_true_r. apply Nat.ltb_lt. lia. }
+    apply H. lia.
+  Qed.
+
+  Lemma wellformed_eta_wrap Σ n k t :
+    wellformed Σ k t -> wellformed Σ k (eta_wrap n t).
+  Proof using hlam happ hrel.
+    intros H. apply wellformed_mk_lams.
+    rewrite wellformed_mkApps // wellformed_rels_down andb_true_r.
+    rewrite Nat.add_comm. now apply wellformed_lift.
+  Qed.
+End EtaWrap.
+
 Lemma wellformed_closed_env {efl} {Σ : global_declarations} : wf_glob Σ -> closed_env Σ.
 Proof.
   induction 1; cbn; auto.
@@ -570,4 +598,106 @@ Proof.
   eapply extends_wf_global_decl; tea. 3:eapply IHΣ => //.
   now constructor.
   now apply extends_fresh.
+Qed.
+
+Fixpoint lazy_free (t : term) : bool :=
+  match t with
+  | tLazy _ | tForce _ => false
+  | tEvar _ args => forallb lazy_free args
+  | tLambda _ b => lazy_free b
+  | tApp u v => lazy_free u && lazy_free v
+  | tLetIn _ b b' => lazy_free b && lazy_free b'
+  | tCase _ c brs => lazy_free c && forallb (fun br => lazy_free br.2) brs
+  | tProj _ c => lazy_free c
+  | tFix mfix _ | tCoFix mfix _ => forallb (fun d => lazy_free d.(dbody)) mfix
+  | tConstruct _ _ args => forallb lazy_free args
+  | tPrim p => test_prim lazy_free p
+  | tRel _ | tVar _ | tBox | tConst _ => true
+  end.
+
+Definition lazy_free_decl (d : global_decl) : bool :=
+  match d with
+  | ConstantDecl cb => option_default lazy_free cb.(cst_body) true
+  | InductiveDecl _ => true
+  end.
+
+Definition lazy_free_env (Σ : global_declarations) : bool :=
+  forallb (fun d => lazy_free_decl d.2) Σ.
+
+Definition disable_lazy_term_flags (et : ETermFlags) :=
+  {| has_tBox := has_tBox
+    ; has_tRel := has_tRel
+    ; has_tVar := has_tVar
+    ; has_tEvar := has_tEvar
+    ; has_tLambda := has_tLambda
+    ; has_tLetIn := has_tLetIn
+    ; has_tApp := has_tApp
+    ; has_tConst := has_tConst
+    ; has_tConstruct := has_tConstruct
+    ; has_tCase := has_tCase
+    ; has_tProj := has_tProj
+    ; has_tFix := has_tFix
+    ; has_tCoFix := has_tCoFix
+    ; has_tPrim := has_tPrim
+    ; has_tLazy_Force := false
+  |}.
+
+Definition switch_off_lazy (efl : EEnvFlags) :=
+  {| has_axioms := efl.(has_axioms) ; has_cstr_params := efl.(has_cstr_params) ;
+     term_switches := disable_lazy_term_flags efl.(term_switches) ;
+     cstr_as_blocks := efl.(cstr_as_blocks) |}.
+
+Lemma lazy_free_isLazy t : lazy_free t -> isLazy t = false.
+Proof. destruct t => //. Qed.
+
+Lemma wellformed_switch_off_lazy {efl : EEnvFlags} Σ k t :
+  wellformed Σ k t -> lazy_free t -> @wellformed (switch_off_lazy efl) Σ k t.
+Proof.
+  induction t in k |- * using EInduction.term_forall_list_ind;
+    cbn -[lookup_constructor lookup_constructor_pars_args lookup_projection lookup_inductive lookup_constant wf_brs];
+    intros wf lf; rtoProp; intuition auto.
+  all:try solve [solve_all].
+  - destruct cstr_as_blocks => //. rtoProp; intuition auto. solve_all.
+  - solve_all. move: a0; rewrite (lazy_free_isLazy _ b0) andb_false_r //.
+  - match goal with [ h : is_true (wf_fix _ _ _ _) |- _ ] => move/wf_fix_inv: h => [hidx hall] end. apply/wf_fix_inv; split => //. solve_all.
+  - match goal with [ h : is_true (wf_fix _ _ _ _) |- _ ] => move/wf_fix_inv: h => [hidx hall] end. apply/wf_fix_inv; split => //. solve_all.
+  - solve_all. eapply primProp_impl; tea. cbn; intuition eauto.
+Qed.
+
+Lemma wf_glob_switch_off_lazy {efl : EEnvFlags} Σ :
+  wf_glob Σ -> lazy_free_env Σ -> @wf_glob (switch_off_lazy efl) Σ.
+Proof.
+  induction 1; cbn => //; intros lf; rtoProp; constructor; auto.
+  destruct d as [[[]]|] => //=; cbn in *.
+  now apply wellformed_switch_off_lazy.
+Qed.
+
+Lemma lazy_free_mkApps f args : lazy_free (mkApps f args) = lazy_free f && forallb lazy_free args.
+Proof.
+  induction args in f |- *; cbn; [now rewrite andb_true_r|].
+  rewrite IHargs /=. now rewrite andb_assoc.
+Qed.
+
+Lemma lazy_free_lift n k t : lazy_free (lift n k t) = lazy_free t.
+Proof.
+  induction t in k |- * using EInduction.term_forall_list_ind; cbn => //.
+  all:try solve [f_equal; eauto].
+  - now destruct (_ <=? _).
+  - rewrite forallb_map. solve_all. now eapply All_forallb_eq_forallb.
+  - rewrite forallb_map. solve_all. now eapply All_forallb_eq_forallb.
+  - rewrite IHt forallb_map. f_equal. eapply All_forallb_eq_forallb; tea; cbn; eauto.
+  - rewrite forallb_map. eapply All_forallb_eq_forallb; tea; cbn; eauto.
+  - rewrite forallb_map. eapply All_forallb_eq_forallb; tea; cbn; eauto.
+  - destruct p as [? []]; cbn in *; auto; depelim X; cbn in *.
+    destruct p as [hd hv]. rewrite /test_array_model /= hd forallb_map. f_equal.
+    eapply All_forallb_eq_forallb; tea; cbn; eauto.
+Qed.
+
+Lemma lazy_free_mk_lams n t : lazy_free (mk_lams n t) = lazy_free t.
+Proof. induction n; cbn; auto. Qed.
+
+Lemma lazy_free_eta_wrap n t : lazy_free t -> lazy_free (eta_wrap n t).
+Proof.
+  intros h. rewrite /eta_wrap lazy_free_mk_lams lazy_free_mkApps lazy_free_lift h /=.
+  clear. induction n; cbn; auto.
 Qed.

@@ -329,29 +329,58 @@ Proof.
   now split.
 Qed.
 
-(** The full optimised (untyped) erasure pipeline of [ErasureOptimized]: a
-    closed program of a first-order inductive type erases and optimises to a
-    program evaluating to a unique first-order value; without unboxing, this
-    is exactly the erasure of the value of the original program. *)
-Theorem run_erase_program_optimized_firstorder econf o (p : Ast.Env.program) pr i u args v
+Theorem run_erase_program_untyped_firstorder econf (p : Ast.Env.program) pr i u args v
   (Normalisation : forall Σ, PCUICTyping.wf_ext Σ -> PCUICSN.NormalizationIn Σ) :
-  enable_typed_erasure econf = false ->
   inductives_extraction (enable_unsafe econf) = false ->
   axiom_free p.1 ->
   ∥ empty_ext p.1 ;;; [] |- p.2 : mkApps (tInd i u) args ∥ ->
   firstorder_ind p.1 (firstorder_env p.1) i ->
   eval_template_program_mapping ([], p) v ->
-  let p' := ErasureOptimized.run_erase_program_optimized econf o ([], p) pr in
+  let p' := run_erase_program_untyped econf ([], p) pr in
+  exists v', eval_eprogram final_wcbv_flags p' v' /\ fo_block_value p'.1 v' /\
+    (forall v'', eval_eprogram final_wcbv_flags p' v'' -> v'' = v') /\
+    (unboxing (enable_unsafe econf) = false ->
+      v' = compile_value_box (trans_global_env p.1) (trans (trans_global_env p.1) v) []).
+Proof.
+  intros Hext Hax Hty Hfoi ev p'.
+  have Herase := erasure_pipeline_mapping_fo_triple econf p i u args v Normalisation Hax Hty Hfoi.
+  set (w := compile_value_box _ _ _) in *.
+  unfold p', run_erase_program_untyped. clear p'. unfold run, time.
+  match goal with |- context [transform (compose ?A ?B ?h1) _ ?pr] =>
+    set (o' := compose A B h1) end.
+  have Hval : fo_triple o' (fun q v0 => q = ([], p) /\ v0 = v) fo_value.
+  { eapply fo_triple_compose.
+    - eapply fo_triple_conseq; [| |exact Herase]; [now auto|apply fo_result_value].
+    - now apply optional_unsafe_transforms_fo_value. }
+  destruct (Hval ([], p) pr v ev (conj eq_refl eq_refl)) as [v' [ev' Hv']].
+  exists v'. split; [exact ev'|]. split; [exact Hv'|]. split.
+  - intros v'' [ev'']. destruct ev' as [ev']. exact (EWcbvEval.eval_deterministic ev'' ev').
+  - intros hunb.
+    have Hres : fo_triple o' (fun q v0 => q = ([], p) /\ v0 = v) (fo_result w).
+    { eapply fo_triple_compose.
+      - exact Herase.
+      - now apply optional_unsafe_transforms_fo_result. }
+    destruct (Hres ([], p) pr v ev (conj eq_refl eq_refl)) as [v'' [[ev''] [-> _]]].
+    destruct ev' as [ev']. exact (EWcbvEval.eval_deterministic ev' ev'').
+Qed.
+
+Theorem run_erase_program_optimized_untyped_firstorder econf o (p : Ast.Env.program) pr i u args v
+  (Normalisation : forall Σ, PCUICTyping.wf_ext Σ -> PCUICSN.NormalizationIn Σ) :
+  inductives_extraction (enable_unsafe econf) = false ->
+  axiom_free p.1 ->
+  ∥ empty_ext p.1 ;;; [] |- p.2 : mkApps (tInd i u) args ∥ ->
+  firstorder_ind p.1 (firstorder_env p.1) i ->
+  eval_template_program_mapping ([], p) v ->
+  let p' := ErasureOptimized.run_erase_program_optimized_untyped econf o ([], p) pr in
   exists v', eval_eprogram extra_wcbv_flags p' v' /\ fo_block_value p'.1 v' /\
     (forall v'', eval_eprogram extra_wcbv_flags p' v'' -> v'' = v') /\
     (unboxing (enable_unsafe econf) = false ->
       v' = compile_value_box (trans_global_env p.1) (trans (trans_global_env p.1) v) []).
 Proof.
-  intros Htyped Hext Hax Hty Hfoi ev p'.
+  intros Hext Hax Hty Hfoi ev p'.
   have Herase := erasure_pipeline_mapping_fo_triple econf p i u args v Normalisation Hax Hty Hfoi.
   set (w := compile_value_box _ _ _) in *.
-  unfold p', ErasureOptimized.run_erase_program_optimized. clear p'.
-  rewrite Htyped. unfold run, time.
+  unfold p', ErasureOptimized.run_erase_program_optimized_untyped. clear p'. unfold run, time.
   match goal with |- context [transform (compose (compose ?A ?B ?h1) ?C ?h2) _ ?pr] =>
     set (o' := compose (compose A B h1) C h2) end.
   have Hval : fo_triple o' (fun q v0 => q = ([], p) /\ v0 = v) fo_value.
@@ -370,4 +399,24 @@ Proof.
       - apply optimize_transforms_fo_triple. }
     destruct (Hres ([], p) pr v ev (conj eq_refl eq_refl)) as [v'' [[ev''] [-> _]]].
     destruct ev' as [ev']. exact (EWcbvEval.eval_deterministic ev' ev'').
+Qed.
+
+Theorem run_erase_program_optimized_firstorder econf o (p : Ast.Env.program) pr i u args v
+  (Normalisation : forall Σ, PCUICTyping.wf_ext Σ -> PCUICSN.NormalizationIn Σ) :
+  enable_typed_erasure econf = false ->
+  inductives_extraction (enable_unsafe econf) = false ->
+  axiom_free p.1 ->
+  ∥ empty_ext p.1 ;;; [] |- p.2 : mkApps (tInd i u) args ∥ ->
+  firstorder_ind p.1 (firstorder_env p.1) i ->
+  eval_template_program_mapping ([], p) v ->
+  let p' := ErasureOptimized.run_erase_program_optimized econf o ([], p) pr in
+  exists v', eval_eprogram extra_wcbv_flags p' v' /\ fo_block_value p'.1 v' /\
+    (forall v'', eval_eprogram extra_wcbv_flags p' v'' -> v'' = v') /\
+    (unboxing (enable_unsafe econf) = false ->
+      v' = compile_value_box (trans_global_env p.1) (trans (trans_global_env p.1) v) []).
+Proof.
+  intros Htyped. revert pr.
+  unfold ErasureOptimized.run_erase_program_optimized, run_erase_program_pre.
+  rewrite Htyped. intros pr.
+  exact (run_erase_program_optimized_untyped_firstorder econf o p pr i u args v Normalisation).
 Qed.

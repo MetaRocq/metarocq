@@ -2067,3 +2067,39 @@ Proof using.
     bool.
     eapply isEtaExp_mkApps_intro; eauto. solve_all.
 Qed.
+
+Lemma expanded_mk_lams Σ n Γ t :
+  expanded Σ (repeat 0 n ++ Γ) t -> expanded Σ Γ (mk_lams n t).
+Proof.
+  induction n in Γ |- *; cbn; auto.
+  intros H. constructor. apply IHn.
+  change (expanded Σ ((0 :: repeat 0 n) ++ Γ) t) in H.
+  now rewrite (repeat_cons n 0) -app_assoc in H.
+Qed.
+
+Lemma expanded_rels_down Σ n Γ :
+  Forall (expanded Σ (repeat 0 n ++ Γ)) (rels_down n).
+Proof.
+  assert (H : forall m, m <= n -> Forall (expanded Σ (repeat 0 n ++ Γ)) (rels_down m)).
+  { induction m; cbn; constructor; [|apply IHm; lia].
+    eapply (expanded_tRel_app _ _ _ [] 0); [|cbn; lia|constructor].
+    rewrite nth_error_app1 ?repeat_length //. now apply nth_error_repeat. }
+  now apply H.
+Qed.
+
+Lemma expanded_lift Σ Γ Γ' Γ'' t :
+  expanded Σ (Γ'' ++ Γ) t -> expanded Σ (Γ'' ++ Γ' ++ Γ) (lift #|Γ'| #|Γ''| t).
+Proof.
+  intros H. apply isEtaExp_expanded, isEtaExp_lift. now apply expanded_isEtaExp.
+Qed.
+
+Lemma expanded_eta_wrap_expanded Σ n Γ t :
+  expanded Σ Γ t -> expanded Σ Γ (eta_wrap n t).
+Proof.
+  intros H. apply expanded_mk_lams.
+  apply isEtaExp_expanded, isEtaExp_mkApps_intro.
+  - have h := isEtaExp_lift Σ Γ (repeat 0 n) [] t.
+    rewrite repeat_length /= in h. apply h. now apply expanded_isEtaExp.
+  - have hr := expanded_rels_down Σ n Γ. eapply Forall_All in hr.
+    solve_all. now apply expanded_isEtaExp.
+Qed.

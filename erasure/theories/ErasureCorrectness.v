@@ -68,6 +68,40 @@ Proof.
     sq. solve_all. now destruct H.
 Qed.
 
+Lemma typing_cofix_args_rarg {Σ : global_env_ext} {wfΣ : wf Σ} {Γ mfix idx args ind u indargs d} :
+  Σ ;;; Γ |- mkApps (tCoFix mfix idx) args : mkApps (tInd ind u) indargs ->
+  nth_error mfix idx = Some d ->
+  #|args| = rarg d.
+Proof.
+  intros tyarg hnth.
+  eapply inversion_mkApps in tyarg as [A [Hcof sp]]; auto.
+  eapply inversion_CoFix in Hcof
+    as (d' & _ & hnth' & a & _ & wfcofix & cum); auto.
+  rewrite hnth' in hnth. noconf hnth.
+  eapply nth_error_all in a; eauto.
+  simpl in a.
+  apply isTypeRel_isType in a.
+  eapply typing_spine_strengthen in sp; eauto.
+  destruct (wf_cofixpoint_rarg wfcofix hnth')
+    as (ctx & ind' & u' & indargs' & da & ->).
+  eapply wf_cofixpoint_spine in sp as (Γ' & concl & da' & s); eauto.
+  rewrite da in da'. noconf da'.
+  move: s => [ind'' [u'' [indargs'' [[ceq ccum] ck]]]].
+  move: ck. elim: Nat.ltb_spec => Hargs.
+  - rewrite subst_it_mkProd_or_LetIn; len.
+    set (ctx' := subst_context _ _ _).
+    assert (hass : assumption_context ctx').
+    { eapply assumption_context_fold, assumption_context_firstn, smash_context_assumption_context; constructor. }
+    assert (hlen : #|ctx'| > 0).
+    { rewrite /ctx'; len; rewrite firstn_length_le. len; lia. lia. }
+    destruct ctx' as [|ctx' [na [b|] ty]] using rev_case. simpl in hlen; lia.
+    exfalso; move/assumption_context_app: hass => [ass assd]; depelim assd.
+    move/assumption_context_app: hass => [ass assd]; depelim assd.
+    rewrite it_mkProd_or_LetIn_app /mkProd_or_LetIn /= => cum'.
+    now eapply invert_cumul_prod_ind in cum'.
+  - now move=> [hargs _].
+Qed.
+
 Lemma erases_correct (wfl := default_wcbv_flags) Σ t t' v Σ' :
   wf_ext Σ ->
   welltyped Σ [] t ->
@@ -896,67 +930,12 @@ Proof.
       2:{ move: (eval_to_mkApps_tBox_inv _ _ evd). intros ->. depelim hl'.
         eapply Hbox; eauto. }
       clear Hbox.
-      (* The cofixpoint is erased structurally: its unfolding is related to
-         the unfolding of the erased cofixpoint. *)
-      have clfix' : ELiftSubst.closed (E.tCoFix mfix' idx).
-      { eapply (erases_closed Σ [] (tCoFix mfix idx)); [exact clfix|].
-        econstructor; tea. }
-      eapply All2_nth_error_Some in X0 as X'; tea.
-      destruct X' as [t' [nth' [bn rar _ _ eb]]].
-      assert (hebody : Σ;;; [] |- mkApps fn args ⇝ℇ
-        E.mkApps (ELiftSubst.subst0 (EGlobalEnv.cofix_subst mfix')
-          (E.dbody t')) L').
-      { eapply erases_mkApps; [|exact hl'].
-        move: e0 e. rewrite -closed_unfold_cofix_cunfold_eq //.
-        unfold unfold_cofix. intros hnth; rewrite hnth. intros [=].
-        subst fn narg.
-        eapply All_nth_error in a0 as a'; tea. apply unlift_TermTyp in a'.
-        eapply erases_subst0. eauto. 2:eauto. pcuic. all:tea.
-        { rewrite app_context_nil_l. eapply subslet_cofix_subst; eauto.
-          econstructor; eauto. }
-        { eapply All2_from_nth_error.
-          erewrite cofix_subst_length, EGlobalEnv.cofix_subst_length,
-            All2_length; eauto.
-          intros n0 x1 x2 hlt hn1 hn2.
-          rewrite cofix_subst_nth in hn1.
-          now rewrite cofix_subst_length in hlt.
-          rewrite ecofix_subst_nth in hn2.
-          rewrite cofix_subst_length in hlt.
-          erewrite <- All2_length; eauto.
-          invs hn1; invs hn2.
-          erewrite All2_length; eauto. } }
-      assert (hdbody : erases_deps Σ Σ'
-        (E.mkApps (ELiftSubst.subst0 (EGlobalEnv.cofix_subst mfix')
-          (E.dbody t')) L')).
-      { eapply erases_deps_eval in Hed. 2:tea.
-        apply erases_deps_mkApps_inv in Hed as (edcofix & edargs).
-        depelim edcofix.
-        apply erases_deps_mkApps; [|now eauto].
-        apply erases_deps_subst.
-        - now apply Forall_All, Forall_erases_deps_cofix_subst; eauto.
-        - match goal with
-          | [ H : Forall _ mfix' |- _ ] =>
-            now eapply nth_error_forall in H; eauto
-          end. }
-      destruct (IHeval2 _ hebody hdbody) as (cv' & Hcv' & [evc]).
-      assert (hdcv : erases_deps Σ Σ' cv') by (eapply erases_deps_eval; tea).
-      destruct (IHeval3 (E.tCase (ip, ci_npar ip) cv' brs'))
-        as (v' & Hv' & [ev]).
-      { econstructor; eauto. }
-      { econstructor; eauto. eapply declared_inductive_from_gen; eauto. }
-      exists v'. split => //. split.
       (* Pattern-matching on a coinductive type is not typable in PCUIC:
          the unfolding rule only fires in ill-typed terms. *)
-      assert (hco : EGlobalEnv.is_coind Σ' (inductive_mind ip)).
-      { exfalso. eapply typing_cofix_coind in hcofty.
-        move: hcofty not_cofinite. rewrite /check_recursivity_kind.
-        destruct decli as [declm _]. red in declm. rewrite declm.
-        destruct (ind_finite mdecl) => //. }
-      refine (EWcbvEval.eval_cofix_case _ (ci_ind ip, ci_npar ip)
-        _ _ _ _ _ _ _ cv' _ evd _ hco evc ev).
-      rewrite /EGlobalEnv.cunfold_cofix nth' //. f_equal.
-      f_equal.
-      rewrite -(EWcbvEval.closed_cofix_substl_subst_eq (idx:=idx)) //.
+      exfalso. eapply typing_cofix_coind in hcofty.
+      move: hcofty not_cofinite. rewrite /check_recursivity_kind.
+      destruct decli as [declm _]. red in declm. rewrite declm.
+      destruct (ind_finite mdecl) => //.
 
     * depelim Hed.
       exists E.tBox. split; repeat constructor; auto.
@@ -1028,10 +1007,9 @@ Proof.
       { eapply (erases_closed Σ [] (tCoFix mfix idx)); [exact clcofix|].
         econstructor; tea. }
       eapply All2_nth_error_Some in X as X'; tea.
-      destruct X' as [t' [nth' [bn rar _ _ eb]]].
+      destruct X' as [t' [nth' [bn rar _ [b [eb hb]]]]].
       assert (hebody : Σ;;; [] |- mkApps fn args ⇝ℇ
-        E.mkApps (ELiftSubst.subst0 (EGlobalEnv.cofix_subst mfix')
-          (E.dbody t')) L').
+        E.mkApps (ELiftSubst.subst0 (EGlobalEnv.cofix_subst mfix') b) L').
       { eapply erases_mkApps; [|exact hl'].
         move: hnth e. rewrite -closed_unfold_cofix_cunfold_eq //.
         unfold unfold_cofix. intros hnth'; rewrite hnth'. intros [=].
@@ -1052,8 +1030,7 @@ Proof.
           invs hn1; invs hn2.
           erewrite All2_length; eauto. } }
       assert (hdbody : erases_deps Σ Σ'
-        (E.mkApps (ELiftSubst.subst0 (EGlobalEnv.cofix_subst mfix')
-          (E.dbody t')) L')).
+        (E.mkApps (ELiftSubst.subst0 (EGlobalEnv.cofix_subst mfix') b) L')).
       { eapply erases_deps_eval in Hed. 2:tea.
         apply erases_deps_mkApps_inv in Hed as (edcofix & edargs).
         depelim edcofix.
@@ -1062,10 +1039,28 @@ Proof.
         - now apply Forall_All, Forall_erases_deps_cofix_subst; eauto.
         - match goal with
           | [ H : Forall _ mfix' |- _ ] =>
-            now eapply nth_error_forall in H; eauto
-          end. }
-      destruct (IHeval2 _ hebody hdbody) as (cv' & Hcv' & [evc]).
+            eapply nth_error_forall in H; eauto
+          end.
+          refine (erases_deps_eta_cofix_body_inv _ _ _ _ _ _ hb); eauto. }
+      destruct (IHeval2 _ hebody hdbody) as (cv' & Hcv' & [evc0]).
       assert (hdcv : erases_deps Σ Σ' cv') by (eapply erases_deps_eval; tea).
+      (* The erased body may be eta-wrapped; it beta-reduces to [mkApps b L']. *)
+      assert (evc : ∥ Σ' ⊢ E.mkApps (ELiftSubst.subst0 (EGlobalEnv.cofix_subst mfix')
+          (E.dbody t')) L' ⇓ cv' ∥).
+      { destruct hb as [-> | ->]; [now constructor|]. constructor.
+        rewrite ELiftSubst.subst_eta_wrap.
+        have hlen : #|L'| = rarg d0.
+        { rewrite -(Forall2_length hl').
+          exact (typing_cofix_args_rarg (wfΣ := wfΣ') hcofty hnth). }
+        rewrite -hlen. eapply EWcbvEval.eval_mkApps_eta_wrap; [..|exact evc0].
+        - eapply EWcbvEval.eval_to_value in evd.
+          eapply EWcbvEval.value_mkApps_inv in evd as [[[-> _]|[-> _]]|[_ _ hargs]] => //.
+        - eapply All_forallb. eapply forallb_All in clargs.
+          eapply Forall2_All2 in hl'.
+          eapply All2_All_mix_left in hl'; [|exact clargs].
+          eapply All2_All_right; tea. cbn. intros xa ya [clx era].
+          eapply (erases_closed Σ [] xa ya); [exact clx|exact era]. }
+      destruct evc as [evc].
       destruct (IHeval3 (E.tProj p cv')) as (v' & Hv' & [ev]).
       { econstructor; eauto. }
       { econstructor; [exact H2|..]; eauto. }
@@ -1459,7 +1454,11 @@ Proof.
       + constructor => //; solve_all.
   - intros Γ0 v etaΣ hv. depelim hv. depelim etaΣ.
     constructor => //. rewrite -(All2_length X). solve_all.
-    eapply b1 => //. apply b0. constructor.
+    destruct b0 as [_ _ _ [b' [eb hb]]].
+    have db' := erases_deps_eta_cofix_body_inv _ _ _ _ _ b hb.
+    destruct hb as [-> | ->]; [|apply expanded_eta_wrap_expanded];
+      (eapply b1; [exact db'|exact eb]).
+    constructor.
   - intros Γ0 v etaΣ.
     move=> /erases_mkApps_inv; intros [(?&?&?&?&_&?&?&?)|(?&?&?&?&?)]; subst.
     * eapply erases_deps_mkApps_inv in etaΣ as [].
