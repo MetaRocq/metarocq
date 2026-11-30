@@ -257,17 +257,28 @@ Module WithTemplate.
   Definition tmRelaxSet (in_domain : bool) (prefix : string) (t : term) : term
     := tmRelaxSortsM
          (M:=fun T => T) in_domain
-         (fun u => tUniv (if is_set u then Universe.of_levels (inr (Level.level (prefix ++ "._Set.0")%bs)) else u))
+         (fun u => tUniv (if is_set u then Universe.of_levels (inr (Level.level (UGlobal.make ["_Set"] prefix 0))) else u))
          t.
 
   Module Import PrefixUniverse.
     Module Level.
+      (* The prefix goes into the process identifier, which is compared
+         last: prefixing then preserves the order of levels. *)
       Definition prefix_with (prefix : string) (l : Level.t) : Level.t
         := match l with
            | Level.lzero | Level.lvar _ => l
-           | Level.level u => Level.level (prefix ++ "." ++ u)%bs
+           | Level.level u =>
+             Level.level (UGlobal.make u.(UGlobal.library)
+               (prefix ++ "." ++ u.(UGlobal.process))%bs u.(UGlobal.uid))
            end.
     End Level.
+
+    Lemma string_compare_app_l (pre s s' : string) :
+      string_compare (pre ++ s) (pre ++ s')%bs = string_compare s s'.
+    Proof.
+      induction pre as [|?? IH]; cbn; auto.
+      rewrite ByteCompareSpec.compare_eq_refl; assumption.
+    Qed.
 
     Module LevelExprSet.
       Module Raw.
@@ -283,9 +294,10 @@ Module WithTemplate.
         clear IH pf2.
         destruct ls as [|[l' n'] ls]; cbn in *; [ reflexivity | ].
         destruct l, l'; cbn in *; try assumption.
-        induction prefix as [|?? IH];
-          cbn in *; try assumption.
-        rewrite ByteCompareSpec.compare_eq_refl; assumption.
+        destruct t, t0; cbn in *.
+        unfold UGlobal.compare in *; cbn in *.
+        destruct UGlobal.compare_uid, DirPathOT.compare; try assumption.
+        now rewrite string_compare_app_l.
       Qed.
       Definition prefix_with (prefix : string) (l : LevelExprSet.t) : LevelExprSet.t
         := @LevelExprSet.Mkt (Raw.prefix_with prefix (@LevelExprSet.this l)) (prefix_with_Ok (@LevelExprSet.is_ok l)).

@@ -8,11 +8,15 @@ Import ConstraintType.
 
 Open Scope bs.
 
-Definition a := Level.level "a".
-Definition b := Level.level "b".
-Definition c := Level.level "c".
-Definition d := Level.level "d".
-Definition e := Level.level "e".
+(* Levels for testing, named by a library of one component. *)
+Definition level_of_name (s : string) : Level.t :=
+  Level.level (UGlobal.make [PStringOT.of_string s] "" 0).
+
+Definition a := level_of_name "a".
+Definition b := level_of_name "b".
+Definition c := level_of_name "c".
+Definition d := level_of_name "d".
+Definition e := level_of_name "e".
 
 Definition levels_abcde : LevelSet.t := LevelSetProp.of_list [a; b; c; d; e].
 
@@ -97,7 +101,10 @@ Fixpoint chain (l : list Level.t) : list UnivConstraint.t :=
   | hd :: ((hd' :: _) as tl) => (univ hd 10, Le, univ hd' 1) :: chain tl
   end.
 
-Definition levels_to_n n := List.map (fun i => Level.level (string_of_nat i)) (seq 0 n).
+Definition levels_to_n n :=
+  List.map (fun i =>
+    Level.level (UGlobal.make ["test"%pstring] "" (Uint63.of_Z (Z.of_nat i))))
+    (seq 0 n).
 
 Definition chain_levels := levels_to_n 10.
 Definition chain_model := model_of (LevelSetProp.of_list chain_levels) (cstrs_of_list (chain chain_levels)).
