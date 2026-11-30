@@ -76,16 +76,6 @@
     ## .github/workflows/nix-action-rocq-dev.yml, replace its pull_request and
     ## pull_request_target triggers by a plain, unfiltered pull_request one
     ## (fork PRs then cannot push to the metacoq cache, but are still built).
-    ## Then make the CertiRocq jobs optional on PRs that do not change the
-    ## erasure pipeline: copy the CertiRocq-changes job (which checks that)
-    ## and the CertiRocq-approval job (environment certirocq, whose required
-    ## reviewers approve it from the workflow run page, skipped when the
-    ## erasure pipeline changes) from the previous version of the workflow,
-    ## add CertiRocq-approval to the needs of compcert, which wasmcert and
-    ## CertiRocq need, and give compcert, wasmcert and CertiRocq
-    ## `if: ${{ !failure() && !cancelled() }}` so that they run when
-    ## CertiRocq-approval is skipped (the implicit `success()` of a job fails
-    ## when any job it transitively needs is skipped).
   };
 
   ## Cachix caches to use in CI
