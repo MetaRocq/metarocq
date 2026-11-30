@@ -17,16 +17,25 @@ let pr_string l =
 
 let check ~opaque_access env evm poly ~allow_eta (c, ustate) =
   debug (fun () -> str"Quoting");
-  let uctx = Evd.universe_context_set evm in
-  let env = if poly then env else Environ.push_context_set ~strict:true uctx env in
-  let prog = time (str"Quoting") (Ast_quoter.quote_term_rec ~bypass:true ~opaque_access ~with_universes:true env evm) (EConstr.to_constr evm c) in
-  let uctx =
+  (* The universes and constraints of the elaborated term, e.g. those of the
+     fresh instances of polymorphic constants. *)
+  let evm = Evd.merge_universe_context evm ustate in
+  let c = EConstr.to_constr evm c in
+  let env, c, uctx =
     if poly then
-      let uctx = Evd.to_universe_context evm in
-      let inst, auctx = UVars.abstract_universes uctx in
+      (* The term is abstracted over its universes, as a polymorphic
+         definition is. *)
+      let inst, auctx =
+        UVars.abstract_universes (Evd.to_universe_context evm) in
+      let c = Vars.subst_univs_level_constr (UVars.make_instance_subst inst) c in
+      env, c,
       Ast_quoter.mkPolymorphic_ctx (Ast_quoter.quote_abstract_univ_context auctx)
-    else Ast_quoter.mkMonomorphic_ctx ()
+    else
+      let uctx = Evd.universe_context_set evm in
+      Environ.push_context_set ~strict:true uctx env, c,
+      Ast_quoter.mkMonomorphic_ctx ()
   in
+  let prog = time (str"Quoting") (Ast_quoter.quote_term_rec ~bypass:true ~opaque_access ~with_universes:true env evm) c in
   let check =
     time (str"Checking")
       (Extraction.infer_and_print_template_program_with_guard
