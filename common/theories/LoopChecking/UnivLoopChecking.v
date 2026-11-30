@@ -188,10 +188,12 @@ Proof.
       apply hadd. now right.
 Qed.
 
-Module UnivLoopChecking.
-  Module LoopCheck := LoopChecking LS.
-  Import LoopCheck.Impl.Abstract.
-  Import LoopCheck.Impl.I.
+(** Universe checking on top of a loop checker for [LS], of which only the
+    interface [LoopCheckingSig] is visible. *)
+Module UnivLoopCheckingF (LC : LoopCheckingSig LS).
+  Module LoopCheck := LC.
+  Import LS.NES.
+  Import LoopCheck.Th.
   Import Levels (valuation).
   Import LoopCheck.
 
@@ -200,12 +202,12 @@ Module UnivLoopChecking.
   Program Definition to_atoms (u : UnivLvl.t) : NES.t :=
     {| NES.t_set := to_levelexprzset u |}.
   Next Obligation.
-    destruct u. cbn.
+    destruct u as [us une]. cbn.
     destruct (LevelExprZSet.is_empty _) eqn:he => //.
     apply LevelExprZSet.is_empty_spec in he.
-    assert (Levels.LevelExprSet.is_empty t_set0).
+    assert (Levels.LevelExprSet.is_empty us).
     apply Levels.LevelExprSet.is_empty_spec. intros x hin.
-    destruct x. eapply (he (t0, Z.of_nat n)).
+    destruct x as [l n]. eapply (he (l, Z.of_nat n)).
     now apply to_levelexprzset_spec_1.
     congruence.
   Qed.
@@ -245,7 +247,7 @@ Module UnivLoopChecking.
     {| UnivLvl.t_set := from_levelexprzset (NES.t_set u) |}.
   Next Obligation.
     apply UnivLvl.NES.not_Empty_is_empty => he.
-    eapply (NES.not_Empty_is_empty u). apply t_ne.
+    eapply (NES.not_Empty_is_empty u). apply NES.t_ne.
     intros [] hin.
     apply from_levelexprzset_spec in hin. now apply he in hin.
   Qed.
@@ -451,7 +453,7 @@ End ZUnivConstraint.
   Qed.
 
 
-  Module Clauses := LoopCheck.Impl.I.Model.Model.Clauses.Clauses.
+  Module Clauses := LoopCheck.Th.Clauses.
 
   Definition U0 : UnivLvl.t := UnivLvl.make (Level.lzero, 0%nat).
   Definition U1 : UnivLvl.t := UnivLvl.singleton LevelExpr.type1.
@@ -472,8 +474,8 @@ End ZUnivConstraint.
     model :> LoopCheck.t;
     constraints : UnivConstraintSet.t;
     repr_constraints : forall c, UnivConstraintSet.In c constraints ->
-      Clauses.Subset (LoopCheck.to_clauses (to_constraint c)) (LoopCheck.Impl.Abstract.clauses model);
-    repr_constraints_inv : forall cl, Clauses.In cl (LoopCheck.Impl.Abstract.clauses model) ->
+      Clauses.Subset (LoopCheck.to_clauses (to_constraint c)) (LoopCheck.clauses model);
+    repr_constraints_inv : forall cl, Clauses.In cl (LoopCheck.clauses model) ->
       exists c, UnivConstraintSet.In c constraints /\ Clauses.In cl (LoopCheck.to_clauses (to_constraint c));
     repr_init : forall l c, LevelSet.In l (LoopCheck.levels model) -> init_constraint_of_level l = Some c -> UnivConstraintSet.In c constraints
       }.
@@ -485,7 +487,7 @@ End ZUnivConstraint.
     apply zero_declared_in_levels.
   Qed.
 
-  Module C := LoopCheck.Impl.I.Model.Model.Clauses.
+  Module C := LoopCheck.Th.
   Import C.
 
   Lemma exists_to_atoms a u :
@@ -708,7 +710,7 @@ End ZUnivConstraint.
 
   Lemma equiv_constraints_clauses m :
     relations_of_constraints (to_z_cstrs (constraints m)) ⊫ℒ
-    Clauses.relations_of_clauses (LoopCheck.clauses (UnivLoopChecking.model m)).
+    relations_of_clauses (LoopCheck.clauses (UnivLoopCheckingF.model m)).
   Proof.
     have repr := repr_constraints.
     have repr_inv := repr_constraints_inv.
@@ -717,7 +719,7 @@ End ZUnivConstraint.
     rewrite (@relations_of_clauses_eq (to_clauses (constraints m))
       (LoopCheck.clauses m)) //.
     2:{ reflexivity. }
-    intros cl. rewrite UnivLoopChecking.to_clauses_spec.
+    intros cl. rewrite UnivLoopCheckingF.to_clauses_spec.
     split.
     - move=> [] cstrs [] /repr incl intocl.
       apply incl, intocl.
@@ -773,7 +775,7 @@ End ZUnivConstraint.
   Proof.
     rewrite interp_rels_clauses_sem.
     rewrite relation_of_constraint_of_clause.
-    rewrite /Clauses.ISL.interp_rels Forall_tip.
+    rewrite /LoopCheck.Th.ISL.interp_rels Forall_tip.
     destruct c as [[l []] r]; cbn => //.
     now rewrite interp_nes_union.
   Qed.
@@ -783,7 +785,7 @@ End ZUnivConstraint.
   Proof.
     rewrite interp_univ_cstrs_relations.
     rewrite interp_rels_clauses_sem.
-    now rewrite -[Clauses.relations_of_clauses _]equiv_constraints_clauses.
+    now rewrite -[relations_of_clauses _]equiv_constraints_clauses.
   Qed.
 
   Equations? init_model : univ_model :=
@@ -791,12 +793,13 @@ End ZUnivConstraint.
                    constraints := UnivConstraintSet.empty |}.
   Proof.
     - move: H. now rewrite UnivConstraintSetFact.empty_iff.
-    - move: H. now rewrite ClausesFact.empty_iff.
-    - eapply LevelSet.singleton_spec in H. subst l. noconf H0.
+    - move: H. now rewrite LoopCheck.init_model_clauses ClausesFact.empty_iff.
+    - rewrite LoopCheck.init_model_levels in H.
+      eapply LevelSet.singleton_spec in H. subst l. noconf H0.
   Qed.
 
   Lemma init_model_levels : levels init_model = LevelSet.singleton (Level.zero).
-  Proof. now cbn. Qed.
+  Proof. apply LoopCheck.init_model_levels. Qed.
 
   Lemma init_model_constraints : constraints init_model = UnivConstraintSet.empty.
   Proof. now cbn. Qed.
@@ -810,14 +813,14 @@ End ZUnivConstraint.
       | exist (Some (inr loop)) eq => Some (inr loop).
   Proof.
     - move=> c'.
-      move/LoopCheck.enforce_clauses: eq0.
+      move/LoopCheck.enforce_union: eq0.
       rewrite /LoopCheck.clauses => ->. rewrite UnivConstraintSet.add_spec => -[].
       * move=> ->. clsets.
       * move=> hin.
         move: (repr_constraints m c' hin) => h. clsets.
-    - move/LoopCheck.enforce_clauses: eq0.
+    - move/LoopCheck.enforce_union: eq0.
       rewrite /LoopCheck.clauses => -> c'.
-      rewrite UnivLoopChecking.Clauses.Clauses.union_spec => -[].
+      rewrite UnivLoopCheckingF.Clauses.Clauses.union_spec => -[].
       * move/(repr_constraints_inv m c') => [] c2 [].
         exists c2. split => //.
         rewrite UnivConstraintSet.add_spec. now right.
@@ -976,7 +979,7 @@ End ZUnivConstraint.
 
   Lemma satisfies_clauses_sem_to_Z v {m : univ_model} :
     satisfies v (constraints m) ->
-    clauses_sem (valuation_to_Z v) (LoopCheck.clauses (UnivLoopChecking.model m)).
+    clauses_sem (valuation_to_Z v) (LoopCheck.clauses (UnivLoopCheckingF.model m)).
   Proof.
     have repr := repr_constraints_inv m.
     have repr_inv := repr_constraints m.
@@ -998,9 +1001,9 @@ End ZUnivConstraint.
   Qed. *)
 
   Lemma enforce_inconsistent m (c : UnivConstraint.t) u :
-    UnivLoopChecking.enforce m c = Some (inr u) -> ~ exists v, satisfies v (UnivConstraintSet.add c (constraints m)).
+    UnivLoopCheckingF.enforce m c = Some (inr u) -> ~ exists v, satisfies v (UnivConstraintSet.add c (constraints m)).
   Proof.
-    funelim (UnivLoopChecking.enforce m c) => //=.
+    funelim (UnivLoopCheckingF.enforce m c) => //=.
     move=> [=]; intros <-; cbn. clear H Heqcall.
     intros [v sat].
     have he := LoopCheck.enforce_inconsistent eq0.
@@ -1012,7 +1015,7 @@ End ZUnivConstraint.
     specialize (satc c). forward satc; try ucsets.
     forward he.
     { now apply satisfies_clauses_sem_to_Z. }
-    destruct loop0 as [u incl hu]. cbn in he. contradiction.
+    contradiction.
   Qed.
 
   (** Enforces a set of constraints at once: the algorithm runs once on the union of the
@@ -1021,7 +1024,7 @@ End ZUnivConstraint.
       constraints.) *)
   Equations? enforce_constraints (m : univ_model) (cstrs : UnivConstraintSet.t) : option univ_model :=
     enforce_constraints m cstrs with
-      inspect (LoopCheck.Impl.Abstract.enforce_clauses m.(model) (to_clauses cstrs)) :=
+      inspect (LoopCheck.enforce_clauses m.(model) (to_clauses cstrs)) :=
       | exist (Some (inl m')) eq =>
         Some {| model := m'; constraints := UnivConstraintSet.union cstrs m.(constraints) |}
       (* The constraints entail a loop *)
@@ -1029,7 +1032,7 @@ End ZUnivConstraint.
       (* The constraints mention undeclared levels *)
       | exist None eq => None.
   Proof.
-    all: have hcls := LoopCheck.Impl.Abstract.enforce_clauses_clauses _ _ _ eq0.
+    all: have hcls := LoopCheck.enforce_clauses_clauses _ _ _ eq0.
     - move=> c. rewrite UnivConstraintSet.union_spec => -[hin|hin] cl incl;
       rewrite hcls Clauses.union_spec.
       * right. apply to_clauses_spec. now exists c.
@@ -1040,7 +1043,7 @@ End ZUnivConstraint.
       * move/to_clauses_spec => [c [hin incl]].
         exists c. split => //. rewrite UnivConstraintSet.union_spec. now left.
     - intros l c hin hc. rewrite UnivConstraintSet.union_spec. right. eapply repr_init; tea.
-      apply LoopCheck.Impl.Abstract.enforce_clauses_levels in eq0.
+      apply LoopCheck.enforce_clauses_levels in eq0.
       move: hin. rewrite /LoopCheck.levels. now rewrite eq0.
   Qed.
 
@@ -1048,7 +1051,7 @@ End ZUnivConstraint.
     enforce_constraints m cstrs = Some m' -> levels m' = levels m.
   Proof.
     funelim (enforce_constraints m cstrs) => //= -[= <-].
-    exact (LoopCheck.Impl.Abstract.enforce_clauses_levels _ _ _ eq0).
+    exact (LoopCheck.enforce_clauses_levels _ _ _ eq0).
   Qed.
 
   Lemma enforce_constraints_constraints m cstrs m' :
@@ -1074,13 +1077,13 @@ End ZUnivConstraint.
   Proof.
     funelim (enforce_constraints m cstrs) => //= _.
     - right. move=> [v /satisfies_union [satc satm]].
-      apply: (LoopCheck.Impl.Abstract.enforce_clauses_inconsistent eq0).
+      apply: (LoopCheck.enforce_clauses_inconsistent eq0).
       exists (valuation_to_Z v). split; first by apply positive_valuation_to_Z.
       apply clauses_sem_union. split.
       + exact: (satisfies_clauses_sem_to_Z v satm).
       + by apply/clauses_sem_satisfies_equiv.
     - left. move=> hdecl.
-      apply: (proj2 (LoopCheck.Impl.Abstract.enforce_clauses_not_None (model m) (to_clauses cstrs)) _ eq0).
+      apply: (proj2 (LoopCheck.enforce_clauses_not_None (model m) (to_clauses cstrs)) _ eq0).
       move=> l /clauses_levels_spec [cl [/to_clauses_spec [c [hin incl]] hl]].
       move: (hdecl c hin) => /ndecl_nin_levels; apply.
       apply clauses_levels_spec. now exists cl.
@@ -1110,13 +1113,13 @@ End ZUnivConstraint.
   Lemma init_constraint_spec {l c} :
     init_constraint_of_level l = Some c ->
     LoopCheck.to_clauses (to_constraint c) =_clset
-    Clauses.singleton (LoopCheck.Impl.init_clause_of_level l).
+    Clauses.singleton (init_clause_of_level l).
   Proof.
     intros h.
     destruct l; cbn in h => //; noconf h.
     - intros l. cbn. unfold flip.
       rewrite Clauses.add_spec. cbn.
-      rewrite /LoopCheck.Impl.init_clause_of_level.
+      rewrite /init_clause_of_level.
       split. intros []. subst l.
       * apply Clauses.singleton_spec.
         f_equal.
@@ -1128,7 +1131,7 @@ End ZUnivConstraint.
         f_equal. apply equal_exprsets. rewrite /to_atoms //=.
     - intros l. cbn. unfold flip.
       rewrite Clauses.add_spec. cbn.
-      rewrite /LoopCheck.Impl.init_clause_of_level.
+      rewrite /init_clause_of_level.
       split. intros []. subst l.
       * apply Clauses.singleton_spec.
         f_equal.
@@ -1332,7 +1335,7 @@ End ZUnivConstraint.
     | Some g => declare_level g l
     end.
 
-  (* Import UnivLoopChecking. *)
+  (* Import UnivLoopCheckingF. *)
   Lemma declare_level_aux_spec l g :
     declare_level_aux l g = None <-> (g = None \/ exists g', g = Some g' /\ LevelSet.In l (levels g')).
   Proof.
@@ -1364,7 +1367,7 @@ End ZUnivConstraint.
 
   Lemma declare_levels_aux_spec og ls :
     match declare_levels_aux og ls with
-    | None => og = None \/ exists l, LevelSet.In l ls /\ LevelSet.In l (option_get LevelSet.empty (option_map UnivLoopChecking.levels og))
+    | None => og = None \/ exists l, LevelSet.In l ls /\ LevelSet.In l (option_get LevelSet.empty (option_map UnivLoopCheckingF.levels og))
     | Some g' => exists init, og = Some init /\ (forall l, LevelSet.In l ls -> ~ LevelSet.In l (levels init)) /\ levels g' =_lset LevelSet.union ls (levels init) /\
       constraints g' =_ucset UnivConstraintSet.union (init_constraints_of_levels ls) (constraints init)
     end.
@@ -1402,7 +1405,7 @@ End ZUnivConstraint.
 
   Lemma declare_levels_spec g ls :
     match declare_levels g ls with
-    | None => exists l, LevelSet.In l ls /\ LevelSet.In l (UnivLoopChecking.levels g)
+    | None => exists l, LevelSet.In l ls /\ LevelSet.In l (UnivLoopCheckingF.levels g)
     | Some g' => [/\ (forall l, LevelSet.In l ls -> ~ LevelSet.In l (levels g)),
        levels g' =_lset LevelSet.union ls (levels g) &
        constraints g' =_ucset UnivConstraintSet.union (init_constraints_of_levels ls) (constraints g)]
@@ -1513,9 +1516,9 @@ End ZUnivConstraint.
   Qed.
 
   Lemma declared_clauses_levels {m} {l r : UnivLvl.t} {d} :
-    LoopCheck.to_clauses (to_constraint (l, d, r)) ⊂_clset Impl.Abstract.clauses m ->
-    UnivLvl.levels l ⊂_lset (Impl.Abstract.levels m) /\
-    UnivLvl.levels r ⊂_lset (Impl.Abstract.levels m).
+    LoopCheck.to_clauses (to_constraint (l, d, r)) ⊂_clset LoopCheck.clauses m ->
+    UnivLvl.levels l ⊂_lset (LoopCheck.levels m) /\
+    UnivLvl.levels r ⊂_lset (LoopCheck.levels m).
   Proof.
     intros; split.
     1-2:etransitivity; [|apply clauses_levels_declared].
@@ -1523,7 +1526,7 @@ End ZUnivConstraint.
     1-2:intros l';rewrite in_to_clauses_levels in_constraint_levels_to_constraint //=; lsets.
   Qed.
 
-  Lemma wf_model_valuation (m : t) : wf_valuation (Impl.Abstract.levels m) (LoopCheck.valuation m).
+  Lemma wf_model_valuation (m : t) : wf_valuation (LoopCheck.levels m) (LoopCheck.valuation m).
   Proof.
     red. intros []; cbn.
     - intros hz. rewrite eqb_refl.
@@ -1676,9 +1679,9 @@ End ZUnivConstraint.
   Qed.
 
   Lemma satisfies_clauses_sem v {m : univ_model} V :
-    LoopCheck.levels (UnivLoopChecking.model m) ⊂_lset V ->
+    LoopCheck.levels (UnivLoopCheckingF.model m) ⊂_lset V ->
     satisfies v (constraints m) ->
-    clauses_sem (to_Z_val (to_val (of_valuation V v))) (LoopCheck.clauses (UnivLoopChecking.model m)).
+    clauses_sem (to_Z_val (to_val (of_valuation V v))) (LoopCheck.clauses (UnivLoopCheckingF.model m)).
   Proof.
     have repr := repr_constraints_inv m.
     have repr_inv := repr_constraints m.
@@ -1739,7 +1742,7 @@ End ZUnivConstraint.
   Qed.
 
   Definition check (m : univ_model) (c : UnivConstraint.t) : bool :=
-    LoopCheck.check_constraint m.(UnivLoopChecking.model) (to_constraint c).
+    LoopCheck.check_constraint m.(UnivLoopCheckingF.model) (to_constraint c).
   Derive Signature for satisfies0.
 
 
@@ -1774,7 +1777,7 @@ End ZUnivConstraint.
 
   Definition model_val (m : univ_model) := valuation m.
 
-  Definition model_opt_val (m : univ_model) := (LoopCheck.Impl.Abstract.opt_valuation m.(model)).
+  Definition model_opt_val (m : univ_model) := (LoopCheck.opt_valuation m.(model)).
 
   Definition model_Z_val (m : univ_model) := (to_Z_val (LoopCheck.valuation m)).
 
@@ -1962,7 +1965,7 @@ End ZUnivConstraint.
     now eapply ndecl_nin_levels in hwf.
     rewrite /valid_clauses_Z /valid_Z_model.
     setoid_rewrite interp_cstrs_clauses_sem; setoid_rewrite interp_cstr_clauses_sem.
-    rewrite /valid_clauses. reflexivity.
+    reflexivity.
   Qed.
 
   Theorem check_nat_completeness {m : univ_model} {c} :
@@ -1998,7 +2001,7 @@ End ZUnivConstraint.
   Theorem check_any_completeness {m : univ_model} {c} :
     check_entails (model m) (to_constraint c) <-> m ⊩ c.
   Proof.
-    rewrite LoopCheck.check_entails_complete /LoopCheck.valid_entailments /valid_model.
+    rewrite LoopCheck.check_entails_complete /LoopCheck.Th.valid_entailments /valid_model.
     setoid_rewrite interp_cstrs_clauses_sem.
     split.
     - intros hv S s v hp.
@@ -2068,4 +2071,12 @@ End ZUnivConstraint.
     destruct c as [[l d] r]; cbn. split; lsets.
   Qed.
 
-End UnivLoopChecking.
+End UnivLoopCheckingF.
+
+(* The loop checker stays transparent, as the safe checker is also run
+   inside Rocq (e.g. test-suite/reduction_test.v). Sealing it with
+   [Module LoopCheckLS : LoopCheckingSig LS := LoopChecking LS] checks
+   that clients outside [UnivLoopCheckingF] do not use its internals
+   either. *)
+Module LoopCheckLS := LoopChecking LS.
+Module UnivLoopChecking := UnivLoopCheckingF LoopCheckLS.

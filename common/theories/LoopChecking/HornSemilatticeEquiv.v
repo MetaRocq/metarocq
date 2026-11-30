@@ -936,4 +936,114 @@ End ClausesSemantics.
       now setoid_rewrite interp_rels_tip.
   Qed.
 
+
+  (** * Valuations and validity
+
+    Model-independent notions in which the specifications of loop checking
+    are stated. *)
+
+  Inductive findSpec {A} l (m : LevelMap.t A) : option A -> Prop :=
+    | inm k : LevelMap.MapsTo l k m -> findSpec l m (Some k)
+    | ninm : ~ LevelMap.In l m -> findSpec l m None.
+
+  Lemma find_spec {A} l (m : LevelMap.t A) : findSpec l m (LevelMap.find l m).
+  Proof.
+    destruct (LevelMap.find l m) eqn:heq; constructor.
+    now apply LevelMap.find_2.
+    now apply LevelMapFact.F.not_find_in_iff in heq.
+  Qed.
+
+  Definition to_val (v : LevelMap.t nat) l :=
+    match LevelMap.find l v with
+    | Some n => n
+    | None => 0%nat
+    end.
+
+  Definition to_Z_val (v : Level.t -> nat) := fun l => Z.of_nat (v l).
+
+  Definition positive_valuation (v : Level.t -> Z) :=
+    forall l, (v l >= 0)%Z.
+
+  Definition Zopt_semi := opt_semi Zsemilattice.
+
+  Lemma interp_nes_add_Z {v le u} :
+    NES.interp_nes (SL := Zsemilattice) v (NES.add le u) =
+    Z.max (interp_expr v le) (interp_nes v u).
+  Proof.
+    now rewrite interp_nes_add.
+  Qed.
+
+  Lemma clauses_sem_subset {S} {SL : Semilattice.Semilattice S Q.t}
+    {v : Level.t -> S} {cls cls'} :
+    clauses_sem v cls -> cls' ⊂_clset cls -> clauses_sem v cls'.
+  Proof.
+    now move=> hall hsub cl /hsub.
+  Qed.
+
+  Lemma clauses_sem_clauses_of_le {S} {SL : Semilattice S Q.t}
+    (V : Level.t -> S) l r :
+    clauses_sem V (clauses_of_le l r) ->
+    (interp_nes V l ≤ interp_nes V r)%sl.
+  Proof.
+    rewrite /clauses_sem.
+    intros hl. red in hl.
+    setoid_rewrite clauses_of_le_spec in hl.
+    move: l hl. apply: elim.
+    - move => le he.
+      rewrite interp_nes_singleton.
+      move: (he (r, le)) => /fwd.
+      exists le. split => //. now apply LevelExprSet.singleton_spec.
+      now cbn.
+    - intros le x ih hnin ih'.
+      rewrite interp_nes_add.
+      forward ih. intros x0 [x1 [hin ->]].
+      move: (ih' (r, x1)) => /fwd. exists x1. split => //.
+      apply LevelExprSet.add_spec. now right.
+      auto.
+      move: (ih' (r, le)) => /fwd. exists le. split => //.
+      apply LevelExprSet.add_spec. now left.
+      cbn. cbn in ih. rewrite /Semilattice.le.
+      move: ih. rewrite /Semilattice.le.
+      now rewrite join_assoc; intros ->.
+  Qed.
+
+  Definition valid_clauses_Z cls cls' :=
+    forall v : Level.t -> Z,
+      positive_valuation v ->
+      clauses_sem v cls -> clauses_sem v cls'.
+
+  Definition positive_opt_valuation (v : Level.t -> option Z) :=
+    forall l k, v l = Some k -> (k >= 0)%Z.
+
+  Definition consistent cls :=
+    exists val : Level.t -> Z, positive_valuation val /\ clauses_sem val cls.
+
+  Definition inconsistent cls := ~ (consistent cls).
+
+  Definition valid_entailments cls cls' :=
+    forall S (SL : Semilattice S Q.t) (V : Level.t -> S),
+      clauses_sem V cls -> clauses_sem V cls'.
+
+  Definition valid_semilattice_entailments {S} (SL : Semilattice S Q.t)
+    cls cls' :=
+    (forall (v : Level.t -> S), clauses_sem v cls -> clauses_sem v cls').
+
+  Definition valid_clauses_inf cls cls' :=
+    forall v : Level.t -> option Z,
+      positive_opt_valuation v ->
+      clauses_sem (SL := Zopt_semi) v cls ->
+      clauses_sem (SL := Zopt_semi) v cls'.
+
+  (** The clause declaring a level: it is at least [0], or [1] for global
+      levels. *)
+  Definition init_clause_of_level l :=
+    (singleton (l, 0%Z),
+     (Level.zero, if Level.is_global l then 1%Z else 0%Z)).
+
 End HornSemilattice.
+
+(** The signature of the clause theory, as the vocabulary in which loop
+    checkers state their specifications. *)
+Module Type HornSemilatticeSig (LS : LevelSets).
+  Include HornSemilattice LS.
+End HornSemilatticeSig.

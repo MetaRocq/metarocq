@@ -48,7 +48,7 @@ Definition print_enforce (m : universe_model) (cstr : UnivConstraint.t) : string
   | Some (inl _) => "consistent"
   | Some (inr loop) =>
     "loop on " ++ string_of_ulvl
-      (UnivLoopChecking.from_atoms (UnivLoopChecking.LoopCheck.Impl.CorrectModel.loop_univ loop))
+      (UnivLoopChecking.from_atoms (UnivLoopChecking.LoopCheck.loop_univ loop))
   end.
 
 Definition consistent (r : option universe_model) : bool :=

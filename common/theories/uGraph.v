@@ -113,7 +113,7 @@ Proof.
   - split => //= hc.
     destruct Huctx as [hs ho].
     destruct he as [[l [inctx init]] | [h | h ]].
-    { cbn in init. apply LevelSet.singleton_spec in init. subst l. contradiction. }
+    { rewrite init_model_levels in init. apply LevelSet.singleton_spec in init. subst l. contradiction. }
     { elim h. red in ho. move=> c /ho.
       rewrite declared_univ_cstr_levels_spec. intros cdecl.
       rewrite declared_univ_cstr_levels_spec.
@@ -765,7 +765,7 @@ Qed.
 
 Lemma is_model_init : model_of_uctx init_model (LevelSet.singleton Level.lzero, UnivConstraintSet.empty).
 Proof.
-  red; cbn. split; unfold LS.Level.zero.
+  red; rewrite init_model_levels; cbn. split; unfold LS.Level.zero.
   - intros l. lsets.
   - ucsets.
 Qed.
@@ -812,9 +812,7 @@ Lemma is_model_of_uctx m : model_of_uctx m (levels m, constraints m).
 Proof.
   split.
   - cbn => l. rewrite LevelSet.union_spec LevelSet.singleton_spec. firstorder. subst.
-    have hd := LoopCheck.zero_declared m.
-    have hm := LoopCheck.Impl.Abstract.model_levels m.(model) Level.lzero.
-    apply hm. destruct hd as [n hm']. now exists (Z.of_nat (S n)).
+    apply LoopCheck.zero_declared_in_levels.
   - cbn.
     have hs := init_constraints_subset m. ucsets.
 Qed.
@@ -870,8 +868,10 @@ Proof.
   move=> inv.
   rewrite push_uctx_model_unsat //.
   destruct inv; split.
-  intros l hin h. eapply LevelSet.singleton_spec in h. subst. contradiction.
-  cbn. rewrite LevelSetProp.union_sym -LevelSetProp.add_union_singleton.
+  intros l hin h. rewrite init_model_levels in h.
+  eapply LevelSet.singleton_spec in h. subst. contradiction.
+  rewrite init_model_levels; cbn.
+  rewrite LevelSetProp.union_sym -LevelSetProp.add_union_singleton.
   exact H0.
 Qed.
 

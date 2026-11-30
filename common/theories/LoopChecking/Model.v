@@ -126,16 +126,6 @@ Module Model (LS : LevelSets).
     - constructor. constructor.
   Qed.
 
-  Inductive findSpec {A} l (m : LevelMap.t A) : option A -> Prop :=
-    | inm k : LevelMap.MapsTo l k m -> findSpec l m (Some k)
-    | ninm : ~ LevelMap.In l m -> findSpec l m None.
-
-  Lemma find_spec {A} l (m : LevelMap.t A) : findSpec l m (LevelMap.find l m).
-  Proof.
-    destruct (LevelMap.find l m) eqn:heq; constructor.
-    now apply LevelMap.find_2.
-    now apply LevelMapFact.F.not_find_in_iff in heq.
-  Qed.
 
   Variant level_value_spec (m : model) (l : Level.t) : option Z -> Prop :=
   | level_value_in k : LevelMap.MapsTo l k m -> level_value_spec m l k
@@ -3347,13 +3337,6 @@ Module Model (LS : LevelSets).
 
 
 
-  Definition to_val (v : LevelMap.t nat) l :=
-    match LevelMap.find l v with
-    | Some n => n
-    | None => 0%nat
-    end.
-
-  Definition to_Z_val (v : Level.t -> nat) := fun l => Z.of_nat (v l).
 
   Definition valuation m := to_val (Model.valuation_of_model m).
 
@@ -3391,11 +3374,7 @@ Module Model (LS : LevelSets).
   Definition Z_valuation_of_model model :=
     to_Z_val (to_val (Model.valuation_of_model model)).
 
-  Definition positive_opt_valuation (v : Level.t -> option Z) :=
-    forall l k, v l = Some k -> k >= 0.
 
-  Definition positive_valuation (v : Level.t -> Z) :=
-    forall l, v l >= 0.
 
   Lemma opt_valuation_of_model_pos {m} : positive_opt_valuation (opt_valuation_of_model m).
   Proof.
@@ -3410,7 +3389,6 @@ Module Model (LS : LevelSets).
     intros l. rewrite /Z_valuation_of_model /to_Z_val /to_val. lia.
   Qed.
 
-  Definition Zopt_semi := opt_semi Zsemilattice.
   Existing Instance Zopt_semi.
   Import Semilattice.
 
