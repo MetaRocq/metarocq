@@ -70,6 +70,19 @@ Otherwise the level is added to the current context. It is on by default.
 There is also an "opaque" universe `fresh_universe` which is unquoted to
 a fresh level when `MetaRocq Strict Unquote Universe Mode` is off.
 
+`Set / Unset MetaRocq Quotation Sharing`. When this option is on, quoting
+caches the quoted value of each kernel subterm by physical equality, so a
+shared kernel subterm is usually quoted once and gives one shared quoted value.
+A term quoted under an evar map that is not empty does not use the cache.
+A recursive quotation quotes the body and the type of each constant it reaches
+under an empty evar map, so these quotations use the cache.
+Large proof objects share many subterms, and without the cache their quoted
+terms can be exponentially larger than the kernel terms, so the cache saves
+much time and memory on them. On small terms, the cache costs some time.
+When this option is off, quoting builds a new quoted node for each kernel node
+it visits.
+It is on by default.
+
 
 
 ## Contribution guidelines
