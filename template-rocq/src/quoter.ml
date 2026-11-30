@@ -13,6 +13,22 @@ let cast_prop = ref (false)
 (* whether Set Template Cast Propositions is on, as needed for erasure in Certicoq *)
 let is_cast_prop () = !cast_prop
 
+(* Whether [quote_term_remember] caches the quoted values of subterms.
+   The template plugin and the extractable plugin each compile a copy of this
+   file. The copy that loads first declares the option and the other copy
+   reads the same option, so one Set or Unset applies to both copies. *)
+let quote_sharing =
+  let open Goptions in
+  let key = ["MetaRocq"; "Quotation"; "Sharing"] in
+  match get_option_value key with
+  | Some get -> fun () ->
+      begin match get () with
+      | BoolValue b -> b
+      | _ -> assert false
+      end
+  | None ->
+    match declare_bool_option_and_ref ~key ~value:true () with { get } -> get
+
 let metarocq_cat = match CWarnings.get_category "metarocq" with
   | There c -> c
   | OtherType -> assert false
@@ -295,7 +311,8 @@ struct
       (add_constant : KerName.t -> 'a -> 'a)
       (add_inductive : Names.inductive -> Declarations.mutual_inductive_body -> 'a -> 'a) =
     (* Kernel terms are hash-consed DAGs; quoting them as trees duplicates every
-       shared subterm. [quote_term] caches the quoted value of each kernel
+       shared subterm. With the option [MetaRocq Quotation Sharing] on,
+       [quote_term] caches the quoted value of each kernel
        subterm by physical equality, so a shared subterm that is still in the
        cache when it is met again is not quoted again, and its quoted value is
        shared. OCaml values are immutable, so sharing changes
@@ -309,6 +326,10 @@ struct
        [add_constant]/[add_inductive] calls of the subterm, which its miss made
        on this same closure; so a caller whose callbacks count occurrences
        sees fewer calls than without the cache.
+
+       [quote_term_remember] reads the option [MetaRocq Quotation Sharing] once,
+       when it makes its closures, so the option has one value for all the
+       quotations through these closures.
 
        The cache is direct-mapped: a slot holds one subterm and a collision
        evicts it, so a lookup is one probe whatever the hash quality. (In one
@@ -353,8 +374,10 @@ struct
         cache_store !cache_keys !cache_values hash trm quoted
       end
     in
+    let use_cache = quote_sharing () in
     let rec quote_term (acc : 'a) env sigma trm =
-      if not (Evd.is_empty sigma) then quote_term_uncached acc env sigma trm
+      if not use_cache || not (Evd.is_empty sigma) then
+        quote_term_uncached acc env sigma trm
       else
         let hash = bounded_constr_hash 4 trm in
         match cache_find hash trm with
