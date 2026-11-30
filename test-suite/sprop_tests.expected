@@ -40,7 +40,7 @@ tLam "n"
                    inductive_ind := 0
                  |} 0
                  [Universe.of_level
-                    (Level.level "MetaRocq.TestSuite.sprop_tests:78")])
+                    (Level.level "MetaRocq.TestSuite.sprop_tests:1")])
               [tApp
                  (tInd
                     {|
