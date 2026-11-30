@@ -257,7 +257,11 @@ Module WithTemplate.
   Definition tmRelaxSet (in_domain : bool) (prefix : string) (t : term) : term
     := tmRelaxSortsM
          (M:=fun T => T) in_domain
-         (fun u => tUniv (if is_set u then Universe.of_levels (inr (Level.level (UGlobal.make ["_Set"] prefix 0))) else u))
+         (fun u =>
+            tUniv (if is_set u
+                   then Universe.of_levels (inr (Level.level
+                          (UGlobal.make ["_Set"%pstring] prefix 0)))
+                   else u))
          t.
 
   Module Import PrefixUniverse.
@@ -296,7 +300,7 @@ Module WithTemplate.
         destruct l, l'; cbn in *; try assumption.
         destruct t, t0; cbn in *.
         unfold UGlobal.compare in *; cbn in *.
-        destruct UGlobal.compare_uid, DirPathOT.compare; try assumption.
+        destruct UGlobal.compare_uid, PDirPathOT.compare; try assumption.
         now rewrite string_compare_app_l.
       Qed.
       Definition prefix_with (prefix : string) (l : LevelExprSet.t) : LevelExprSet.t

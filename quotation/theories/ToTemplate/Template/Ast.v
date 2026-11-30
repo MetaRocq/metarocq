@@ -1,5 +1,6 @@
 From MetaRocq.Quotation.ToTemplate Require Import Init.
-From MetaRocq.Quotation.ToTemplate Require Import (hints) Stdlib.Init Stdlib.Lists Stdlib.Numbers Stdlib.Floats.
+From MetaRocq.Quotation.ToTemplate Require Import (hints) Stdlib.Init
+  Stdlib.Lists Stdlib.Numbers Stdlib.Floats Stdlib.Strings.
 From MetaRocq.Quotation.ToTemplate.Common Require Import (hints) Universes BasicAst Kernames.
 From MetaRocq.Quotation.ToTemplate.Common Require Import Environment EnvironmentTyping.
 From MetaRocq.Quotation.ToTemplate.QuotationOf.Common Require Import Environment.Sig EnvironmentTyping.Sig.
@@ -7,7 +8,10 @@ From MetaRocq.Quotation.ToTemplate.QuotationOf.Template Require Import Ast.Insta
 From MetaRocq.Utils Require Import MRUtils.
 From MetaRocq.Template Require Import Ast ReflectAst Induction.
 
-#[export] Instance quote_pstring : ground_quotable PrimString.string := fun s => Ast.tString s.
+(* Defined in Stdlib.Strings, which Universes needs; re-exported here, where it
+   used to be. *)
+#[export] Existing Instance
+  MetaRocq.Quotation.ToTemplate.Stdlib.Strings.quote_pstring.
 
 #[export] Instance quote_predicate {term} {qterm : quotation_of term} {quote_term : ground_quotable term} : ground_quotable (predicate term) := ltac:(destruct 1; exact _).
 #[export] Instance quote_branch {term} {qterm : quotation_of term} {quote_term : ground_quotable term} : ground_quotable (branch term) := ltac:(destruct 1; exact _).

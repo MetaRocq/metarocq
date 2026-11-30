@@ -1,7 +1,7 @@
 From MetaRocq.Quotation.ToPCUIC Require Import Init.
 From MetaRocq.Quotation.ToPCUIC.Stdlib Require Import (hints) Init MSets Numbers.
 From MetaRocq.Quotation.ToPCUIC.Utils Require Import (hints) MROption bytestring.
-From MetaRocq.Quotation.ToPCUIC.Stdlib Require Import (hints) Lists.
+From MetaRocq.Quotation.ToPCUIC.Stdlib Require Import (hints) Lists Strings.
 From MetaRocq.Quotation.ToPCUIC.Common Require Import (hints) BasicAst config Kernames.
 From MetaRocq.Quotation.ToPCUIC.QuotationOf.Common Require Import Universes.Instances.
 From MetaRocq.Common Require Import Kernames Universes UniversesDec.
