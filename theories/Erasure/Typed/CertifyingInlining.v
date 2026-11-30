@@ -137,7 +137,7 @@ Definition inline_globals_template
   ret decls_inlined.
 
 (* Needs to set universe to Set otherwise make vos without Universe Checking fails *)
-Definition extract_def_name {A : Type} (a : A) : TemplateMonad@{_ Set} KernameSet.elt :=
+Definition extract_def_name {A : Type} (a : A) : TemplateMonad KernameSet.elt :=
   extract_def_name a.
 
 (* Mainly for testing purposes *)

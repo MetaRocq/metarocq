@@ -178,19 +178,25 @@ Import TemplateMonad.Core.
 Class eval_pcuic_quotation : Set := pcuic_quotation_red_strategy : option reductionStrategy.
 #[export] Instance default_eval_pcuic_quotation : eval_pcuic_quotation := None.
 
-Definition tmMaybeEval@{t u} `{eval_pcuic_quotation} {A : Type@{t}} (v : A) : TemplateMonad@{t u} A
+Definition tmMaybeEval@{t} `{eval_pcuic_quotation} {A : Type@{t}} (v : A)
+  : TemplateMonad@{t} A
   := match pcuic_quotation_red_strategy with
      | None => tmReturn v
      | Some s => tmEval s v
      end.
 
-Definition monad_trans@{t u} `{eval_pcuic_quotation} : Ast.term -> TemplateMonad@{t u} term
-  := tmFix@{u u t u}
+Definition monad_trans@{t u} `{eval_pcuic_quotation}
+  : Ast.term -> TemplateMonad@{t} term
+  := tmFix@{u u t}
        (fun monad_trans v
-        => bind@{t u} (@monad_trans'@{t u} TemplateMonad@{t u} TemplateMonad_OptimizedMonad@{t u}
-                  (@TransLookup_lookup_inductive'@{t u} TemplateMonad@{t u} TemplateMonad_OptimizedMonad@{t u} monad_trans tmQuoteInductive@{t u} (@tmFail@{t u}))
-                  (fun A => tmMaybeEval@{t u})
-                  v) tmMaybeEval@{t u}).
+        => bind@{t u}
+             (@monad_trans'@{t u} TemplateMonad@{t}
+                  TemplateMonad_OptimizedMonad@{t}
+                  (@TransLookup_lookup_inductive'@{t u} TemplateMonad@{t}
+                     TemplateMonad_OptimizedMonad@{t} monad_trans
+                     tmQuoteInductive@{t} (@tmFail@{t}))
+                  (fun A => tmMaybeEval@{t})
+                  v) tmMaybeEval@{t}).
 
 Definition monad_trans_decl@{t u} `{eval_pcuic_quotation} := @monad_trans_decl'@{t u} TemplateMonad TemplateMonad_Monad monad_trans.
 Definition monad_trans_local@{t u} `{eval_pcuic_quotation} := @monad_trans_local'@{t u} TemplateMonad TemplateMonad_Monad monad_trans.

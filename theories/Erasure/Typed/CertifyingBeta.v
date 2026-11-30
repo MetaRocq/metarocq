@@ -62,7 +62,7 @@ Definition betared_globals_template
 
 (** Mainly for testing purposes *)
 (* Needs to set universe to Set otherwise make vos without Universe Checking fails *)
-Definition extract_def_name {A : Type} (a : A) : TemplateMonad@{_ Set} KernameSet.elt :=
+Definition extract_def_name {A : Type} (a : A) : TemplateMonad KernameSet.elt :=
   extract_def_name a.
 
 Definition betared_def {A}

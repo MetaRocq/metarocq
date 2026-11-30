@@ -436,7 +436,17 @@ Ltac unfold_quotation_of _ :=
 (* for universe adjustment with [tmDeclareQuotationOfModule], [tmMakeQuotationOfModule] *)
 #[export] Unset MetaRocq Strict Unquote Universe Mode.
 (* N.B. We need to kludge around COQBUG(https://github.com/coq/coq/issues/17303) in Kernames :-( *)
-Polymorphic Definition tmMakeQuotationOfConstants_gen@{d t u _T _above_u'} {debug:debug_opt} (work_around_coq_bug_17303 : bool) (include_submodule : list ident -> bool) (include_supermodule : list ident -> list ident -> bool) (existing_instance : option hint_locality) (base : modpath) (cs : list global_reference) (tmDoWithDefinition : ident -> forall A : Type@{d}, A -> TemplateMonad@{t u} A) : TemplateMonad@{t u} unit
+(* The codomain universe of [ret] and [bind] is irrelevant: let it be
+   minimized to [Set], all the other universes being declared. *)
+Local Set Universe Minimization ToSet.
+Polymorphic Definition tmMakeQuotationOfConstants_gen@{d t u _T _above_u'}
+  {debug:debug_opt} (work_around_coq_bug_17303 : bool)
+  (include_submodule : list ident -> bool)
+  (include_supermodule : list ident -> list ident -> bool)
+  (existing_instance : option hint_locality) (base : modpath)
+  (cs : list global_reference)
+  (tmDoWithDefinition : ident -> forall A : Type@{d}, A -> TemplateMonad@{t} A)
+  : TemplateMonad@{t} unit
   := let warn_bad_ctx c ctx :=
        (_ <- tmMsg "tmPrepareMakeQuotationOfModule: cannot handle polymorphism";;
         _ <- tmPrint c;;
@@ -518,7 +528,8 @@ Polymorphic Definition tmMakeQuotationOfConstants_gen@{d t u _T _above_u'} {debu
                                         end;;
                                 let c := tConst cr inst in
                                 _ <- tmDebugMsg "tmMakeQuotationOfConstants_gen: tmUnquote";;
-                                '{| my_projT1 := cty ; my_projT2 := cv |} <- tmUnquote c;;
+                                '{| my_projT1 := cty ; my_projT2 := cv |}
+                                  <- tmUnquote@{t u} c;;
                                 _ <- tmDebugMsg "tmMakeQuotationOfConstants_gen: tmUnquote done";;
                                 def <- make_definition
                                          (qname, if work_around_coq_bug_17303
@@ -541,9 +552,11 @@ Polymorphic Definition tmMakeQuotationOfConstants_gen@{d t u _T _above_u'} {debu
                                     end);;
                            let c := tInd ind inst in
                            _ <- tmDebugMsg "tmMakeQuotationOfConstants_gen: tmUnquote";;
-                           '{| my_projT1 := cty ; my_projT2 := cv |} <- tmUnquote c;;
+                           '{| my_projT1 := cty ; my_projT2 := cv |}
+                             <- tmUnquote@{t u} c;;
                            _ <- tmDebugMsg "tmMakeQuotationOfConstants_gen: tmUnquote done";;
-                           let tmcty := tmRetypeRelaxSetInCodomain@{t t u} qname cty in
+                           let tmcty :=
+                             tmRetypeRelaxSetInCodomain@{t t} qname cty in
                            _ <- tmDebugPrint tmcty;;
                            cty <- tmcty;;
                            let tmcv := tmObj_magic (B:=cty) cv in
@@ -559,6 +572,7 @@ Polymorphic Definition tmMakeQuotationOfConstants_gen@{d t u _T _above_u'} {debu
                  end)
              cs;;
      ret tt.
+Local Unset Universe Minimization ToSet.
 
 Definition tmMakeQuotationOfConstants {debug:debug_opt} (include_submodule : list ident -> bool) (include_supermodule : list ident -> list ident -> bool) (existing_instance : option hint_locality) (base : modpath) (cs : list global_reference) : TemplateMonad unit
   := tmMakeQuotationOfConstants_gen false include_submodule include_supermodule existing_instance base cs (fun name ty body => @tmDefinition name ty body).

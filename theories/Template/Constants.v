@@ -254,6 +254,10 @@ Register MetaRocq.Template.TemplateMonad.Core.tmLocate as metarocq.templatemonad
 Register MetaRocq.Template.TemplateMonad.Core.tmLocateModule as metarocq.templatemonad.prop.tmLocateModule.
 Register MetaRocq.Template.TemplateMonad.Core.tmLocateModType as metarocq.templatemonad.prop.tmLocateModType.
 Register MetaRocq.Template.TemplateMonad.Core.tmCurrentModPath as metarocq.templatemonad.prop.tmCurrentModPath.
+Register MetaRocq.Template.TemplateMonad.Core.tmOptimizedBind
+  as metarocq.templatemonad.prop.tmOptimizedBind.
+Register MetaRocq.Template.TemplateMonad.Core.tmOptimize'
+  as metarocq.templatemonad.prop.tmOptimize'.
 
 Register MetaRocq.Template.TemplateMonad.Core.tmQuote as metarocq.templatemonad.prop.tmQuote.
 Register MetaRocq.Template.TemplateMonad.Core.tmQuoteRec as metarocq.templatemonad.prop.tmQuoteRec.

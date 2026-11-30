@@ -20,11 +20,16 @@ Module TCMonomorphic.
   Import bytestring.
   Local Unset Universe Polymorphism.
   (* We use monomorphic universes for performance *)
-  Monomorphic Universes fixa fixb fixt fixu.
-  Monomorphic Class HasFix := tmFix_ : forall {A : Type@{fixa}} {B : Type@{fixb}} (f : (A -> TemplateMonad@{fixt fixu} B) -> (A -> TemplateMonad@{fixt fixu} B)), A -> TemplateMonad@{fixt fixu} B.
+  Monomorphic Universes fixa fixb fixt.
+  Monomorphic Class HasFix :=
+    tmFix_ : forall {A : Type@{fixa}} {B : Type@{fixb}}
+      (f : (A -> TemplateMonad@{fixt} B) -> (A -> TemplateMonad@{fixt} B)),
+      A -> TemplateMonad@{fixt} B.
   (* idk why this is needed... *)
   #[local] Hint Extern 1 (Monad TemplateMonad) => refine TemplateMonad_Monad : typeclass_instances.
-  Monomorphic Definition tmFix {A : Type@{fixa}} {B : Type@{fixb}} (f : (A -> TemplateMonad@{fixt fixu} B) -> (A -> TemplateMonad@{fixt fixu} B)) : A -> TemplateMonad@{fixt fixu} B
+  Monomorphic Definition tmFix {A : Type@{fixa}} {B : Type@{fixb}}
+    (f : (A -> TemplateMonad@{fixt} B) -> (A -> TemplateMonad@{fixt} B))
+    : A -> TemplateMonad@{fixt} B
     := f
          (fun a
           =>  @bind _ TemplateMonad_Monad _ _ (tmInferInstance None HasFix) (fun tmFix =>
@@ -74,28 +79,30 @@ Module Unquote.
   Local Unset Universe Minimization ToSet.
   (* idk why this is needed... *)
   #[local] Hint Extern 1 (Monad _) => refine TemplateMonad_Monad : typeclass_instances.
-  Definition tmQuoteSort@{U t u} : TemplateMonad@{t u} sort
-    := bind@{t u} (@tmQuote@{t u} Prop (Type@{U} -> True)) (fun p =>
+  Definition tmQuoteSort@{U t u} : TemplateMonad@{t} sort
+    := bind@{t u} (@tmQuote@{t t} Prop (Type@{U} -> True)) (fun p =>
       match p with
       | tProd _ (tSort s) _ => ret@{t u} s
       | _ => tmFail "Anomaly: tmQuote (Type -> True) should be (tProd _ (tSort _) _)!"%bs
       end).
-  Definition tmQuoteUniverse@{U t u} : TemplateMonad@{t u} Universe.t
+  Definition tmQuoteUniverse@{U t u} : TemplateMonad@{t} Universe.t
     := bind@{t u} (@tmQuoteSort@{U t u}) (fun s =>
       match s with
-      | sType u => ret u
+      | sType u => ret@{t u} u
       | _ => tmFail "Sort does not carry a universe (is not Type)"%bs
       end).
-  Definition tmQuoteLevel@{U t u} : TemplateMonad@{t u} Level.t
+  Definition tmQuoteLevel@{U t u} : TemplateMonad@{t} Level.t
     := bind@{t u} tmQuoteUniverse@{U t u}
        (fun u =>
        match Universe.get_is_level u with
-       | Some l => ret l
+       | Some l => ret@{t u} l
        | None => tmFail "Universe is not a level"%bs
        end).
   Definition self := ltac:(run_template_program (tmCurrentModPath tt) (fun v => exact v)).
   (* (* this one is 5x slower *)
-  Definition tmFix@{a b t u} {A : Type@{a}} {B : Type@{b}} (f : (A -> TemplateMonad@{t u} B) -> (A -> TemplateMonad@{t u} B)) : A -> TemplateMonad@{t u} B
+  Definition tmFix@{a b t u} {A : Type@{a}} {B : Type@{b}}
+    (f : (A -> TemplateMonad@{t} B) -> (A -> TemplateMonad@{t} B))
+    : A -> TemplateMonad@{t} B
     := f (fun a
           => (qA <- tmQuote A;;
               qB <- tmQuote B;;
@@ -104,17 +111,27 @@ Module Unquote.
               qt <- tmQuoteLevel@{t _ _};;
               qu <- tmQuoteLevel@{u _ _};;
               let self := tConst (self, "tmFix"%bs) [qa;qb;qt;qu] in
-              tmFix <- tmUnquoteTyped (((A -> TemplateMonad@{t u} B) -> (A -> TemplateMonad@{t u} B)) -> A -> TemplateMonad@{t u} B) (mkApps self [qA; qB]);;
+              tmFix <- tmUnquoteTyped
+                (((A -> TemplateMonad@{t} B) -> (A -> TemplateMonad@{t} B))
+                 -> A -> TemplateMonad@{t} B) (mkApps self [qA; qB]);;
               tmFix f a)).
    *)
-  Definition tmFix'@{a b t u} {A : Type@{a}} {B : Type@{b}} (qtmFix' : Ast.term) (f : (A -> TemplateMonad@{t u} B) -> (A -> TemplateMonad@{t u} B)) : A -> TemplateMonad@{t u} B
+  Definition tmFix'@{a b t u} {A : Type@{a}} {B : Type@{b}} (qtmFix' : Ast.term)
+    (f : (A -> TemplateMonad@{t} B) -> (A -> TemplateMonad@{t} B))
+    : A -> TemplateMonad@{t} B
     := f (fun a
-          => bind@{t u} (tmUnquoteTyped (Ast.term -> ((A -> TemplateMonad@{t u} B) -> (A -> TemplateMonad@{t u} B)) -> A -> TemplateMonad@{t u} B) qtmFix')
+          => bind@{t u}
+               (tmUnquoteTyped
+                  (Ast.term ->
+                   ((A -> TemplateMonad@{t} B) -> (A -> TemplateMonad@{t} B))
+                   -> A -> TemplateMonad@{t} B) qtmFix')
              (fun tmFix => tmFix qtmFix' f a)).
-  Definition tmFix@{a b t u} {A : Type@{a}} {B : Type@{b}} (f : (A -> TemplateMonad@{t u} B) -> (A -> TemplateMonad@{t u} B)) : A -> TemplateMonad@{t u} B
+  Definition tmFix@{a b t u} {A : Type@{a}} {B : Type@{b}}
+    (f : (A -> TemplateMonad@{t} B) -> (A -> TemplateMonad@{t} B))
+    : A -> TemplateMonad@{t} B
     := f (fun a
-          => (bind@{t u} (tmQuote@{t u} A) (fun qA =>
-              bind@{t u} (tmQuote@{t u} B) (fun qB =>
+          => (bind@{t u} (tmQuote@{t t} A) (fun qA =>
+              bind@{t u} (tmQuote@{t t} B) (fun qB =>
               bind@{t u} tmQuoteUniverse@{a t u} (fun qa =>
               bind@{t u} tmQuoteUniverse@{b t u} (fun qb =>
               bind@{t u} tmQuoteUniverse@{t t u} (fun qt =>
@@ -122,16 +139,19 @@ Module Unquote.
               let self := tConst (self, "tmFix'"%bs) [qa;qb;qt;qu] in
               @tmFix'@{a b t u} A B (mkApps self [qA; qB]) f a)))))))).
   (* reference that uses the constant in Core, for equality comparison *)
-  Definition tmFix_ref@{a b t u} {A : Type@{a}} {B : Type@{b}} (f : (A -> TemplateMonad@{t u} B) -> (A -> TemplateMonad@{t u} B)) : A -> TemplateMonad@{t u} B
+  Definition tmFix_ref@{a b t u} {A : Type@{a}} {B : Type@{b}}
+    (f : (A -> TemplateMonad@{t} B) -> (A -> TemplateMonad@{t} B))
+    : A -> TemplateMonad@{t} B
     := f (fun a =>
-            bind@{t u} (tmQuote@{t u} A) (fun qA =>
-            bind@{t u} (tmQuote@{t u} B) (fun qB =>
+            bind@{t u} (tmQuote@{t t} A) (fun qA =>
+            bind@{t u} (tmQuote@{t t} B) (fun qB =>
             bind@{t u} tmQuoteUniverse@{a t u} (fun qa =>
             bind@{t u} tmQuoteUniverse@{b t u} (fun qb =>
             bind@{t u} tmQuoteUniverse@{t t u} (fun qt =>
-            bind@{t u} tmQuoteUniverse@{u t u} (fun qu =>
-            let self := tConst (MPfile ["Core"; "TemplateMonad"; "Template"; "MetaRocq"], "tmFix'")%bs [qa;qb;qt;qu] in
-            @tmFix'@{a b t u} A B (mkApps self [qA; qB]) f a))))))).
+            let self :=
+              tConst (MPfile ["Core"; "TemplateMonad"; "Template"; "MetaRocq"],
+                      "tmFix'")%bs [qa;qb;qt] in
+            @tmFix'@{a b t u} A B (mkApps self [qA; qB]) f a)))))).
   Definition six := tmFix (fun f a => if (6 <? a) then ret 6 else f (S a))%nat 0%nat.
   Goal True.
   Proof.

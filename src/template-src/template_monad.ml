@@ -96,6 +96,10 @@ let (ptmReturn,
    r_template_monad_prop_p "tmQuoteDefinitionRed",
    r_template_monad_prop_p "tmQuoteRecDefinition")
 
+(* Fixpoints flattening binds, which match on their first action *)
+let ptmOptimizedBind = r_template_monad_prop_p "tmOptimizedBind"
+let ptmOptimize' = r_template_monad_prop_p "tmOptimize'"
+
 (* for "Extractable" *)
 let (ttmReturn,
      ttmBind,
@@ -216,10 +220,35 @@ let monad_failure s k =
                           str " argument" ++ str (if k > 0 then "s" else "") ++ str "." ++ fnl () ++
                           str "Please file a bug with MetaRocq.")
 
+(* [tmQuote] and [tmUnquote] are axioms, not constructors of the
+   [TemplateMonad] inductive: the fixpoints [tmOptimizedBind] and
+   [tmOptimize'], which match on their first action, are stuck on them.
+   Both compute [tmBind v f] (with binds reassociated), so a stuck
+   application [fix A B v f] whose fixpoint is the body of one of them is
+   run as [tmBind v f]. *)
+let is_stuck_optimized_bind env evd (f : constr) =
+  Constr.isFix f &&
+  List.exists (fun r ->
+      match Lazy.force r with
+      | GlobRef.ConstRef c ->
+        (match (Environ.lookup_constant c env).Declarations.const_body with
+         | Declarations.Def b ->
+           EConstr.eq_constr_nounivs evd (EConstr.of_constr b)
+             (EConstr.of_constr f)
+         | _ -> false)
+      | _ -> false)
+    [ptmOptimizedBind; ptmOptimize']
+
 let next_action env evd (pgm : constr) : template_monad * _ =
   let () = ppdebug 2 (fun () -> Pp.(str "MetaRocq: TemplateProgram: Going to reduce " ++ fnl () ++ Printer.pr_constr_env env evd pgm)) in
   let pgm = Reduction.whd_all env pgm in
   let (coConstr, args) = app_full pgm [] in
+  match args with
+  | [_; _; v; f] when is_stuck_optimized_bind env evd coConstr ->
+    let () = ppdebug 1 (fun () -> Pp.(str "MetaRocq: TemplateProgram: \
+      processing a stuck optimized bind")) in
+    (TmBind (v, f), UVars.Instance.empty)
+  | _ ->
   let (glob_ref, universes) =
     try
       let open Constr in
@@ -338,11 +367,13 @@ let next_action env evd (pgm : constr) : template_monad * _ =
     | [] -> (TmCurrentModPath, universes)
     | _ -> monad_failure "tmCurrentModPath" 1
 
+  (* [tmQuote] and [tmUnquote] are axioms: [whd_all] leaves them as head
+     constants. *)
   else if eq_gr ptmQuote then
     match args with
     | _::trm::[] ->
        (TmQuote trm, universes)
-    | _ -> monad_failure "tmQuote" 3
+    | _ -> monad_failure "tmQuote" 2
   else if eq_gr ptmQuoteRecTransp then
     match args with
     | _::trm::bypass::[] ->

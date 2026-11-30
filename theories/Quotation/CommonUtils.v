@@ -124,15 +124,21 @@ Module WithTemplate.
   Import MetaRocq.Template.TemplateMonad.Core.
 
   (* versions that can be the same for both template and PCUIC, bypassing translation, for performance *)
-  Polymorphic Definition tmQuoteConstantUniversesAndRelevance@{t u} (kn : kername) (bypass_opacity : bool) : TemplateMonad@{t u} (universes_decl * relevance)
+  (* The codomain universe of [ret] and [bind] is irrelevant: let it be
+     minimized to [Set] in definitions declaring their universes. *)
+  Local Set Universe Minimization ToSet.
+  Polymorphic Definition tmQuoteConstantUniversesAndRelevance@{t} (kn : kername)
+    (bypass_opacity : bool) : TemplateMonad@{t} (universes_decl * relevance)
     := cb <- tmQuoteConstant kn bypass_opacity;;
        let '{| cst_universes := cst_universes ; cst_relevance := cst_relevance |} := cb in
        ret (cst_universes, cst_relevance).
 
-  Polymorphic Definition tmQuoteInductiveUniverses@{t u} (kn : kername) : TemplateMonad@{t u} universes_decl
+  Polymorphic Definition tmQuoteInductiveUniverses@{t} (kn : kername)
+    : TemplateMonad@{t} universes_decl
     := mib <- tmQuoteInductive kn;;
        let '{| ind_universes := ind_universes |} := mib in
        ret ind_universes.
+  Local Unset Universe Minimization ToSet.
 
   (* unfolding Qed'd definitions for the benefit of quotation *)
   Polymorphic Definition tmUnfoldQed {A} (v : A) : TemplateMonad A
@@ -163,12 +169,16 @@ Module WithTemplate.
               tmFail "tmQuoteToGlobalReference: Not a global reference"
        end.
 
-  Polymorphic Definition tmObj_magic@{a b t u} {A : Type@{a}} {B : Type@{b}} (x : A) : TemplateMonad@{t u} B
+  Local Set Universe Minimization ToSet.
+  Polymorphic Definition tmObj_magic@{a b t} {A : Type@{a}} {B : Type@{b}}
+    (x : A) : TemplateMonad@{t} B
     := qx <- tmQuote x;;
        tmUnquoteTyped B qx.
 
-  Polymorphic Definition tmRetype@{a t u} {A : Type@{a}} (x : A) : TemplateMonad@{t u} A
+  Polymorphic Definition tmRetype@{a t} {A : Type@{a}} (x : A)
+    : TemplateMonad@{t} A
     := tmObj_magic x.
+  Local Unset Universe Minimization ToSet.
 
   Polymorphic Definition tmExtractBaseModPathFromMod (mp : qualid) : TemplateMonad modpath
     := vs <- tmQuoteModule mp;;
@@ -321,19 +331,26 @@ Module WithTemplate.
          (fun u => tSort (PrefixUniverse.Sort.prefix_with prefix u))
          t.
 
-  Polymorphic Definition tmRetypeMagicRelaxSetInCodomain@{a b t u} (prefix : string) {A : Type@{a}} (B : Type@{b}) (x : A) : TemplateMonad@{t u} B
+  Local Set Universe Minimization ToSet.
+  Polymorphic Definition tmRetypeMagicRelaxSetInCodomain@{a b t}
+    (prefix : string) {A : Type@{a}} (B : Type@{b}) (x : A)
+    : TemplateMonad@{t} B
     := qx <- tmQuote x;;
        let qx := tmRelaxSet false prefix qx in
        tmUnquoteTyped B qx.
-  Polymorphic Definition tmRetypeRelaxSetInCodomain@{a t u} (prefix : string) {A : Type@{a}} (x : A) : TemplateMonad@{t u} A
-    := tmRetypeMagicRelaxSetInCodomain@{a a t u} prefix A x.
+  Polymorphic Definition tmRetypeRelaxSetInCodomain@{a t} (prefix : string)
+    {A : Type@{a}} (x : A) : TemplateMonad@{t} A
+    := tmRetypeMagicRelaxSetInCodomain@{a a t} prefix A x.
 
-  Polymorphic Definition tmRetypeMagicRelaxOnlyType@{a b t u} (prefix : string) {A : Type@{a}} (B : Type@{b}) (x : A) : TemplateMonad@{t u} B
+  Polymorphic Definition tmRetypeMagicRelaxOnlyType@{a b t} (prefix : string)
+    {A : Type@{a}} (B : Type@{b}) (x : A) : TemplateMonad@{t} B
     := qx <- tmQuote x;;
        let qx := tmRelaxOnlyType true prefix qx in
        tmUnquoteTyped B qx.
-  Polymorphic Definition tmRetypeRelaxOnlyType@{a t u} (prefix : string) {A : Type@{a}} (x : A) : TemplateMonad@{t u} A
-    := tmRetypeMagicRelaxOnlyType@{a a t u} prefix A x.
+  Polymorphic Definition tmRetypeRelaxOnlyType@{a t} (prefix : string)
+    {A : Type@{a}} (x : A) : TemplateMonad@{t} A
+    := tmRetypeMagicRelaxOnlyType@{a a t} prefix A x.
+  Local Unset Universe Minimization ToSet.
 
   (* Hack around https://github.com/MetaRocq/metarocq/issues/853 *)
   Definition tmRetypeAroundMetaRocqBug853 (prefix : string) (t : typed_term) : TemplateMonad typed_term
