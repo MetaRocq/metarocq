@@ -46,6 +46,7 @@ quotation_notations.v
 reduction_test.v
 run_in_tactic.v
 safechecker_test.v
+safechecker_universes.v
 # self_erasure.v
 sprop_tests.v
 tmExistingInstance.v
