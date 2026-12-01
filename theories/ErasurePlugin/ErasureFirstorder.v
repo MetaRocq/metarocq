@@ -84,7 +84,7 @@ Section TemplateFirstorder.
       (List.rev (c.(cstr_args) ++ mind.(ind_params)))%list.
 
   Definition firstorder_oneind mind (ind : one_inductive_body) :=
-    forallb (firstorder_con mind) ind.(ind_ctors) && negb (Universe.is_level (ind_univ ind)).
+    forallb (firstorder_con mind) ind.(ind_ctors) && negb (Universe.is_propositional (ind_univ ind)).
 
   Definition firstorder_mutind (mind : mutual_inductive_body) :=
     ~~ (mind.(ind_finite) == CoFinite) &&

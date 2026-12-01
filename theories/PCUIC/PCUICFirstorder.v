@@ -56,7 +56,7 @@ Section firstorder.
       (List.rev (c.(cstr_args) ++ mind.(ind_params)))%list.
 
   Definition firstorder_oneind mind (ind : one_inductive_body) :=
-    forallb (firstorder_con mind) ind.(ind_ctors) && negb (Universe.is_level (ind_univ ind)).
+    forallb (firstorder_con mind) ind.(ind_ctors) && negb (Universe.is_propositional (ind_univ ind)).
 
   Definition firstorder_mutind (mind : mutual_inductive_body) :=
     (* if forallb (fun decl => firstorder_type decl.(decl_type)) mind.(ind_params) then *)
@@ -150,10 +150,9 @@ Proof using Type.
   move/andP: H => [ind H0].
   eapply forallb_nth_error in H0; tea.
   erewrite d2 in H0. cbn in H0.
-  unfold firstorder_oneind in H0. solve_all.
-  destruct (ind_univ oind) as [[| |] u] eqn:E2; inv H0.
+  unfold firstorder_oneind in H0. move/andP: H0 => [_ H0].
   eapply PCUICInductives.declared_inductive_type in d.
-  rewrite d. rewrite E2. unfold isPropositionalArity.
+  rewrite d. unfold isPropositionalArity.
   now rewrite destArity_it_mkProd_or_LetIn.
 Qed.
 
