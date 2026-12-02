@@ -93,6 +93,78 @@ Proof.
     apply auxt.
 Defined.
 
+(** A variant whose pattern-matching case also gives the property for the
+  stored contexts instantiated at any universe instance. Equality up to
+  universes relates these instantiated contexts (see [eq_case_ctxs]); they
+  are not subterms, but universe substitution does not change the stored
+  contexts. *)
+Lemma term_forall_list_ind_univ :
+  forall P : term -> Type,
+    (forall n : nat, P (tRel n)) ->
+    (forall i : ident, P (tVar i)) ->
+    (forall (n : nat) (l : list term), All P l -> P (tEvar n l)) ->
+    (forall s, P (tUniv s)) ->
+    (forall (n : aname) (t : term), P t -> forall t0 : term, P t0 ->
+      P (tProd n t t0)) ->
+    (forall (n : aname) (t : term), P t -> forall t0 : term, P t0 ->
+      P (tLambda n t t0)) ->
+    (forall (n : aname) (t : term),
+        P t -> forall t0 : term, P t0 -> forall t1 : term, P t1 ->
+        P (tLetIn n t t0 t1)) ->
+    (forall t u : term, P t -> P u -> P (tApp t u)) ->
+    (forall s (u : Instance.t), P (tConst s u)) ->
+    (forall (i : inductive) (u : Instance.t), P (tInd i u)) ->
+    (forall (i : inductive) (n : nat) (u : Instance.t),
+      P (tConstruct i n u)) ->
+    (forall (ind : case_info) (p : predicate term),
+        tCasePredProp P P p ->
+        (forall u, onctx P (pcontext p)@[u]) ->
+        forall c : term, P c -> forall l : list (branch term),
+        tCaseBrsProp P l ->
+        All (fun br => forall u, onctx P (bcontext br)@[u]) l ->
+        P (tCase ind p c l)) ->
+    (forall (s : projection) (t : term), P t -> P (tProj s t)) ->
+    (forall (m : mfixpoint term) (n : nat), tFixProp P P m -> P (tFix m n)) ->
+    (forall (m : mfixpoint term) (n : nat), tFixProp P P m ->
+      P (tCoFix m n)) ->
+    (forall p, tPrimProp P p -> P (tPrim p)) ->
+    forall t : term, P t.
+Proof.
+  intros P hrel hvar hevar hsort hprod hlam hlet happ hconst hind hcons
+    hcase hproj hfix hcofix hprim t.
+  enough (h : P t × forall u, P t@[u]) by exact h.1.
+  induction t using term_forall_list_ind.
+  all: try solve [split; [|intros ?; cbn];
+    first [apply hrel|apply hvar|apply hsort|apply hconst|apply hind
+      |apply hcons]].
+  all: try solve [repeat match goal with H : _ × _ |- _ => destruct H end;
+    split; [|intros ?; cbn];
+    first [apply hprod|apply hlam|apply hlet|apply happ|apply hproj]; auto].
+  all: try solve [split; [|intros ?; cbn];
+    first [apply hevar|apply hfix|apply hcofix]; unfold tFixProp in *;
+    solve_all].
+  - destruct X as [hpars [hctx hret]]. destruct IHt as [IHt IHtu].
+    have onu : forall ctx, onctx (fun t => P t * (forall u, P t@[u])) ctx ->
+      forall u, onctx P ctx@[u].
+    { intros ctx hc u. eapply All_map, All_impl; tea.
+      intros [na [b|] ty] [hty hb]; cbn in *; split; cbn; intuition. }
+    have onp : forall ctx, onctx (fun t => P t * (forall u, P t@[u])) ctx ->
+      onctx P ctx.
+    { intros ctx hc. eapply All_impl; tea.
+      intros [na [b|] ty] [hty hb]; cbn in *; split; cbn; intuition. }
+    split.
+    + apply hcase; auto.
+      * repeat split; auto. solve_all. apply hret.
+      * unfold tCaseBrsProp in *. solve_all.
+      * unfold tCaseBrsProp in *. solve_all.
+    + intros u. cbn. apply hcase; auto.
+      * repeat split; cbn; auto. solve_all. apply hret.
+      * unfold tCaseBrsProp in *. solve_all.
+      * unfold tCaseBrsProp in *. solve_all.
+  - destruct p as [? []]; cbn in *; split; try intros u; cbn; apply hprim;
+      cbn; intuition auto; solve_all.
+Qed.
+
 Lemma size_decompose_app_rec t L :
   list_size size L + size t = size (decompose_app_rec t L).1 + list_size size (decompose_app_rec t L).2.
 Proof.

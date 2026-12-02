@@ -243,6 +243,9 @@ Proof.
         rewrite <- shiftnP_add.
         rewrite inst_case_branch_context_length.
         unshelve erewrite (All2_length _ : #|bcontext _| = #|bcontext _|); shelve_unifiable; tea.
+    * match goal with H : eq_case_ctxs _ _ _ _ _ |- _ =>
+        destruct H as [ep eb] end.
+      split; [exact ep|]. solve_all.
    - eapply cumul_Proj; try apply X0; eauto.
    - cbn. eapply cumul_Fix. cbn in HfreeA, HfreeB. unfold cumul_mfixpoint in *.
      repeat toAll. eapply All2_impl. 1: tea. cbn; intros.

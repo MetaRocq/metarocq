@@ -310,6 +310,8 @@ Proof.
     econstructor; eauto.
     red. intuition; eauto. reflexivity.
     apply All2_same; intros. intuition eauto; reflexivity.
+    eapply eq_case_ctxs_refl_gen; tc; cbn; try reflexivity.
+    eapply All2_same; reflexivity.
   - specialize (IHh (Δ ,,, PCUICCases.inst_case_predicate_context p)).
     forward IHh.
     eapply eq_context_upto_cat => //.
@@ -320,12 +322,14 @@ Proof.
     + econstructor; try red; intuition (simpl; eauto); try reflexivity.
       * now eapply All2_same.
       * eapply All2_same. split; reflexivity.
+      * eapply All2_same; intros; reflexivity.
   - specialize (IHh _ e) as [? [? ?]].
     eexists. split.
     + solve [ econstructor ; eauto ].
     + econstructor; try red; intuition (simpl; eauto); try reflexivity.
       * now eapply All2_same.
       * eapply All2_same. split; reflexivity.
+      * eapply All2_same; intros; reflexivity.
   - eapply (OnOne2_impl (Q:=fun x y => (∑ v', _) × bcontext x = bcontext y)) in X; tea.
     2:{ intros x y [[red IH] eq]. split; tas.
         specialize (IH (Δ ,,, inst_case_branch_context p x)).
@@ -340,6 +344,9 @@ Proof.
     econstructor; eauto; try reflexivity.
     eapply OnOne2_All2; tea => /=; unfold eq_branch; intuition eauto; try reflexivity.
     now rewrite b.
+    eapply eq_case_ctxs_refl_gen; tc; cbn; try reflexivity.
+    eapply OnOne2_All2; [exact Heq| |]; cbn;
+      [intros x y [_ h]; exact h|reflexivity].
 
   - destruct (IHh _ e) as [x [redl redr]].
     exists (tApp x M2).
@@ -916,8 +923,9 @@ Proof.
       eapply eq_context_extended_subst; tea.
       rewrite /inst_case_branch_context.
       eapply eq_context_upto_subst_context; tc.
-      eapply eq_context_upto_names_subst_instance.
-      4,5:tea. all:tc. apply e.
+      { destruct e2 as [_ eb].
+        eapply All2_nth_error in eb; [|exact H|exact hnth]. cbn in eb.
+        eapply eq_context_upto_impl; [..|exact eb]; tc. }
       now eapply All2_rev, e. }
       now eapply All2_rev, All2_skipn.
   - apply eq_term_upto_univ_napp_mkApps_l_inv in e as [? [? [[h1 h2] h3]]]. subst.
@@ -1067,8 +1075,8 @@ Proof.
         2:{ instantiate (1:=PCUICCases.inst_case_predicate_context p').
             rewrite /inst_case_predicate_context /inst_case_context.
             eapply eq_context_upto_subst_context; tc.
-            eapply eq_context_upto_names_subst_instance.
-            4,5:tea. all:tc.
+            { destruct e2 as [ep _].
+              eapply eq_context_upto_impl; [..|exact ep]; tc. }
             now eapply All2_rev. }
         eapply eq_context_upto_refl; tc. }
     all:tc.
@@ -1081,22 +1089,24 @@ Proof.
 
   - depelim e.
     eapply OnOne2_prod_assoc in X as [_ X].
+    have e2' := e2. destruct e2' as [ep eb].
     assert (h : ∑ brs0,
           OnOne2 (fun br br' =>
             on_Trel_eq (red1 Σ (Γ ,,, inst_case_branch_context p' br)) bbody bcontext br br') brs' brs0 ×
           eq_branches (fun t u => eq_term_upto_univ Σ' cmp_ulvl cmp_univ Conv t u) brs'0 brs0
         ).
-      { induction X in e1, brs' |- *.
+      { induction X in e1, eb, brs' |- *.
         - destruct p0 as [p2 p3].
           dependent destruction e1. destruct e1 as [h1 h2].
+          depelim eb.
           eapply p2 in h2 as hh ; eauto.
           destruct hh as [? [? ?]].
           eapply (red1_eq_context_upto_l (cmp_ulvl := cmp_ulvl) (cmp_univ := cmp_univ) (pb := pb) (Δ := Γ ,,, inst_case_branch_context p' y)) in r; cycle -1.
           { eapply eq_context_upto_cat; tea. reflexivity.
             rewrite /inst_case_branch_context /inst_case_context.
             eapply eq_context_upto_subst_context; tc.
-            eapply eq_context_upto_names_subst_instance. 4,5:tea. all:tc.
-            apply e. apply All2_rev, e. }
+            { eapply eq_context_upto_impl; [..|eassumption]; tc. }
+            apply All2_rev, e. }
           all:tc.
           destruct r as [v' [redv' eqv']].
           eexists. split.
@@ -1105,8 +1115,8 @@ Proof.
           + constructor. all: eauto.
             split ; eauto. cbn. transitivity (bcontext hd) ; eauto.
             now rewrite p3. simpl. now transitivity x.
-        - dependent destruction e1.
-          destruct (IHX _ e2) as [? [? ?]].
+        - dependent destruction e1. depelim eb.
+          destruct (IHX _ e2 eb) as [? [? ?]].
           eexists. split.
           + eapply OnOne2_tl. eassumption.
           + constructor. all: eauto.
@@ -1115,6 +1125,17 @@ Proof.
       eexists. split.
       * eapply case_red_brs; tea.
       * constructor. all: eauto.
+        split; [exact ep|].
+        have hb1 : All2 (fun x y => bcontext x = bcontext y) brs brs'0.
+        { eapply OnOne2_All2; [exact X| |]; cbn;
+            [intros ?? [_ h]; exact h|reflexivity]. }
+        have hb2 : All2 (fun x y => bcontext x = bcontext y) brs' brs0.
+        { eapply OnOne2_All2; [exact o| |]; cbn;
+            [intros ?? [_ h]; exact h|reflexivity]. }
+        clear -eb hb1 hb2.
+        induction eb in brs'0, brs0, hb1, hb2 |- *; depelim hb1; depelim hb2;
+          constructor; auto.
+        now rewrite -e -e0.
 
   - dependent destruction e.
     assert (h : ∑ args,

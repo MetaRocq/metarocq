@@ -59,6 +59,8 @@ src/pCUICEquality.mli
 src/pCUICEquality.ml
 src/pCUICTyping.ml
 src/pCUICTyping.mli
+src/pCUICWfUniverses.mli
+src/pCUICWfUniverses.ml
 src/pCUICPosition.mli
 src/pCUICPosition.ml
 src/pCUICNormal.mli
@@ -87,6 +89,8 @@ src/pCUICSafeConversion.mli
 src/pCUICSafeConversion.ml
 src/pCUICTypeChecker.mli
 src/pCUICTypeChecker.ml
+src/pCUICNestedPositivity.mli
+src/pCUICNestedPositivity.ml
 src/pCUICSafeChecker.mli
 src/pCUICSafeChecker.ml
 src/safeTemplateChecker.mli

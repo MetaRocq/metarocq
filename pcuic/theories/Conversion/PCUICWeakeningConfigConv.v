@@ -80,11 +80,14 @@ Proof.
   - eapply cumul_Evar. solve_all.
   - eapply cumul_Case.
     * cbv [cumul_predicate] in *; destruct_head'_prod. repeat split; tas.
-      eapply cmp_ulvl_instance_impl';
-        [ hnf; intros * ?; eapply (@cmp_ulvl_config_impl cf1 cf2) | ];
+      eapply cmp_global_instance_impl_same_napp;
+        [ hnf; intros * ?; eapply (@cmp_ulvl_config_impl cf1 cf2)
+        | hnf; intros * ?; eapply (@cmp_ulvl_config_impl cf1 cf2) | ];
         eassumption.
     * assumption.
     * unfold cumul_branches, cumul_branch in *. solve_all.
+    * eapply eq_case_ctxs_impl_gen; [|eassumption].
+      intros ??. now eapply (@compare_term_config_impl cf1 cf2).
   - eapply cumul_Fix. unfold cumul_mfixpoint in *. solve_all.
   - eapply cumul_CoFix. unfold cumul_mfixpoint in *. solve_all.
   - eapply cumul_Prim; solve_all.

@@ -134,6 +134,11 @@ Module WithTemplate.
        let '{| ind_ulvls := ind_ulvls |} := mib in
        ret ind_ulvls.
 
+  (* names of all the inductive types of a mutual block *)
+  Polymorphic Definition tmQuoteInductiveBodyNames@{t u} (kn : kername) : TemplateMonad@{t u} (list ident)
+    := mib <- tmQuoteInductive kn;;
+       ret (List.map (fun b => b.(ind_name)) mib.(ind_bodies)).
+
   (* unfolding Qed'd definitions for the benefit of quotation *)
   Polymorphic Definition tmUnfoldQed {A} (v : A) : TemplateMonad A
     := p <- tmQuote v;;
@@ -356,4 +361,4 @@ Module WithTemplate.
        v <- tmRetypeMagicRelaxOnlyType prefix ty v;;
        ret {| my_projT1 := ty ; my_projT2 := v |}.
 End WithTemplate.
-Export WithTemplate (transparentify, tmQuoteToGlobalReference, tmRetypeRelaxSetInCodomain, tmRetypeRelaxOnlyType, tmRetypeMagicRelaxSetInCodomain, tmRetypeMagicRelaxOnlyType, tmObj_magic, tmRetype, tmExtractBaseModPathFromMod, tmRetypeAroundMetaRocqBug853, tmQuoteConstantUniversesAndRelevance, tmQuoteInductiveUniverses).
+Export WithTemplate (transparentify, tmQuoteToGlobalReference, tmRetypeRelaxSetInCodomain, tmRetypeRelaxOnlyType, tmRetypeMagicRelaxSetInCodomain, tmRetypeMagicRelaxOnlyType, tmObj_magic, tmRetype, tmExtractBaseModPathFromMod, tmRetypeAroundMetaRocqBug853, tmQuoteConstantUniversesAndRelevance, tmQuoteInductiveUniverses, tmQuoteInductiveBodyNames).

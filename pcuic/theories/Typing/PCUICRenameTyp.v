@@ -325,6 +325,9 @@ Proof.
            cbn; intros. eapply urename_is_open_term; eauto.
        ++ unfold pparams. rewrite -> test_context_k_closed_on_free_vars_ctx in *.
         cbn. rewrite length_map. eassumption.
+    * match goal with H : eq_case_ctxs _ _ _ _ _ |- _ =>
+        destruct H as [ep eb] end.
+      split; [exact ep|]. solve_all.
   - cbn in *. eapply cumul_Proj; try apply X0; eauto.
   - rewrite (All2_length X).
     eapply cumul_Fix. cbn in *.

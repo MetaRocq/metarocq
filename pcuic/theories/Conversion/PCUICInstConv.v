@@ -1898,6 +1898,9 @@ Proof using Type.
   * unfold eq_branches, eq_branch in *; solve_all.
     rewrite (All2_length a1).
     now eapply b0.
+  * match goal with H : eq_case_ctxs _ _ _ _ _ |- _ =>
+      destruct H as [ep eb] end.
+    split; [exact ep|]. solve_all.
   - simpl. constructor.
     apply All2_length in e as eq. rewrite <- eq.
     generalize #|m|. intro k. unfold eq_mfixpoint in *.

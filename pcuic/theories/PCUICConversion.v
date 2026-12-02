@@ -98,6 +98,9 @@ Section CumulSpecIsCumulAlgo.
       + apply All2_reflexivity. eapply Prod_reflexivity; intro x; reflexivity.
       + split; reflexivity.
       + exact IHX.
+    * eapply eq_case_ctxs_refl_gen; tc; cbn; try reflexivity.
+      eapply OnOne2_All2; [exact X| |]; cbn;
+        [intros ?? [_ h]; exact h|reflexivity].
   - eapply cumul_Evar.
     change (fun t u => Σ ;;; Γ ⊢ t ≤s[Conv] u) with (convSpec Σ Γ).
     induction X; econstructor; eauto; try reflexivity.
@@ -187,6 +190,7 @@ Section CumulSpecIsCumulAlgo.
         eapply All2_All_mix_left in X0. 2: tea.
         eapply All2_impl. 1: eassumption. cbn. intuition.
         try_with_nil.
+      * eassumption.
     - apply cumul_mkApps; eauto. eapply cumul_Fix. unfold tFixProp in *.
       eapply All2_All_mix_left in X. 2: tea. eapply All2_impl; try exact X. cbv beta. intuition; try_with_nil.
     - apply cumul_mkApps; eauto. eapply cumul_CoFix. unfold tFixProp in *.
@@ -1618,9 +1622,12 @@ Proof.
   rewrite destArity_it_mkProd_or_LetIn. simpl. now rewrite app_context_nil_l.
 Qed.
 
-Definition ws_cumul_pb_predicate {cf} Σ Γ p p' :=
+(** The universe instances are compared as in [eq_Case]: up to the
+    irrelevant universes of the inductive type of [ci]. *)
+Definition ws_cumul_pb_predicate {cf} Σ Γ ci p p' :=
   [× ws_cumul_pb_terms Σ Γ p.(pparams) p'.(pparams),
-     cmp_ulvl_instance (eq_ulvl Σ) (puinst p) (puinst p'),
+     cmp_global_instance Σ (compare_ulvl Σ) Conv (IndRef ci.(ci_ind))
+       (case_napp ci p) (puinst p) (puinst p'),
      eq_context_upto_names (pcontext p) (pcontext p') &
      Σ ;;; Γ ,,, inst_case_predicate_context p ⊢ preturn p = preturn p'].
 
@@ -2086,14 +2093,35 @@ Section ConvRedConv.
       eq_term_upto_univ Σ.1 (compare_ulvl Σ) (compare_univ Σ) Conv (bbody x) (bbody y))).
   Proof using Type. intros brs; eapply All2_refl; split; reflexivity. Qed.
 
+  Lemma eq_ctx_names_inst ctx ctx' u :
+    eq_context_upto_names ctx ctx' ->
+    eq_context_gen (fun pb0 => compare_term Σ.1 Σ pb0) Conv ctx@[u] ctx'@[u].
+  Proof using Type.
+    intros h. eapply eq_context_upto_names_subst_instance; tc.
+    2: exact h. reflexivity.
+  Qed.
+
+  Lemma eq_case_ctxs_names p p' brs brs' :
+    puinst p = puinst p' ->
+    eq_context_upto_names (pcontext p) (pcontext p') ->
+    All2 (fun br br' => eq_context_upto_names (bcontext br) (bcontext br'))
+      brs brs' ->
+    eq_case_ctxs (fun pb0 => compare_term Σ.1 Σ pb0) p p' brs brs'.
+  Proof using Type.
+    intros hi hc hb. rewrite /eq_case_ctxs hi. split.
+    - now apply eq_ctx_names_inst.
+    - eapply All2_impl; tea. intros. now apply eq_ctx_names_inst.
+  Qed.
+
   Lemma ws_cumul_pb_Case_p {Γ ci c brs p p'} :
     is_closed_context Γ ->
     is_open_case Γ p c brs ->
     is_open_predicate Γ p' ->
-    ws_cumul_pb_predicate Σ Γ p p' ->
+    ws_cumul_pb_predicate Σ Γ ci p p' ->
+    eq_case_ctxs (fun pb0 => compare_term Σ.1 Σ pb0) p p' brs brs ->
     Σ ;;; Γ ⊢ tCase ci p c brs = tCase ci p' c brs.
   Proof using wfΣ.
-    intros onΓ oncase onp' [cpars cu cctx cret].
+    intros onΓ oncase onp' [cpars cu cctx cret] hctxs.
     assert (Σ ;;; Γ ⊢ tCase ci p c brs = tCase ci (set_preturn p (preturn p')) c brs).
     { eapply ws_cumul_pb_red in cret as [v [v' [redl redr eq]]].
       eapply ws_cumul_pb_red.
@@ -2115,6 +2143,9 @@ Section ConvRedConv.
     { constructor. 1:eauto with fvs. 1:eauto with fvs.
       { eapply ws_cumul_pb_is_open_term_right in X. apply X. }
       econstructor; try reflexivity.
+      2:{ destruct hctxs as [ep eb]. split; cbn; [|exact eb].
+          etransitivity; [exact ep|].
+          eapply eq_ctx_names_inst; now symmetry. }
       red; intuition try reflexivity. }
     etransitivity; tea.
     set (ppuinst := set_puinst pret (puinst p')) in *.
@@ -2162,7 +2193,8 @@ Section ConvRedConv.
     etransitivity; tea.
     apply into_ws_cumul_pb; auto.
     { destruct p'; cbn in *; unfold set_pparams, ppuinst, pret; cbn.
-      repeat constructor; cbn; try reflexivity; tas. }
+      repeat constructor; cbn; try reflexivity; tas.
+      now apply eq_ctx_names_inst. }
     1:eauto with fvs.
     cbn.
     move/and3P: onp' => [] -> -> -> /=.
@@ -2240,6 +2272,8 @@ Section ConvRedConv.
         rewrite !forallb_app => /andP[] -> /= /andP[] =>  /andP[] => -> /= _ ->.
         now rewrite andb_true_r shiftnP_add length_app inst_case_branch_context_length /= -(All2_length a).
       + constructor; try reflexivity.
+        2:{ eapply eq_case_ctxs_names; try reflexivity.
+            eapply All2_app; try reflexivity. constructor; [tas|reflexivity]. }
         eapply All2_app; try reflexivity.
         constructor; try split; try reflexivity; cbn => //.
     * eapply red_ws_cumul_pb_left; tea.
@@ -2323,14 +2357,15 @@ Section ConvRedConv.
   Lemma ws_cumul_pb_Case {Γ ci p p' c c' brs brs'} :
     is_open_case Γ p c brs ->
     is_open_case Γ p' c' brs' ->
-    ws_cumul_pb_predicate Σ Γ p p' ->
+    ws_cumul_pb_predicate Σ Γ ci p p' ->
     Σ ;;; Γ ⊢ c = c' ->
     ws_cumul_pb_brs Σ Γ p brs brs' ->
+    eq_case_ctxs (fun pb0 => compare_term Σ.1 Σ pb0) p p' brs brs' ->
     Σ ;;; Γ ⊢ tCase ci p c brs = tCase ci p' c' brs'.
   Proof using wfΣ.
     intros onc0. generalize onc0.
     rewrite !is_open_case_split => /and3P[onp onc onbrs] /and3P[onp' onc' onbrs'].
-    move=> cvp cvc.
+    move=> cvp cvc cvbrs hctxs.
     assert (clΓ := ws_cumul_pb_is_closed_context cvc).
     etransitivity.
     { eapply ws_cumul_pb_Case_brs. 6:tea. all:tas.
@@ -2341,6 +2376,12 @@ Section ConvRedConv.
       destruct cvp as [onpars oninst onctx onr].
       now rewrite (All2_length onpars). }
     eapply ws_cumul_pb_Case_p; tea.
+    2:{ destruct hctxs as [ep eb]. split; [exact ep|].
+        clear -wfΣ cvbrs eb. unfold ws_cumul_pb_brs in cvbrs.
+        induction cvbrs in eb |- *; depelim eb; constructor; auto.
+        destruct r as [hn _].
+        etransitivity; [|exact a].
+        eapply eq_ctx_names_inst; now symmetry. }
     destruct cvp as [onpars oninst onctx onr].
     rewrite is_open_case_split onp onc' /=.
     now rewrite (All2_length onpars).
@@ -3980,7 +4021,8 @@ Proof.
       rewrite /on_free_vars_decl /test_decl. apply andb_and. split; eauto.
     * rewrite shiftnP_S; eauto.
     * rewrite shiftnP_S; eauto.
-  - intros Γ indn p p' c c' brs brs' Hpp' Hpp'_dep _ Hcc' Hbrsbrs' Hbrsbrs'_dep HΓ H H'.
+  - intros Γ indn p p' c c' brs brs' Hpp' Hpp'_dep _ Hcc' Hbrsbrs' Hbrsbrs'_dep
+      Hctxs HΓ H H'.
     cbn in *. apply andb_andI in H; apply andb_andI in H'; destruct H as [Hp H]; destruct H' as [Hp' H'].
     apply andb_andI in H; apply andb_andI in H'; destruct H as [Hreturn H]; destruct H' as [Hreturn' H'].
     apply andb_andI in H; apply andb_andI in H'; destruct H as [Hcontext H]; destruct H' as [Hcontext' H'].

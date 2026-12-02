@@ -97,12 +97,16 @@ Module QuoteGlobalMaps (Import T : Term) (Import E : EnvironmentSig T) (Import T
 
   #[export] Hint Unfold
     mdecl_at_i
+    nested_variance_ok
+    avoids_param
     constructor_univs
     on_constructors
     fresh_global
   : quotation.
   #[export] Typeclasses Transparent
     mdecl_at_i
+    nested_variance_ok
+    avoids_param
     constructor_univs
     on_constructors
     fresh_global
@@ -137,9 +141,92 @@ Module QuoteGlobalMaps (Import T : Term) (Import E : EnvironmentSig T) (Import T
     #[export] Instance quote_on_udecl {univs udecl} : ground_quotable (@on_udecl univs udecl)
       := ltac:(cbv [on_udecl]; exact _).
 
-    #[export] Instance quote_positive_cstr_arg {mdecl ctx t} : ground_quotable (@positive_cstr_arg mdecl ctx t)
-      := ltac:(induction 1; exact _).
-    #[export] Instance quote_positive_cstr {mdecl i ctx t} : ground_quotable (@positive_cstr mdecl i ctx t)
+    #[export] Instance quote_uniform_args {k Γ l} : ground_quotable (@uniform_args k Γ l)
+      := ltac:(cbv [uniform_args]; exact _).
+
+    #[export] Instance quote_usp {Σ mdecl k} : ground_quotable (@usp Σ mdecl k).
+    Proof.
+      unfold ground_quotable; revert Σ mdecl k.
+      fix quote_usp 4
+        with (quote_pol_cstr Σ mdecl k Γ t (h : @pol_cstr Σ mdecl k Γ t) {struct h} : quotation_of h)
+             (quote_pol_arg Σ mdecl k Γ t (h : @pol_arg Σ mdecl k Γ t) {struct h} : quotation_of h)
+             (quote_pol_pars Σ mdecl k Γ mdecl' n l (h : @pol_pars Σ mdecl k Γ mdecl' n l) {struct h} : quotation_of h).
+      all: change (forall Σ mdecl k, ground_quotable (@usp Σ mdecl k)) in quote_usp.
+      all: change (forall Σ mdecl k Γ t, ground_quotable (@pol_cstr Σ mdecl k Γ t)) in quote_pol_cstr.
+      all: change (forall Σ mdecl k Γ t, ground_quotable (@pol_arg Σ mdecl k Γ t)) in quote_pol_arg.
+      all: change (forall Σ mdecl k Γ mdecl' n l, ground_quotable (@pol_pars Σ mdecl k Γ mdecl' n l)) in quote_pol_pars.
+      all: intros; match goal with |- quotation_of ?x => destruct x end;
+        replace_quotation_of_goal ().
+    Defined.
+
+    #[export] Instance quote_pol_cstr {Σ mdecl k Γ t} : ground_quotable (@pol_cstr Σ mdecl k Γ t).
+    Proof.
+      unfold ground_quotable; revert Σ mdecl k Γ t.
+      fix quote_pol_cstr 6
+        with (quote_usp Σ mdecl k (h : @usp Σ mdecl k) {struct h} : quotation_of h)
+             (quote_pol_arg Σ mdecl k Γ t (h : @pol_arg Σ mdecl k Γ t) {struct h} : quotation_of h)
+             (quote_pol_pars Σ mdecl k Γ mdecl' n l (h : @pol_pars Σ mdecl k Γ mdecl' n l) {struct h} : quotation_of h).
+      all: change (forall Σ mdecl k, ground_quotable (@usp Σ mdecl k)) in quote_usp.
+      all: change (forall Σ mdecl k Γ t, ground_quotable (@pol_cstr Σ mdecl k Γ t)) in quote_pol_cstr.
+      all: change (forall Σ mdecl k Γ t, ground_quotable (@pol_arg Σ mdecl k Γ t)) in quote_pol_arg.
+      all: change (forall Σ mdecl k Γ mdecl' n l, ground_quotable (@pol_pars Σ mdecl k Γ mdecl' n l)) in quote_pol_pars.
+      all: intros; match goal with |- quotation_of ?x => destruct x end;
+        replace_quotation_of_goal ().
+    Defined.
+
+    #[export] Instance quote_pol_arg {Σ mdecl k Γ t} : ground_quotable (@pol_arg Σ mdecl k Γ t).
+    Proof.
+      unfold ground_quotable; revert Σ mdecl k Γ t.
+      fix quote_pol_arg 6
+        with (quote_usp Σ mdecl k (h : @usp Σ mdecl k) {struct h} : quotation_of h)
+             (quote_pol_cstr Σ mdecl k Γ t (h : @pol_cstr Σ mdecl k Γ t) {struct h} : quotation_of h)
+             (quote_pol_pars Σ mdecl k Γ mdecl' n l (h : @pol_pars Σ mdecl k Γ mdecl' n l) {struct h} : quotation_of h).
+      all: change (forall Σ mdecl k, ground_quotable (@usp Σ mdecl k)) in quote_usp.
+      all: change (forall Σ mdecl k Γ t, ground_quotable (@pol_cstr Σ mdecl k Γ t)) in quote_pol_cstr.
+      all: change (forall Σ mdecl k Γ t, ground_quotable (@pol_arg Σ mdecl k Γ t)) in quote_pol_arg.
+      all: change (forall Σ mdecl k Γ mdecl' n l, ground_quotable (@pol_pars Σ mdecl k Γ mdecl' n l)) in quote_pol_pars.
+      all: intros; match goal with |- quotation_of ?x => destruct x end;
+        replace_quotation_of_goal ().
+    Defined.
+
+    #[export] Instance quote_pol_pars {Σ mdecl k Γ mdecl' n l} : ground_quotable (@pol_pars Σ mdecl k Γ mdecl' n l).
+    Proof.
+      unfold ground_quotable; revert Σ mdecl k Γ mdecl' n l.
+      fix quote_pol_pars 8
+        with (quote_usp Σ mdecl k (h : @usp Σ mdecl k) {struct h} : quotation_of h)
+             (quote_pol_cstr Σ mdecl k Γ t (h : @pol_cstr Σ mdecl k Γ t) {struct h} : quotation_of h)
+             (quote_pol_arg Σ mdecl k Γ t (h : @pol_arg Σ mdecl k Γ t) {struct h} : quotation_of h).
+      all: change (forall Σ mdecl k, ground_quotable (@usp Σ mdecl k)) in quote_usp.
+      all: change (forall Σ mdecl k Γ t, ground_quotable (@pol_cstr Σ mdecl k Γ t)) in quote_pol_cstr.
+      all: change (forall Σ mdecl k Γ t, ground_quotable (@pol_arg Σ mdecl k Γ t)) in quote_pol_arg.
+      all: change (forall Σ mdecl k Γ mdecl' n l, ground_quotable (@pol_pars Σ mdecl k Γ mdecl' n l)) in quote_pol_pars.
+      all: intros; match goal with |- quotation_of ?x => destruct x end;
+        replace_quotation_of_goal ().
+    Defined.
+
+    #[export] Instance quote_positive_cstr_arg {Σ mdecl ctx t} : ground_quotable (@positive_cstr_arg Σ mdecl ctx t).
+    Proof.
+      unfold ground_quotable; revert Σ mdecl ctx t.
+      fix quote_positive_cstr_arg 5
+        with (quote_positive_nested_pars Σ mdecl ctx mdecl' n l (h : @positive_nested_pars Σ mdecl ctx mdecl' n l) {struct h} : quotation_of h).
+      all: change (forall Σ mdecl ctx t, ground_quotable (@positive_cstr_arg Σ mdecl ctx t)) in quote_positive_cstr_arg.
+      all: change (forall Σ mdecl ctx mdecl' n l, ground_quotable (@positive_nested_pars Σ mdecl ctx mdecl' n l)) in quote_positive_nested_pars.
+      all: intros; match goal with |- quotation_of ?x => destruct x end;
+        replace_quotation_of_goal ().
+    Defined.
+
+    #[export] Instance quote_positive_nested_pars {Σ mdecl ctx mdecl' n l} : ground_quotable (@positive_nested_pars Σ mdecl ctx mdecl' n l).
+    Proof.
+      unfold ground_quotable; revert Σ mdecl ctx mdecl' n l.
+      fix quote_positive_nested_pars 7
+        with (quote_positive_cstr_arg Σ mdecl ctx t (h : @positive_cstr_arg Σ mdecl ctx t) {struct h} : quotation_of h).
+      all: change (forall Σ mdecl ctx t, ground_quotable (@positive_cstr_arg Σ mdecl ctx t)) in quote_positive_cstr_arg.
+      all: change (forall Σ mdecl ctx mdecl' n l, ground_quotable (@positive_nested_pars Σ mdecl ctx mdecl' n l)) in quote_positive_nested_pars.
+      all: intros; match goal with |- quotation_of ?x => destruct x end;
+        replace_quotation_of_goal ().
+    Defined.
+
+    #[export] Instance quote_positive_cstr {Σ mdecl i ctx t} : ground_quotable (@positive_cstr Σ mdecl i ctx t)
       := ltac:(induction 1; exact _).
 
     Import StrongerInstances.
@@ -172,7 +259,13 @@ Module QuoteGlobalMaps (Import T : Term) (Import E : EnvironmentSig T) (Import T
     quote_on_udecl
     quote_satisfiable_udecl
     (* quote_valid_on_mono_udecl *)
+    quote_uniform_args
+    quote_usp
+    quote_pol_cstr
+    quote_pol_arg
+    quote_pol_pars
     quote_positive_cstr_arg
+    quote_positive_nested_pars
     quote_positive_cstr
     quote_ind_respects_variance
     quote_cstr_respects_variance

@@ -104,31 +104,37 @@ Instance eq_term_upto_univ_weaken_env Σ Σ' cmp_universe cmp_universe' cmp_sort
     (eq_term_upto_univ_napp Σ' cmp_universe' cmp_sort' pb' napp).
 Proof using P Pcmp cf.
   intros wfΣ ext univ_sub_conv univ_sub_pb sort_sub_conv sort_sub_pb t t'.
-  induction t in napp, t', pb, pb', univ_sub_pb, sort_sub_pb, t' |- * using PCUICInduction.term_forall_list_ind;
-    try (inversion 1; subst; constructor; auto;
-      repeat (progress (match goal with
-                       | H : context [ RelationClasses.subrelation _ _ -> RelationClasses.subrelation _ _ -> _ ] |- _ =>
-                           eapply H; eauto
-                       end))).
-  - eapply All2_impl'; tea.
+  induction t in napp, t', pb, pb', univ_sub_pb, sort_sub_pb, t' |- *
+    using PCUICInduction.term_forall_list_ind_univ;
+    try (inversion 1; subst; constructor;
+         eauto using cmp_ulvl_instance_impl'; fail).
+  - inversion 1; subst; constructor.
+    eapply All2_impl'; tea.
     eapply All_impl; eauto.
-  - eauto using cmp_ulvl_instance_impl'.
-  - eapply cmp_global_instance_weaken_env. 5:eauto. all:eauto.
-  - eapply cmp_global_instance_weaken_env. 5:eauto. all:eauto.
-  - destruct X as [? [? ?]]; eauto.
-    destruct X2 as [? [? ?]].
-    constructor; intuition auto; solve_all.
-    eauto using cmp_ulvl_instance_impl'.
-  - eapply All2_impl'; tea.
-    eapply All_impl; eauto.
-    cbn. intros x [? ?] y [? ?]. split; eauto.
-  - eapply All2_impl'; tea.
+  - inversion 1; subst; constructor.
+    eapply cmp_global_instance_weaken_env. 5:eauto. all:eauto.
+  - inversion 1; subst; constructor.
+    eapply cmp_global_instance_weaken_env. 5:eauto. all:eauto.
+  - inversion 1; subst. eapply eq_Case.
+    4: { eapply eq_case_ctxs_impl; [exact X0|exact X2| |eassumption].
+         intros x h y; eapply h; eauto. }
+    all: destruct X as [? [? ?]]; eauto.
+    * destruct X4 as [? [? ?]].
+      constructor; intuition auto; solve_all.
+      + eapply cmp_global_instance_weaken_env. 5:eauto. all:eauto.
+    * eapply All2_impl'; [exact X6|].
+      eapply All_impl; [exact X1|].
+      cbn. intros x [? ?] y [? ?]. split; eauto.
+  - inversion 1; subst; constructor.
+    eapply All2_impl'; tea.
     eapply All_impl; eauto.
     cbn. intros x [? ?] y (?&?&?&?). repeat split; eauto.
-  - eapply All2_impl'; tea.
+  - inversion 1; subst; constructor.
+    eapply All2_impl'; tea.
     eapply All_impl; eauto.
     cbn. intros x [? ?] y (?&?&?&?). repeat split; eauto.
-  - depelim X1; constructor; cbn in X; intuition eauto. solve_all.
+  - inversion 1; subst; constructor.
+    depelim X1; constructor; cbn in X; intuition eauto. solve_all.
 Qed.
 
 Lemma weakening_env_red1 Σ Σ' Γ M N :
@@ -188,12 +194,14 @@ Proof.
        end.
   - eapply cumul_Evar. solve_all.
   - eapply cumul_Case.
-    * cbv [cumul_predicate] in *; destruct_head'_prod. clear c0. repeat split; tas.
+    * cbv [cumul_predicate] in *; destruct_head'_prod. repeat split; tas.
       + solve_all.
-      + eapply cmp_ulvl_instance_impl'; tea. tc.
+      + eapply cmp_global_instance_weaken_env; tea; tc.
       + eauto.
     * eauto.
     * unfold cumul_branches, cumul_branch in *. solve_all.
+    * eapply eq_case_ctxs_impl_gen; [|eassumption].
+      intros ??. eapply eq_term_upto_univ_weaken_env; tea; tc.
   - eapply cumul_Fix; unfold cumul_mfixpoint in *; solve_all.
   - eapply cumul_CoFix; unfold cumul_mfixpoint in *; solve_all.
   - eapply cumul_Prim; solve_all.

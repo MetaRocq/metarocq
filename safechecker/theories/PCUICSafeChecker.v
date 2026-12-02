@@ -18,7 +18,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICTactics
      BDTyping BDFromPCUIC BDToPCUIC.
 
 From MetaRocq.SafeChecker Require Import PCUICEqualityDec PCUICSafeReduce PCUICErrors
-  PCUICSafeConversion PCUICWfReduction PCUICWfEnv PCUICTypeChecker.
+  PCUICSafeConversion PCUICWfReduction PCUICWfEnv PCUICTypeChecker
+  PCUICNestedPositivity.
 
 From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool ssrfun.
@@ -630,10 +631,22 @@ Section CheckEnv.
      (wft : forall Σ, abstract_env_ext_rel X_ext Σ -> wf_ulvls Σ t)
      (wfu : forall Σ, abstract_env_ext_rel X_ext Σ -> wf_ulvls Σ u) :
       typing_result (forall Σ, abstract_env_ext_rel X_ext Σ -> ∥ compare_term Σ Σ pb t u ∥) :=
+     valid <- check_eq_true
+       (case_ctxs_valid (abstract_env_ext_wf_ulvlb X_ext) t &&
+        case_ctxs_valid (abstract_env_ext_wf_ulvlb X_ext) u)
+       (Msg "The universes of the case contexts are not declared") ;;
      check <- check_eq_true (eqb_term_conv X_ext pb t u) (Msg "Terms are not equal") ;;
     ret _.
     Next Obligation.
       simpl in *; sq.
+      move/andP: valid => [v1 v2].
+      have hv : forall t,
+        case_ctxs_valid (abstract_env_ext_wf_ulvlb X_ext) t ->
+        case_ctxs_valid (wf_ulvlb Σ) t.
+      { intros t0 h0.
+        rewrite (case_ctxs_valid_ext _
+          (abstract_env_ext_wf_ulvlb X_ext)) //.
+        intros; now eapply abstract_env_ext_wf_ulvlb_correct. }
       eapply cmpb_term_correct in check; sq; eauto.
     Qed.
 
@@ -1256,7 +1269,8 @@ Section CheckEnv.
     Program Definition isRel (t : term) : typing_result (∑ n, t = tRel n) :=
       match t with
       | tRel k => ret (k; _)
-      | _ => raise (Msg "isRel: not a variable")
+      | _ => raise (Msg ("Non-positive occurrence: neither a variable " ^
+          "nor a positive nested inductive type"))
       end.
 
     (** Positivity checking involves reducing let-ins, so it can only be applied to
@@ -1267,7 +1281,7 @@ Section CheckEnv.
 
     Program Fixpoint check_positive_cstr_arg
       mdecl Γ t (wt : forall Σ, abstract_env_ext_rel X_ext Σ -> welltyped Σ Γ t) Δ
-      {measure (Γ; t; wt) (@redp_subterm_rel cf _ X_ext)} : typing_result (forall Σ, abstract_env_ext_rel X_ext Σ -> ∥ positive_cstr_arg mdecl Δ t ∥) :=
+      {measure (Γ; t; wt) (@redp_subterm_rel cf _ X_ext)} : typing_result (forall Σ, abstract_env_ext_rel X_ext Σ -> ∥ positive_cstr_arg Σ mdecl Δ t ∥) :=
       if closedn #|Δ| t then ret _
       else
       match prod_letin_viewc t in prod_letin_view t' with
@@ -1349,15 +1363,30 @@ Section CheckEnv.
         unshelve eapply wf_redp_subterm; eauto.
       Defined.
 
+    (** Nested occurrences of inductive types are checked first, see
+        [PCUICNestedPositivity]. *)
+    Program Definition check_positive_cstr_arg_nested
+      mdecl Γ t
+      (wt : forall Σ, abstract_env_ext_rel X_ext Σ -> welltyped Σ Γ t) Δ
+      : typing_result (forall Σ, abstract_env_ext_rel X_ext Σ ->
+          ∥ positive_cstr_arg Σ mdecl Δ t ∥) :=
+      if pos_nested_check (abstract_env_lookup X_ext) mdecl Δ t then ret _
+      else check_positive_cstr_arg mdecl Γ t wt Δ.
+    Next Obligation.
+      sq. symmetry in Heq_anonymous.
+      eapply (pos_nested_check_spec (abstract_env_lookup X_ext)); tea.
+      intros kn d hl. now eapply abstract_env_lookup_correct.
+    Qed.
+
     (** We already assume that constructor types are of the form `it_mkProd_or_LetIn (params,,, args) concl` so
         we don't need to reduce further. *)
     Program Fixpoint check_positive_cstr mdecl n Γ t
       (wt : forall Σ, abstract_env_ext_rel X_ext Σ -> welltyped Σ Γ t) Δ
       { measure (Γ; t; wt) (@redp_subterm_rel cf _ X_ext) }
-      : typing_result (forall Σ, abstract_env_ext_rel X_ext Σ -> ∥ positive_cstr mdecl n Δ t ∥) :=
+      : typing_result (forall Σ, abstract_env_ext_rel X_ext Σ -> ∥ positive_cstr Σ mdecl n Δ t ∥) :=
       match prod_letin_viewc t in prod_letin_view t' with
       | prod_letin_tProd na ty t =>
-        posarg <- check_positive_cstr_arg mdecl Γ ty _ Δ ;;
+        posarg <- check_positive_cstr_arg_nested mdecl Γ ty _ Δ ;;
         post <- check_positive_cstr mdecl n (vass na ty :: Γ) t _ (vass na ty :: Δ) ;;
         ret _
       | prod_letin_tLetIn na b ty t =>

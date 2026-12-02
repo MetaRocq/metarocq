@@ -275,7 +275,7 @@ Section Alpha.
   Qed.
 
   Lemma case_predicate_context_equiv {ind mdecl idecl p p'} :
-    eq_predicate upto_names' eq p p' ->
+    eq_predicate upto_names' (cmp_ulvl_instance eq) p p' ->
     case_predicate_context ind mdecl idecl p ≡Γ case_predicate_context ind mdecl idecl p'.
   Proof using Type.
     intros [eqpars [eqinst [eqctx eqret]]].
@@ -290,7 +290,7 @@ Section Alpha.
   Qed.
 
   Lemma case_branch_context_equiv {ind mdecl p p' bctx bctx' cdecl} :
-    eq_predicate upto_names' eq p p' ->
+    eq_predicate upto_names' (cmp_ulvl_instance eq) p p' ->
     bctx ≡Γ bctx' ->
     (case_branch_context ind mdecl p (forget_types bctx) cdecl) ≡Γ
     (case_branch_context ind mdecl p' (forget_types bctx') cdecl).
@@ -306,7 +306,7 @@ Section Alpha.
   Qed.
 
   Lemma case_branch_type_equiv (Σ : global_env_ext) {ind mdecl idecl p p' br br' ctx ctx' c cdecl} :
-    eq_predicate upto_names' eq p p' ->
+    eq_predicate upto_names' (cmp_ulvl_instance eq) p p' ->
     bcontext br ≡Γ bcontext br' ->
     ctx ≡Γ ctx' ->
     let ptm := it_mkLambda_or_LetIn ctx (preturn p) in
@@ -591,6 +591,8 @@ Section Alpha.
     - intros ind p c brs args ps mdecl idecl isdecl X X0 H Hpctx cpc wfp
         cup wfpctx Hret IHret
             wfcpc kelim Her HIHctxi Hc IHc iscof ptm wfbrs Hbrs Δ v e e'; invs e.
+      match goal with H : eq_case_ctxs _ _ _ _ _ |- _ =>
+        rename H into eqcasectxs end.
       have eqp := X1.
       eassert (ctx_inst _ _ _ _) as Hctxi by now eapply ctx_inst_impl with (1 := HIHctxi).
       eassert (PCUICEnvTyping.ctx_inst _ _ _ _) as IHctxi.

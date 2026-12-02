@@ -1367,31 +1367,159 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
       #|Γ| <= k /\ k < #|Γ| + #|mdecl.(ind_bodies)| /\
        nth_error (List.rev mdecl.(ind_bodies)) (k - #|Γ|) = Some i.
 
-    Reserved Notation " mdecl ;;; Γ |arg+> t " (at level 50, Γ, t at next level).
     Notation subst0 t := (subst t 0).
     Notation "M { j := N }" := (subst [N] j M) (at level 10, right associativity).
 
-    Inductive positive_cstr_arg mdecl Γ : term -> Type :=
+    (** *** Nested inductive types
+
+      A nested occurrence [mkApps (tInd ind u) (pars ++ indices)] of the block
+      in a constructor argument type is positive when [ind] is a non-mutual
+      inductive type of the environment, [indices] do not mention the block,
+      and each parameter in [pars] mentioning the block is itself positive
+      and sits at a position [k] where [ind] is uniform and strictly positive
+      ([usp], its polarity). Universes of the outer block that are
+      covariant are not supported: cumulativity of the outer inductive would
+      then require the nested occurrences to be convertible at different
+      instances.
+
+      Polarity is a property of the declaration of [ind] alone:
+      parameter [k] (counting assumptions only, let-ins being unfolded) is
+      uniform and strictly positive when, in each constructor type,
+      - the parameters [0..k] are passed unchanged to every recursive
+        occurrence, all the other arguments of which do not mention the
+        block nor the parameter [k];
+      - the parameter [k] occurs only strictly positively in the argument
+        types: as the head of a type applied to arguments not mentioning it,
+        or nested in a parameter of an inductive type that is itself
+        uniform and strictly positive there.
+      In this mode, the context [Γ] starts with the parameters: parameter [k]
+      is [tRel (#|Γ| - S k)] and the block is [tRel #|Γ|]. *)
+
+    Definition nested_variance_ok (mdecl : mutual_inductive_body) :=
+      match ind_variance mdecl with
+      | None => true
+      | Some v =>
+        forallb (fun x => match x with Variance.Covariant => false
+          | _ => true end) v
+      end.
+
+    Definition avoids_param k (Γ : context) t :=
+      closedn #|Γ| t && noccur_between (#|Γ| - S k) 1 t.
+
+    Definition uniform_args k (Γ : context) (l : list term) :=
+      (forall j, j <= k -> nth_error l j = Some (tRel (#|Γ| - S j))) /\
+      forallb (avoids_param k Γ) (skipn (S k) l).
+
+    Inductive usp (Σ : global_env) :
+      mutual_inductive_body -> nat -> Type :=
+    | usp_intro mdecl k idecl :
+      ind_bodies mdecl = [idecl] ->
+      k < ind_npars mdecl ->
+      All (fun cdecl => pol_cstr Σ mdecl k [] (cstr_type cdecl))
+        (ind_ctors idecl) ->
+      usp Σ mdecl k
+
+    with pol_cstr (Σ : global_env) :
+      mutual_inductive_body -> nat -> context -> term -> Type :=
+    | pol_par mdecl k Γ na ty t :
+      #|Γ| < ind_npars mdecl ->
+      pol_cstr Σ mdecl k (vass na ty :: Γ) t ->
+      pol_cstr Σ mdecl k Γ (tProd na ty t)
+    | pol_let mdecl k Γ na b ty t :
+      pol_cstr Σ mdecl k Γ (t {0 := b}) ->
+      pol_cstr Σ mdecl k Γ (tLetIn na b ty t)
+    | pol_arg_ass mdecl k Γ na ty t :
+      ind_npars mdecl <= #|Γ| ->
+      pol_arg Σ mdecl k Γ ty ->
+      pol_cstr Σ mdecl k (vass na ty :: Γ) t ->
+      pol_cstr Σ mdecl k Γ (tProd na ty t)
+    | pol_concl mdecl k Γ l :
+      ind_npars mdecl <= #|Γ| ->
+      uniform_args k Γ l ->
+      pol_cstr Σ mdecl k Γ (mkApps (tRel #|Γ|) l)
+
+    with pol_arg (Σ : global_env) :
+      mutual_inductive_body -> nat -> context -> term -> Type :=
+    | pola_avoid mdecl k Γ t :
+      avoids_param k Γ t ->
+      pol_arg Σ mdecl k Γ t
+    | pola_block mdecl k Γ l idecl :
+      ind_bodies mdecl = [idecl] ->
+      #|l| = ind_realargs idecl ->
+      uniform_args k Γ l ->
+      pol_arg Σ mdecl k Γ (mkApps (tRel #|Γ|) l)
+    | pola_param mdecl k Γ l :
+      k < #|Γ| ->
+      forallb (avoids_param k Γ) l ->
+      pol_arg Σ mdecl k Γ (mkApps (tRel (#|Γ| - S k)) l)
+    | pola_let mdecl k Γ na b ty t :
+      pol_arg Σ mdecl k Γ (t {0 := b}) ->
+      pol_arg Σ mdecl k Γ (tLetIn na b ty t)
+    | pola_ass mdecl k Γ na ty t :
+      avoids_param k Γ ty ->
+      pol_arg Σ mdecl k (vass na ty :: Γ) t ->
+      pol_arg Σ mdecl k Γ (tProd na ty t)
+    | pola_nested mdecl k Γ ind u pars idx mdecl' idecl' :
+      declared_inductive Σ ind mdecl' idecl' ->
+      #|pars| = ind_npars mdecl' ->
+      forallb (avoids_param k Γ) idx ->
+      pol_pars Σ mdecl k Γ mdecl' 0 pars ->
+      pol_arg Σ mdecl k Γ (mkApps (tInd ind u) (pars ++ idx))
+
+    with pol_pars (Σ : global_env) : mutual_inductive_body -> nat ->
+      context -> mutual_inductive_body -> nat -> list term -> Type :=
+    | polp_nil mdecl k Γ mdecl' n : pol_pars Σ mdecl k Γ mdecl' n []
+    | polp_avoid mdecl k Γ mdecl' n a l :
+      avoids_param k Γ a ->
+      pol_pars Σ mdecl k Γ mdecl' (S n) l ->
+      pol_pars Σ mdecl k Γ mdecl' n (a :: l)
+    | polp_pos mdecl k Γ mdecl' n a l :
+      usp Σ mdecl' n ->
+      pol_arg Σ mdecl k Γ a ->
+      pol_pars Σ mdecl k Γ mdecl' (S n) l ->
+      pol_pars Σ mdecl k Γ mdecl' n (a :: l).
+
+    Inductive positive_cstr_arg (Σ : global_env) mdecl Γ : term -> Type :=
     | pos_arg_closed ty :
       closedn #|Γ| ty ->
-      mdecl ;;; Γ |arg+> ty
+      positive_cstr_arg Σ mdecl Γ ty
 
     | pos_arg_concl l k i :
       (** Mutual inductive references in the conclusion are ok *)
       #|l| = ind_realargs i -> All (closedn #|Γ|) l ->
       mdecl_at_i mdecl i Γ k ->
-      mdecl ;;; Γ |arg+> mkApps (tRel k) l
+      positive_cstr_arg Σ mdecl Γ (mkApps (tRel k) l)
 
     | pos_arg_let na b ty ty' :
-      mdecl ;;; Γ |arg+> ty' {0 := b} ->
-      mdecl ;;; Γ |arg+> tLetIn na b ty ty'
+      positive_cstr_arg Σ mdecl Γ (ty' {0 := b}) ->
+      positive_cstr_arg Σ mdecl Γ (tLetIn na b ty ty')
 
     | pos_arg_ass na ty ty' :
       closedn #|Γ| ty ->
-      mdecl ;;; vass na ty :: Γ |arg+> ty' ->
-      mdecl ;;; Γ |arg+> tProd na ty ty'
+      positive_cstr_arg Σ mdecl (vass na ty :: Γ) ty' ->
+      positive_cstr_arg Σ mdecl Γ (tProd na ty ty')
 
-  where " mdecl ;;; Γ |arg+> t " := (positive_cstr_arg mdecl Γ t) : type_scope.
+    | pos_arg_nested ind u pars idx mdecl' idecl' :
+      (** Nested occurrences, see above *)
+      declared_inductive Σ ind mdecl' idecl' ->
+      #|pars| = ind_npars mdecl' ->
+      All (closedn #|Γ|) idx ->
+      nested_variance_ok mdecl ->
+      positive_nested_pars Σ mdecl Γ mdecl' 0 pars ->
+      positive_cstr_arg Σ mdecl Γ (mkApps (tInd ind u) (pars ++ idx))
+
+  with positive_nested_pars (Σ : global_env) mdecl Γ :
+    mutual_inductive_body -> nat -> list term -> Type :=
+    | pos_pars_nil mdecl' n : positive_nested_pars Σ mdecl Γ mdecl' n []
+    | pos_pars_closed mdecl' n a l :
+      closedn #|Γ| a ->
+      positive_nested_pars Σ mdecl Γ mdecl' (S n) l ->
+      positive_nested_pars Σ mdecl Γ mdecl' n (a :: l)
+    | pos_pars_pos mdecl' n a l :
+      usp Σ mdecl' n ->
+      positive_cstr_arg Σ mdecl Γ a ->
+      positive_nested_pars Σ mdecl Γ mdecl' (S n) l ->
+      positive_nested_pars Σ mdecl Γ mdecl' n (a :: l).
 
     (** A constructor type [t] is positive w.r.t. an inductive block [mdecl]
       and inductive [i] when it's zeta normal-form is of the shape Π Δ. concl and:
@@ -1401,24 +1529,85 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
           any of the inductive types in the block. I.e. [indices] are closed terms
           in [params ,,, args]. *)
 
-    Reserved Notation " mdecl @ i ;;; Γ |+> t " (at level 50, i, Γ, t at next level).
-
-
-    Inductive positive_cstr mdecl i Γ : term -> Type :=
+    Inductive positive_cstr (Σ : global_env) mdecl i Γ : term -> Type :=
     | pos_concl l (headrel := (#|mdecl.(ind_bodies)| - S i + #|Γ|)%nat) :
       All (closedn #|Γ|) l ->
-      mdecl @ i ;;; Γ |+> mkApps (tRel headrel) l
+      positive_cstr Σ mdecl i Γ (mkApps (tRel headrel) l)
 
     | pos_let na b ty ty' :
-      mdecl @ i ;;; Γ |+> ty' {0 := b} ->
-      mdecl @ i ;;; Γ |+> tLetIn na b ty ty'
+      positive_cstr Σ mdecl i Γ (ty' {0 := b}) ->
+      positive_cstr Σ mdecl i Γ (tLetIn na b ty ty')
 
     | pos_ass na ty ty' :
-      mdecl ;;; Γ |arg+> ty ->
-      mdecl @ i ;;; vass na ty :: Γ |+> ty' ->
-      mdecl @ i ;;; Γ |+> tProd na ty ty'
+      positive_cstr_arg Σ mdecl Γ ty ->
+      positive_cstr Σ mdecl i (vass na ty :: Γ) ty' ->
+      positive_cstr Σ mdecl i Γ (tProd na ty ty').
 
-    where " mdecl @ i ;;; Γ |+> t " := (positive_cstr mdecl i Γ t) : type_scope.
+    (** Positivity only depends on the declarations of the environment. *)
+    Section PositiveIncl.
+      Context (Σ Σ' : global_env)
+        (incl : forall kn d, In (kn, d) (declarations Σ) ->
+          In (kn, d) (declarations Σ')).
+
+      Lemma declared_inductive_incl ind mdecl idecl :
+        declared_inductive Σ ind mdecl idecl ->
+        declared_inductive Σ' ind mdecl idecl.
+      Proof using incl. intros [h h']; split; auto. now apply incl. Qed.
+
+      Fixpoint usp_incl mdecl k (h : usp Σ mdecl k) {struct h} :
+        usp Σ' mdecl k
+      with pol_cstr_incl mdecl k Γ t (h : pol_cstr Σ mdecl k Γ t)
+        {struct h} : pol_cstr Σ' mdecl k Γ t
+      with pol_arg_incl mdecl k Γ t (h : pol_arg Σ mdecl k Γ t)
+        {struct h} : pol_arg Σ' mdecl k Γ t
+      with pol_pars_incl mdecl k Γ mdecl' n l
+        (h : pol_pars Σ mdecl k Γ mdecl' n l) {struct h} :
+        pol_pars Σ' mdecl k Γ mdecl' n l.
+      Proof using incl.
+        all: destruct h.
+        - econstructor; tea.
+          clear -a pol_cstr_incl. induction a; constructor; auto.
+        - now constructor; auto.
+        - now constructor; auto.
+        - now constructor; auto.
+        - now constructor; auto.
+        - now constructor.
+        - now econstructor; tea.
+        - now constructor.
+        - now constructor; auto.
+        - now constructor; auto.
+        - eapply pola_nested; tea; auto. now apply declared_inductive_incl.
+        - now constructor.
+        - now constructor; auto.
+        - now constructor; auto.
+      Qed.
+
+      Fixpoint positive_cstr_arg_incl mdecl Γ t
+        (h : positive_cstr_arg Σ mdecl Γ t) {struct h} :
+        positive_cstr_arg Σ' mdecl Γ t
+      with positive_nested_pars_incl mdecl Γ mdecl' n l
+        (h : positive_nested_pars Σ mdecl Γ mdecl' n l) {struct h} :
+        positive_nested_pars Σ' mdecl Γ mdecl' n l.
+      Proof using incl.
+        all: destruct h.
+        - now constructor.
+        - now econstructor; tea.
+        - now constructor; auto.
+        - now constructor; auto.
+        - eapply pos_arg_nested; tea; auto.
+          now apply declared_inductive_incl.
+        - now constructor.
+        - now constructor; auto.
+        - eapply pos_pars_pos; auto. now apply usp_incl.
+      Qed.
+
+      Lemma positive_cstr_incl mdecl i Γ t :
+        positive_cstr Σ mdecl i Γ t -> positive_cstr Σ' mdecl i Γ t.
+      Proof using incl.
+        induction 1; constructor; auto.
+        now apply positive_cstr_arg_incl.
+      Qed.
+    End PositiveIncl.
 
     Definition lift_level n l :=
       match l with
@@ -1540,7 +1729,7 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
                       (List.rev (lift_context #|cdecl.(cstr_args)| 0 ind_indices));
 
       on_ctype_positive : (* The constructor type is positive *)
-        positive_cstr mdecl i [] (cstr_type cdecl);
+        positive_cstr Σ.1 mdecl i [] (cstr_type cdecl);
 
       on_ctype_variance : (* The constructor type respect the variance annotation
         on polymorphic ulvls, if any. *)
@@ -2100,9 +2289,11 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
     (forall l s, @check_constructors_smaller cf1 (global_ext_constraints Σ) l s ->
       @check_constructors_smaller cf2 (global_ext_constraints Σ') l s) ->
     (forall u l, @on_variance cf1 Σ.1 u l -> @on_variance cf2 Σ'.1 u l) ->
+    (forall kn d, In (kn, d) (declarations Σ.1) ->
+      In (kn, d) (declarations Σ'.1)) ->
     @on_global_decl cf1 Pcmp1 P1 Σ kn d -> @on_global_decl cf2 Pcmp2 P2 Σ' kn d.
   Proof.
-    intros Xcf XP Xcmp Xu Xc Xv.
+    intros Xcf XP Xcmp Xu Xc Xv Xincl.
     destruct d; simpl.
     - apply XP => //.
     - intros [onI onP onNP onV].
@@ -2121,6 +2312,7 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
           intros; apply XP => //.
         * eapply ctx_inst_impl with (1 := on_cindices0).
           intros; apply XP => //.
+        * eapply (positive_cstr_incl Σ.1 Σ'.1 Xincl). eassumption.
         * intros v e.
           eapply cstr_respects_variance_impl.
           2: eauto.

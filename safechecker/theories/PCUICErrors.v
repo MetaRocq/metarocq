@@ -49,6 +49,13 @@ Inductive ConversionError :=
     (Γ2 : context)
     (ci' : case_info) (p' : predicate term) (c' : term) (brs' : list (branch term))
 
+| CaseContextsNotRelated
+    (Γ1 : context)
+    (ci : case_info) (p : predicate term) (c : term) (brs : list (branch term))
+    (Γ2 : context)
+    (ci' : case_info) (p' : predicate term) (c' : term)
+    (brs' : list (branch term))
+
 | CasePredParamsUnequalLength
     (Γ1 : context)
     (ci : case_info) (p : predicate term) (c : term) (brs : list (branch term))
@@ -220,6 +227,12 @@ Fixpoint string_of_conv_error Σ (e : ConversionError) : string :=
       print_term Σ Γ (tCase ci p c brs) ^
       nl ^ "and" ^ nl ^ print_term Σ Γ' (tCase ci' p' c' brs') ^
       nl ^ "are done on distinct inductive types."
+  | CaseContextsNotRelated Γ ci p c brs Γ' ci' p' c' brs' =>
+      "The predicate and branch contexts of the two stuck" ^ nl ^
+      "pattern-matches" ^ nl ^
+      print_term Σ Γ (tCase ci p c brs) ^
+      nl ^ "and" ^ nl ^ print_term Σ Γ' (tCase ci' p' c' brs') ^
+      nl ^ "are not related at their universe instances."
   | CasePredParamsUnequalLength Γ ci p c brs Γ' ci' p' c' brs' =>
       "The predicates of the two stuck pattern-matches" ^ nl ^
       print_term Σ Γ (tCase ci p c brs) ^

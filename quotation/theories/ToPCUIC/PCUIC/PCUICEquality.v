@@ -36,11 +36,21 @@ End with_R.
 #[export] Instance quote_compare_decls {d d'} : ground_quotable (@eq_decl_upto_names d d')
   := ltac:(destruct 1; exact _).
 
+(* The contexts of [eq_case_ctxs] are compared at [Conv] only. The generic
+   instance for [All_decls_alpha_pb] needs the comparison quotable at every
+   [conv_pb], which for [eq_term_upto_univ_napp] asks for a [subrelation]
+   at an unknown [conv_pb]. *)
+#[export] Instance quote_compare_decls_Conv {cmp_term d d'}
+  {qc : quotation_of cmp_term}
+  {quoteP : forall t t', ground_quotable (cmp_term Conv t t')}
+  : ground_quotable (compare_decls cmp_term Conv d d')
+  := ltac:(cbv [compare_decls]; induction 1; exact _).
+
 #[export] Hint Unfold
-  eq_predicate eq_branches eq_branch eq_mfixpoint
+  eq_predicate eq_branches eq_branch eq_mfixpoint eq_case_ctxs
   : quotation.
 #[export] Typeclasses Transparent
-  eq_predicate eq_branches eq_branch eq_mfixpoint
+  eq_predicate eq_branches eq_branch eq_mfixpoint eq_case_ctxs
 .
 
 #[export] Instance quote_eq_term_upto_univ_napp

@@ -9,6 +9,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCumulativity
      PCUICWeakeningConv PCUICWeakeningTyp PCUICWeakeningEnv
      PCUICSubstitution PCUICGeneration PCUICCasesContexts
      PCUICProgram.
+From MetaRocq.PCUIC Require PCUICUnivSubstitutionConv PCUICConfluence.
 From MetaRocq.TemplatePCUIC Require Import TemplateToPCUIC.
 
 From Equations.Prop Require Import DepElim.
@@ -861,155 +862,6 @@ Section Trans_Global.
     induction 1 in l' |- *; intros H; depelim H; intros H'; depelim H'; cbn; constructor; auto.
   Qed.
 
-  Lemma trans_eq_term_upto_univ {cmp_universe cmp_sort pb napp t u} :
-    WfAst.wf Σ t ->
-    WfAst.wf Σ u ->
-    SEq.eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp t u ->
-    eq_term_upto_univ_napp (trans_global_env Σ) cmp_universe cmp_sort pb napp (trans (trans_global_env Σ) t) (trans (trans_global_env Σ) u).
-  Proof.
-    intros wt wu e.
-    induction t using Induction.term_forall_list_rect in pb, napp, wt, u, wu, e |- *.
-    all: invs e; cbn.
-    all: try solve [ constructor ; auto ].
-    all: repeat (match goal with
-      | H : WfAst.wf _ (_ _) |- _ => apply WfAst.wf_inv in H; simpl in H
-      | H : _ /\ _ |- _ => destruct H
-    end).
-    all: try solve [
-      repeat constructor ; auto ;
-      match goal with
-      | ih : forall pb napp (u : Ast.term), _ |- _ =>
-        now eapply ih
-      end
-    ].
-    - constructor.
-      solve_all.
-    - eapply eq_term_upto_univ_napp_mkApps.
-      + rewrite length_map. now eapply IHt.
-      + destruct wt, wu. solve_all.
-    - constructor. apply trans_cmp_global_instance; auto.
-    - constructor. apply trans_cmp_global_instance; auto.
-    - red in X, X0.
-      destruct wt as [mdecl' [idecl' [decli hci hpctx lenpar eqpars eqret eqc eqbrs]]].
-      destruct wu as [mdecl'' [idecl'' [decli' hci' hpctx' lenpars' eqpars' eqret' eqc' eqbrs']]].
-      destruct (declared_inductive_inj decli decli'). subst.
-      eapply forall_decls_declared_inductive in decli; tea.
-      rewrite trans_lookup_inductive.
-      destruct lookup_inductive as [[mdecl idecl]|] eqn:hl => //.
-      2:{ eapply lookup_inductive_None in hl; tea. elim hl. eauto. }
-      apply lookup_inductive_declared in hl.
-      unshelve epose proof (decli'' := declared_inductive_to_gen decli); eauto.
-      destruct (PCUICGlobalEnv.declared_inductive_inj decli'' hl). subst.
-      destruct X.
-      constructor. all: try solve [
-        match goal with
-        | ih : forall pb napp u, _ |- _ =>
-          now eapply ih
-        end
-      ].
-      unfold trans_predicate, eq_predicate; cbn.
-      repeat split; solve_all; try typeclasses eauto with typeclass_instances core.
-      * rewrite map2_map2_bias_left; len.
-        eapply All2_length in hpctx. len in hpctx.
-        rewrite map2_map2_bias_left; len.
-        eapply All2_length in hpctx'. len in hpctx'.
-        now eapply eq_binder_annot_eq_context_gen_set_binder_name.
-      * rewrite !map2_map_map.
-        eapply All2_map2. cbn.
-        eapply All2_All_mix_right in eqbrs; tea.
-        eapply All2_All2_All2_All3; tea.
-        cbn. intros cdecl br br' [[eq wfb] IH] [eq' wfb'] [eqbs eqbods].
-        split.
-        { unfold trans_branch; cbn.
-          rewrite map2_map2_bias_left; len.
-          eapply All2_length in eq. now len in eq.
-          rewrite map2_map2_bias_left; len.
-          eapply All2_length in eq'. now len in eq'.
-          now eapply eq_binder_annot_eq_context_gen_set_binder_name. }
-        eapply IH; eauto; tc.
-
-    - constructor.
-      assert (
-        w1 :
-          All (fun def =>
-            WfAst.wf Σ (dtype def) ×
-            WfAst.wf Σ (dbody def)
-          ) m
-      ).
-      { solve_all. }
-      assert (
-        w2 :
-          All (fun def =>
-            WfAst.wf Σ (dtype def) ×
-            WfAst.wf Σ (dbody def)) mfix'
-      ).
-      { solve_all. }
-      pose proof (All2_All_mix_left X X0) as h1. simpl in h1.
-      pose proof (All2_All_mix_left w1 h1) as h2.
-      pose proof (All2_All_mix_right w2 h2) as h3.
-      simpl in h3.
-      eapply All2_map.
-      eapply All2_impl. 1: exact h3.
-      simpl.
-      intros [? ? ? ?] [? ? ? ?] [[[? ?] [[ih1 ih2] [? ?]]] [? ?]].
-      simpl in *.
-      intuition eauto.
-    - constructor.
-      assert (
-        w1 :
-          All (fun def => WfAst.wf Σ (dtype def) × WfAst.wf Σ (dbody def)) m
-      ).
-      { solve_all. }
-      assert (
-        w2 :
-          All (fun def => WfAst.wf Σ (dtype def) * WfAst.wf Σ (dbody def)) mfix'
-      ).
-      { solve_all. }
-      pose proof (All2_All_mix_left X X0) as h1. simpl in h1.
-      pose proof (All2_All_mix_left w1 h1) as h2.
-      pose proof (All2_All_mix_right w2 h2) as h3.
-      simpl in h3.
-      eapply All2_map.
-      eapply All2_impl. 1: exact h3.
-      simpl.
-      intros [? ? ? ?] [? ? ? ?] [[[? ?] [[ih1 ih2] [? ?]]] [? ?]].
-      simpl in *.
-      intuition eauto.
-    - constructor; eauto. intuition auto; constructor; cbn; eauto.
-      + inv H4. auto.
-      + solve_all.
-  Qed.
-
-  Lemma trans_leq_term ϕ T U :
-    WfAst.wf Σ T -> WfAst.wf Σ U -> SEq.leq_term Σ ϕ T U ->
-    leq_term (trans_global_env Σ) ϕ (trans Σ' T) (trans Σ' U).
-  Proof.
-    intros HT HU H.
-    eapply trans_eq_term_upto_univ ; eauto.
-  Qed.
-
-  Lemma trans_eq_term φ t u :
-    WfAst.wf Σ t -> WfAst.wf Σ u -> SEq.eq_term Σ φ t u ->
-    eq_term (trans_global_env Σ) φ (trans Σ' t) (trans Σ' u).
-  Proof.
-    intros HT HU H.
-    eapply trans_eq_term_upto_univ ; eauto.
-  Qed.
-
-  Lemma trans_eq_term_list {φ l l'} :
-      All (WfAst.wf Σ) l ->
-      All (WfAst.wf Σ) l' ->
-      All2 (SEq.eq_term Σ φ) l l' ->
-      All2 (eq_term (trans_global_env Σ) φ) (List.map (trans Σ') l) (List.map (trans Σ') l').
-  Proof.
-    intros w w' h.
-    eapply All2_map.
-    pose proof (All2_All_mix_left w h) as h1.
-    pose proof (All2_All_mix_right w' h1) as h2.
-    simpl in h2.
-    apply (All2_impl h2).
-    intuition auto using trans_eq_term.
-  Qed.
 End Trans_Global.
 
 Section Trans_Global.
@@ -1508,6 +1360,269 @@ Section Trans_Global.
   Lemma wf_wf_decl_pred : Typing.on_global_env Typing.cumul_gen (fun Σ => WfAst.wf_decl_pred Σ) Σ.
   Proof. now eapply typing_wf_sigma. Qed.
   Hint Resolve wf_wf_decl_pred : wf.
+
+  Lemma trans_ind_predicate_context_eq ind mdecl idecl :
+    trans_local Σ' (Ast.ind_predicate_context ind mdecl idecl) =
+    ind_predicate_context ind (trans_minductive_body Σ' mdecl)
+      (trans_one_ind_body Σ' idecl).
+  Proof using Σ.
+    rewrite /Ast.ind_predicate_context /ind_predicate_context /= /trans_decl.
+    f_equal; cbn. f_equal.
+    { rewrite trans_mkApps /=. f_equal.
+      rewrite trans_reln /= /to_extended_list /to_extended_list_k. f_equal.
+      rewrite trans_local_app trans_smash_context. f_equal.
+      now rewrite trans_expand_lets_ctx. }
+    now rewrite trans_expand_lets_ctx.
+  Qed.
+
+  Lemma wf_ind_predicate_context_inst ind mdecl idecl u :
+    Ast.declared_inductive Σ ind mdecl idecl ->
+    All (WfAst.wf_decl Σ)
+      (subst_instance u (Ast.ind_predicate_context ind mdecl idecl)).
+  Proof.
+    intros decli.
+    have wfpars := declared_inductive_wf_params wf_wf_decl_pred decli.
+    have wfinds := declared_inductive_wf_indices wf_wf_decl_pred decli.
+    apply wf_subst_instance_context.
+    rewrite /Ast.ind_predicate_context.
+    constructor.
+    split; try constructor. simpl.
+    eapply WfAst.wf_mkApps. now econstructor.
+    apply wf_reln. constructor.
+    eapply wf_subst_context.
+    now apply wf_lift_context.
+    now apply wf_extended_subst.
+  Qed.
+
+  Lemma wf_cstr_branch_context_inst ind mdecl idecl u :
+    Ast.declared_inductive Σ ind mdecl idecl ->
+    All (fun cdecl => All (WfAst.wf_decl Σ)
+      (subst_instance u (Ast.cstr_branch_context ind mdecl cdecl)))
+      (Ast.Env.ind_ctors idecl).
+  Proof.
+    intros decli.
+    have wfpars := declared_inductive_wf_params wf_wf_decl_pred decli.
+    have wfctors := declared_inductive_wf_ctors wf_wf_decl_pred decli.
+    eapply All_impl; tea. cbn. intros cdecl wfargs.
+    apply wf_subst_instance_context.
+    rewrite /Ast.cstr_branch_context.
+    unfold expand_lets_ctx, expand_lets_k_ctx.
+    eapply wf_subst_context.
+    eapply wf_lift_context.
+    eapply wf_subst_context => //.
+    eapply wf_inds.
+    apply wf_extended_subst.
+    exact wfpars.
+  Qed.
+
+  Lemma trans_eq_ctx_gen {R : Ast.term -> Ast.term -> Type}
+    {cmp_term : conv_pb -> term -> term -> Type} Γ Δ :
+    (forall x y, R x y -> WfAst.wf Σ x -> WfAst.wf Σ y ->
+      cmp_term Conv (trans Σ' x) (trans Σ' y)) ->
+    All (WfAst.wf_decl Σ) Γ -> All (WfAst.wf_decl Σ) Δ ->
+    SEq.eq_ctx_gen R Γ Δ ->
+    eq_context_gen cmp_term Conv (trans_local Σ' Γ) (trans_local Σ' Δ).
+  Proof.
+    intros hR wΓ wΔ e. induction e in wΓ, wΔ |- *; cbn; constructor.
+    - depelim wΓ; depelim wΔ; auto.
+    - depelim wΓ; depelim wΔ. destruct r; cbn in *.
+      all: destruct w as [wb wt], w0 as [wb' wt']; cbn in *.
+      all: constructor; auto.
+  Qed.
+
+  Lemma eq_context_gen_set_binder_names {cmp_term pb} nas nas' Γ Δ :
+    All2 eq_binder_annot nas nas' -> eq_context_gen cmp_term pb Γ Δ ->
+    eq_context_gen cmp_term pb (map2 set_binder_name nas Γ)
+      (map2 set_binder_name nas' Δ).
+  Proof using Type.
+    induction 1 in Γ, Δ |- *; intros h; [cbn; constructor|].
+    depelim h; cbn; constructor; auto.
+    destruct c; constructor; auto.
+  Qed.
+
+  Lemma trans_eq_term_upto_univ {cmp_ulvl cmp_univ pb napp t u} :
+    PCUICUnivSubstitutionConv.SubstUnivPreserving
+      (cmp_ulvl Conv) (cmp_ulvl Conv) ->
+    PCUICUnivSubstitutionConv.SubstUnivPreserving
+      (cmp_ulvl Conv) (cmp_univ Conv) ->
+    WfAst.wf Σ t ->
+    WfAst.wf Σ u ->
+    SEq.eq_term_upto_univ_napp Σ cmp_ulvl cmp_univ pb napp t u ->
+    eq_term_upto_univ_napp (trans_global_env Σ) cmp_ulvl cmp_univ pb napp (trans (trans_global_env Σ) t) (trans (trans_global_env Σ) u).
+  Proof.
+    intros substu substu' wt wu e.
+    revert wt wu.
+    induction e using SEq.eq_term_upto_univ_napp_ind_gen;
+      intros wt wu; cbn.
+    all: repeat (match goal with
+      | H : WfAst.wf _ (_ _) |- _ => apply WfAst.wf_inv in H; simpl in H
+      | H : _ /\ _ |- _ => destruct H
+    end).
+    all: try solve [ constructor ; auto ].
+    all: repeat match goal with H : (_ × _)%type |- _ => destruct H end.
+    all: try solve [constructor; eauto].
+    all: try solve [constructor; apply trans_cmp_global_instance; auto].
+    all: try solve [constructor; eapply All2_map;
+      eapply All2_All_mix_left in X; tea;
+      eapply All2_All_mix_right in X; tea; eapply All2_impl; tea; cbn;
+      intros ? ? [[? [? ih]] ?]; eauto].
+    1: { eapply eq_term_upto_univ_napp_mkApps.
+      + rewrite length_map. now eapply e2.
+      + eapply All2_map. eapply All2_All_mix_left in X0; tea.
+        eapply All2_All_mix_right in X0; tea. eapply All2_impl; tea.
+        cbn. intros ? ? [[? [? ih]] ?]; eauto. }
+    2-3: constructor; unfold eq_mfixpoint; eapply All2_map;
+      eapply All2_All_mix_left in X; tea;
+      eapply All2_All_mix_right in X; tea;
+      eapply All2_impl; tea; cbn;
+      intros ? ? [[[? ?] [[[[? ih1] [? ih2]] ?] ?]] [? ?]];
+      repeat split; eauto.
+    all: try solve [repeat constructor; eauto].
+    2: { constructor; constructor; cbn; eauto.
+      + inv H. auto.
+      + eapply All2_map. eapply All2_All_mix_left in X; tea.
+        eapply All2_All_mix_right in X; tea. eapply All2_impl; tea.
+        cbn. intros ? ? [[? [? ih]] ?]; eauto. }
+    (* tCase *)
+    destruct wt as
+      [mdecl' [idecl' [decli hci hpctx lenpar eqpars eqret eqc eqbrs]]].
+    destruct wu as
+      [mdecl'' [idecl'' [decli' hci' hpctx' lenpars' eqpars' eqret' eqc'
+        eqbrs']]].
+    destruct (declared_inductive_inj decli decli'). subst.
+    pose proof decli as decliT.
+    eapply forall_decls_declared_inductive in decli; tea.
+    rewrite trans_lookup_inductive.
+    destruct lookup_inductive as [[mdecl idecl]|] eqn:hl => //.
+    2:{ eapply lookup_inductive_None in hl; tea. elim hl. eauto. }
+    apply lookup_inductive_declared in hl.
+    unshelve epose proof (decli'' := declared_inductive_to_gen decli); eauto.
+    destruct (PCUICGlobalEnv.declared_inductive_inj decli'' hl). subst.
+    have hlp := All2_length hpctx. have hlp' := All2_length hpctx'.
+    constructor.
+    - unfold trans_predicate, eq_predicate; cbn. repeat split.
+      + eapply All2_map. eapply All2_All_mix_left in X; tea.
+        eapply All2_All_mix_right in X; tea. eapply All2_impl; tea.
+        cbn. intros ? ? [[? [? ih]] ?]; eauto.
+      + rewrite /case_napp /= map2_bias_left_length.
+        destruct X0 as [h|mdecl0 idecl0 d g hp hb].
+        * apply cmp_instance_opt_variance; cbn; tea.
+        * now apply trans_cmp_global_instance.
+      + rewrite -!trans_ind_predicate_context_eq.
+        rewrite !map2_map2_bias_left; len.
+        now eapply eq_binder_annot_eq_context_gen_set_binder_name.
+      + now eapply e2.
+    - now eapply e0.
+    - rewrite /eq_branches !map2_map_map.
+      eapply All2_map2. cbn.
+      eapply All2_All2_All2_All3; [exact eqbrs|exact eqbrs'|exact X4|].
+      cbn. intros cdecl br br' [eq wfb] [eq' wfb'] [eqbs [_ ih]].
+      split; [|now eapply ih].
+      unfold trans_branch; cbn.
+      rewrite map2_map2_bias_left; len.
+      eapply All2_length in eq. now len in eq.
+      rewrite map2_map2_bias_left; len.
+      eapply All2_length in eq'. now len in eq'.
+      now eapply eq_binder_annot_eq_context_gen_set_binder_name.
+    - destruct X0 as [h|mdecl0 idecl0 d g hp hb].
+      + (* Strictly related instances. *)
+        split.
+        { eapply PCUICConfluence.eq_context_upto_names_subst_instance; tc.
+          1: exact h.
+          cbn. rewrite -!trans_ind_predicate_context_eq.
+          rewrite !map2_map2_bias_left; len.
+          now eapply eq_binder_annot_eq_context_gen_set_binder_name. }
+        rewrite !map2_map_map.
+        eapply All2_map2. cbn.
+        eapply All2_All2_All2_All3; [exact eqbrs|exact eqbrs'|exact X4|].
+        cbn. intros cdecl br br' [eq _] [eq' _] [eqbs _].
+        eapply PCUICConfluence.eq_context_upto_names_subst_instance; tc.
+        1: exact h.
+        unfold trans_branch; cbn.
+        rewrite map2_map2_bias_left; len.
+        eapply All2_length in eq. now len in eq.
+        rewrite map2_map2_bias_left; len.
+        eapply All2_length in eq'. now len in eq'.
+        now eapply eq_binder_annot_eq_context_gen_set_binder_name.
+      + (* Instances related by variance: the contexts of the declaration
+           are related at both instances. *)
+        destruct (declared_inductive_inj d decliT). subst.
+        split.
+        { cbn. rewrite -!trans_ind_predicate_context_eq.
+          rewrite !map2_map2_bias_left; len.
+          rewrite /subst_instance /subst_instance_context.
+          change (map (map_decl ?f) (map2 ?g ?a ?b)) with
+            (map_context f (map2 g a b)).
+          rewrite -!PCUICUnivSubstitutionConv.map2_set_binder_name_map.
+          eapply eq_context_gen_set_binder_names; tea.
+          rewrite /map_context /id.
+          change (map (map_decl (subst_instance_constr ?u)) ?Γ) with
+            (subst_instance u Γ).
+          rewrite -!trans_local_subst_instance.
+          eapply trans_eq_ctx_gen;
+            [|eapply wf_ind_predicate_context_inst..|exact hp]; tea.
+          intros ? ? [? ih]; exact ih. }
+        have wfb :=
+          wf_cstr_branch_context_inst ind mdecl0 idecl0 (Ast.puinst p) d.
+        have wfb' :=
+          wf_cstr_branch_context_inst ind mdecl0 idecl0 (Ast.puinst p') d.
+        have hb' := All_mix hb (All_mix wfb wfb').
+        eapply All2_All_mix_left in eqbrs; [|exact hb'].
+        rewrite !map2_map_map.
+        eapply All2_map2. cbn.
+        eapply All2_All2_All2_All3; [exact eqbrs|exact eqbrs'|exact X4|].
+        cbn. intros cdecl br br' [[hc [wc wc']] [eq _]] [eq' _] [eqbs _].
+        unfold trans_branch; cbn.
+        rewrite map2_map2_bias_left; len.
+        eapply All2_length in eq. now len in eq.
+        rewrite map2_map2_bias_left; len.
+        eapply All2_length in eq'. now len in eq'.
+        rewrite -trans_cstr_branch_context.
+        change (map (map_decl ?f) (map2 ?g ?a ?b)) with
+          (map_context f (map2 g a b)).
+        rewrite -!PCUICUnivSubstitutionConv.map2_set_binder_name_map.
+        eapply eq_context_gen_set_binder_names; tea.
+        rewrite /map_context /id.
+        change (map (map_decl (subst_instance_constr ?u)) ?Γ) with
+          (subst_instance u Γ).
+        change (map (trans_decl Σ') ?Γ) with (trans_local Σ' Γ).
+        change (map (map_decl (subst_instance ?u)) ?Γ) with
+          (subst_instance u Γ).
+        rewrite -!trans_local_subst_instance.
+        eapply trans_eq_ctx_gen; tea.
+        intros ? ? [? ih]; exact ih.
+  Qed.
+
+  Lemma trans_leq_term ϕ T U :
+    WfAst.wf Σ T -> WfAst.wf Σ U -> SEq.leq_term Σ ϕ T U ->
+    leq_term (trans_global_env Σ) ϕ (trans Σ' T) (trans Σ' U).
+  Proof.
+    intros HT HU H.
+    eapply trans_eq_term_upto_univ ; eauto; tc.
+  Qed.
+
+  Lemma trans_eq_term φ t u :
+    WfAst.wf Σ t -> WfAst.wf Σ u -> SEq.eq_term Σ φ t u ->
+    eq_term (trans_global_env Σ) φ (trans Σ' t) (trans Σ' u).
+  Proof.
+    intros HT HU H.
+    eapply trans_eq_term_upto_univ ; eauto; tc.
+  Qed.
+
+  Lemma trans_eq_term_list {φ l l'} :
+      All (WfAst.wf Σ) l ->
+      All (WfAst.wf Σ) l' ->
+      All2 (SEq.eq_term Σ φ) l l' ->
+      All2 (eq_term (trans_global_env Σ) φ) (List.map (trans Σ') l) (List.map (trans Σ') l').
+  Proof.
+    intros w w' h.
+    eapply All2_map.
+    pose proof (All2_All_mix_left w h) as h1.
+    pose proof (All2_All_mix_right w' h1) as h2.
+    simpl in h2.
+    apply (All2_impl h2).
+    intuition auto using trans_eq_term.
+  Qed.
 
   Lemma trans_red1 Γ T U :
     All (WfAst.wf_decl Σ) Γ ->
@@ -2667,6 +2782,295 @@ Qed.
 
 From MetaRocq.PCUIC Require Import PCUICOnFreeVars.
 
+Lemma noccur_between_mkApps k n f l :
+  noccur_between k n (mkApps f l) =
+  noccur_between k n f && forallb (noccur_between k n) l.
+Proof.
+  induction l in f |- *; cbn; [now rewrite andb_true_r|].
+  rewrite IHl /=. now rewrite andb_assoc.
+Qed.
+
+Lemma trans_noccur_between {cf} {Σ k n t} :
+  Typing.wf Σ ->
+  wf (trans_global_env Σ) ->
+  WfAst.wf Σ t ->
+  Ast.noccur_between k n t ->
+  noccur_between k n (trans (trans_global_env Σ) t).
+Proof.
+  intros wfΣ wfΣ' wf.
+  induction wf using WfAst.term_wf_forall_list_ind in k |- *; cbn; auto.
+  1-6:solve_all.
+  - rewrite noccur_between_mkApps. solve_all.
+  - eapply forall_decls_declared_inductive in H; tea.
+    rewrite trans_lookup_inductive.
+    rewrite (declared_inductive_lookup _ H).
+    destruct X0.
+    cbn.
+    unfold test_predicate_k. cbn.
+    unfold Ast.test_predicate. cbn.
+    pose proof (All2_length X). len in H2.
+    intros; rtoProp. intuition auto.
+    * solve_all.
+    * apply closedn_ctx_noccur_between.
+      len. rewrite map2_map2_bias_left.
+      { rewrite PCUICCases.ind_predicate_context_length. cbn. len. }
+      eapply PCUICInstConv.closed_ctx_args.
+      { rewrite PCUICCases.ind_predicate_context_length. cbn. len. }
+      rewrite H1.
+      relativize (Ast.Env.context_assumptions _).
+      eapply (closed_ind_predicate_context wfΣ' H).
+      cbn. now rewrite context_assumptions_map.
+    * rewrite map2_map2_bias_left.
+      rewrite PCUICCases.ind_predicate_context_length. cbn. len.
+      rewrite map2_length.
+      rewrite PCUICCases.ind_predicate_context_length. cbn. len.
+      solve_all.
+    * solve_all.
+      eapply All2_All_map2, All2_map.
+      eapply All2_nth_hyp in X1.
+      solve_all.
+      destruct X0 as [c [hnth [[eqb IHb] hbr]]].
+      assert (hlen := All2_length eqb). len in hlen.
+      unfold test_branch_k. unfold Ast.test_branch in hbr.
+      unfold trans_branch. cbn -[cstr_branch_context].
+      rewrite map2_map2_bias_left. len.
+      apply/andP; split.
+      { apply closedn_ctx_noccur_between.
+        eapply PCUICInstConv.closed_ctx_args; len.
+        rewrite H1.
+        relativize (Ast.Env.context_assumptions _).
+        eapply (PCUICClosedTyp.closed_cstr_branch_context
+          (Σ := trans_global (Ast.Env.empty_ext Σ)) (i:=c)); cbn; tea.
+        split; cbn; tea. now rewrite nth_error_map hnth.
+        cbn. now rewrite context_assumptions_map. }
+      rewrite map2_length; len. eauto.
+  - unfold test_def; red in X. solve_all.
+  - unfold test_def; solve_all.
+  - solve_all.
+Qed.
+
+(** Translation of the polarity of nested inductive types and of positivity
+  (nested occurrences). *)
+Section PolTrans.
+  Context {cf : checker_flags} (Σ : Ast.Env.global_env).
+  Notation Σ' := (trans_global_env Σ).
+  Context (wfΣ : Typing.wf Σ) (wfΣ' : wf Σ').
+
+  Lemma avoids_param_trans k Γ t :
+    WfAst.wf Σ t -> ST.avoids_param k Γ t ->
+    avoids_param k (trans_local Σ' Γ) (trans Σ' t).
+  Proof.
+    intros wft. rewrite /ST.avoids_param /avoids_param; len.
+    move/andP=> [cl noc]. apply/andP; split.
+    - now eapply trans_closedn.
+    - now eapply trans_noccur_between.
+  Qed.
+
+  Lemma uniform_args_trans k Γ l :
+    All (WfAst.wf Σ) l -> ST.uniform_args k Γ l ->
+    uniform_args k (trans_local Σ' Γ) (map (trans Σ') l).
+  Proof.
+    intros wfl [hn ha]; split.
+    - intros j hj. rewrite nth_error_map hn //=. now len.
+    - rewrite skipn_map forallb_map.
+      eapply (All_skipn (n := S k)) in wfl. solve_all.
+      now apply avoids_param_trans.
+  Qed.
+
+  Lemma wf_single_ind_body kn mdecl idecl :
+    Ast.declared_minductive Σ kn mdecl ->
+    Ast.Env.ind_bodies mdecl = [idecl] ->
+    wf_inductive_body Σ idecl.
+  Proof.
+    intros decl hb.
+    pose proof (TypingWf.declared_minductive_wf (wfΣ := wfΣ) decl)
+      as [_ wfb].
+    rewrite hb in wfb. now depelim wfb.
+  Qed.
+
+  Lemma trans_ind_realargs idecl :
+    WfAst.wf Σ (Ast.Env.ind_type idecl) ->
+    ind_realargs (trans_one_ind_body Σ' idecl) = ST.ind_realargs idecl.
+  Proof.
+    intros wfty.
+    rewrite /trans_one_ind_body /= /ind_realargs /= /ST.ind_realargs.
+    generalize (trans_destArity Σ [] _ wfty wfΣ').
+    destruct Ast.destArity as [[args s]|] => /= -> //.
+    len. now rewrite context_assumptions_map.
+  Qed.
+
+  Fixpoint usp_trans md0 k0 (h : ST.usp Σ md0 k0) {struct h} :
+    {kn & Ast.declared_minductive Σ kn md0} ->
+    usp Σ' (trans_minductive_body Σ' md0) k0
+  with pol_cstr_trans md0 k0 Γ0 t0 (h : ST.pol_cstr Σ md0 k0 Γ0 t0)
+    {struct h} :
+    {kn & Ast.declared_minductive Σ kn md0} ->
+    WfAst.wf Σ t0 ->
+    pol_cstr Σ' (trans_minductive_body Σ' md0) k0
+      (trans_local Σ' Γ0) (trans Σ' t0)
+  with pol_arg_trans md0 k0 Γ0 t0 (h : ST.pol_arg Σ md0 k0 Γ0 t0)
+    {struct h} :
+    {kn & Ast.declared_minductive Σ kn md0} ->
+    WfAst.wf Σ t0 ->
+    pol_arg Σ' (trans_minductive_body Σ' md0) k0
+      (trans_local Σ' Γ0) (trans Σ' t0)
+  with pol_pars_trans md0 k0 Γ0 md1 n0 l0
+    (h : ST.pol_pars Σ md0 k0 Γ0 md1 n0 l0) {struct h} :
+    {kn & Ast.declared_minductive Σ kn md0} ->
+    {kn & Ast.declared_minductive Σ kn md1} ->
+    All (WfAst.wf Σ) l0 ->
+    pol_pars Σ' (trans_minductive_body Σ' md0) k0
+      (trans_local Σ' Γ0) (trans_minductive_body Σ' md1) n0
+      (map (trans Σ') l0).
+  Proof.
+    4: destruct h as [mdecl k Γ mdecl' n|mdecl k Γ mdecl' n a l hav h
+      |mdecl k Γ mdecl' n a l hu ha h].
+    3: destruct h as [mdecl k Γ t hav|mdecl k Γ l idecl hb hl hu
+      |mdecl k Γ l hk hl|mdecl k Γ na b ty t h|mdecl k Γ na ty t hav h
+      |mdecl k Γ ind u pars idx mdecl' idecl' hd hlen hidx hpars].
+    2: destruct h as [mdecl k Γ na ty t hlt h|mdecl k Γ na b ty t h
+      |mdecl k Γ na ty t hle ha h|mdecl k Γ l hle hu].
+    1: destruct h as [mdecl k idecl hb hk a].
+    (* usp *)
+    - intros [kn decl].
+      have wfc := wf_ind_ctors _ _ (wf_single_ind_body _ _ _ decl hb).
+      eapply (usp_intro _ _ _ (trans_one_ind_body Σ' idecl)).
+      + cbn. now rewrite hb.
+      + exact hk.
+      + cbn [ind_ctors trans_one_ind_body].
+        revert a wfc. generalize (Ast.Env.ind_ctors idecl) as ctors.
+        intros ctors a. induction a; intros wfc; depelim wfc;
+          constructor; [|now apply IHa].
+        exact (pol_cstr_trans _ _ _ _ p (kn; decl) w).
+    (* pol_cstr *)
+    - intros hm wft. cbn. move/WfAst.wf_inv: wft => /= [wfty wft].
+      eapply pol_par.
+      + len; try exact hlt.
+      + exact (pol_cstr_trans _ _ _ _ h hm wft).
+    - intros hm wft. cbn. move/WfAst.wf_inv: wft => /= [[wfb wfty] wft].
+      eapply pol_let. rewrite -(trans_subst _ [b]).
+      apply (pol_cstr_trans _ _ _ _ h hm). eapply WfAst.wf_subst; auto.
+    - intros hm wft. cbn. move/WfAst.wf_inv: wft => /= [wfty wft].
+      eapply pol_arg_ass.
+      + len; try exact hle.
+      + exact (pol_arg_trans _ _ _ _ ha hm wfty).
+      + exact (pol_cstr_trans _ _ _ _ h hm wft).
+    - intros hm wft. rewrite trans_mkApps.
+      replace (trans Σ' (Ast.tRel #|Γ|)) with (tRel #|trans_local Σ' Γ|)
+        by now len.
+      eapply pol_concl.
+      + len; try exact hle.
+      + apply uniform_args_trans => //. now eapply WfAst.wf_mkApps_inv.
+    (* pol_arg *)
+    - intros hm wft. eapply pola_avoid. now apply avoids_param_trans.
+    - intros hm wft. rewrite trans_mkApps.
+      replace (trans Σ' (Ast.tRel #|Γ|)) with (tRel #|trans_local Σ' Γ|)
+        by now len.
+      destruct hm as [kn decl].
+      have wfi := wf_single_ind_body _ _ _ decl hb.
+      eapply (pola_block _ _ _ _ _ (trans_one_ind_body Σ' idecl)).
+      + cbn. now rewrite hb.
+      + rewrite length_map trans_ind_realargs //. apply wfi.
+      + apply uniform_args_trans => //. now eapply WfAst.wf_mkApps_inv.
+    - intros hm wft. rewrite trans_mkApps.
+      replace (trans Σ' (Ast.tRel (#|Γ| - S k))) with
+        (tRel (#|trans_local Σ' Γ| - S k)) by now len.
+      eapply pola_param.
+      + len; try exact hk.
+      + eapply WfAst.wf_mkApps_inv in wft.
+        rewrite forallb_map. solve_all. now apply avoids_param_trans.
+    - intros hm wft. cbn. move/WfAst.wf_inv: wft => /= [[wfb wfty] wft].
+      eapply pola_let. rewrite -(trans_subst _ [b]).
+      apply (pol_arg_trans _ _ _ _ h hm). eapply WfAst.wf_subst; auto.
+    - intros hm wft. cbn. move/WfAst.wf_inv: wft => /= [wfty wft].
+      eapply pola_ass.
+      + now apply avoids_param_trans.
+      + exact (pol_arg_trans _ _ _ _ h hm wft).
+    - intros hm wft.
+      eapply WfAst.wf_mkApps_inv, All_app in wft as [wfpars wfidx].
+      rewrite trans_mkApps map_app.
+      eapply pola_nested.
+      + now eapply forall_decls_declared_inductive.
+      + rewrite length_map hlen. reflexivity.
+      + rewrite forallb_map. solve_all. now apply avoids_param_trans.
+      + exact (pol_pars_trans _ _ _ _ _ _ hpars hm
+          (existT _ (inductive_mind ind) (proj1 hd)) wfpars).
+    (* pol_pars *)
+    - intros hm hm' wfl. constructor.
+    - intros hm hm' wfl. depelim wfl.
+      eapply polp_avoid.
+      + now apply avoids_param_trans.
+      + exact (pol_pars_trans _ _ _ _ _ _ h hm hm' wfl).
+    - intros hm hm' wfl. depelim wfl.
+      eapply polp_pos.
+      + exact (usp_trans _ _ hu hm').
+      + exact (pol_arg_trans _ _ _ _ ha hm w).
+      + exact (pol_pars_trans _ _ _ _ _ _ h hm hm' wfl).
+  Qed.
+
+  Fixpoint positive_cstr_arg_trans m0 acc0 T0
+    (h : ST.positive_cstr_arg Σ m0 acc0 T0) {struct h} :
+    All (fun i => WfAst.wf Σ (Ast.Env.ind_type i))
+      (Ast.Env.ind_bodies m0) ->
+    WfAst.wf Σ T0 ->
+    positive_cstr_arg Σ' (trans_minductive_body Σ' m0)
+      (trans_local Σ' acc0) (trans Σ' T0)
+  with positive_nested_pars_trans m0 acc0 md1 n0 l0
+    (h : ST.positive_nested_pars Σ m0 acc0 md1 n0 l0) {struct h} :
+    All (fun i => WfAst.wf Σ (Ast.Env.ind_type i))
+      (Ast.Env.ind_bodies m0) ->
+    {kn & Ast.declared_minductive Σ kn md1} ->
+    All (WfAst.wf Σ) l0 ->
+    positive_nested_pars Σ' (trans_minductive_body Σ' m0)
+      (trans_local Σ' acc0) (trans_minductive_body Σ' md1) n0
+      (map (trans Σ') l0).
+  Proof.
+    2: destruct h as [mdecl' n|mdecl' n a l cl h|mdecl' n a l hu ha h].
+    1: destruct h as [ty cl|l k i hl hcl hat|na b ty ty' h|na ty ty' cl h
+      |ind u pars idx mdecl' idecl' hd hlen hidx hv hpars].
+    - intros wfinds wft.
+      constructor; len. now eapply trans_closedn.
+    - intros wfinds wft.
+      destruct hat as [? [? hnth]]. rewrite trans_mkApps /=.
+      move/WfAst.wf_mkApps_inv: wft => wfl.
+      have wfi : WfAst.wf Σ (Ast.Env.ind_type i).
+      { eapply All_rev in wfinds. now eapply All_nth_error in wfinds. }
+      econstructor 2; tea; repeat econstructor; rewrite ?length_map //.
+      2: solve_all; eapply trans_closedn => //.
+      2: rewrite -map_rev nth_error_map hnth //.
+      rewrite hl trans_ind_realargs //.
+    - intros wfinds wft. cbn.
+      move/WfAst.wf_inv: wft => /= [[wfb wfty] wft].
+      constructor 3. rewrite -(trans_subst _ [b]).
+      apply (positive_cstr_arg_trans _ _ _ h wfinds).
+      eapply WfAst.wf_subst; auto.
+    - intros wfinds wft. cbn.
+      move/WfAst.wf_inv: wft => /= [wfty wft].
+      constructor 4. len. now eapply trans_closedn.
+      exact (positive_cstr_arg_trans _ _ _ h wfinds wft).
+    - intros wfinds wft.
+      eapply WfAst.wf_mkApps_inv, All_app in wft as [wfpars wfidx].
+      rewrite trans_mkApps map_app.
+      eapply pos_arg_nested.
+      + now eapply forall_decls_declared_inductive.
+      + rewrite length_map hlen. reflexivity.
+      + solve_all. len. now eapply trans_closedn.
+      + exact hv.
+      + exact (positive_nested_pars_trans _ _ _ _ _ hpars wfinds
+          (existT _ (inductive_mind ind) (proj1 hd)) wfpars).
+    - intros wfinds hm wfl. constructor.
+    - intros wfinds hm wfl. depelim wfl.
+      eapply pos_pars_closed.
+      + len. now eapply trans_closedn.
+      + exact (positive_nested_pars_trans _ _ _ _ _ h wfinds hm wfl).
+    - intros wfinds hm wfl. depelim wfl.
+      eapply pos_pars_pos.
+      + exact (usp_trans _ _ hu hm).
+      + exact (positive_cstr_arg_trans _ _ _ ha wfinds w).
+      + exact (positive_nested_pars_trans _ _ _ _ _ h wfinds hm wfl).
+  Qed.
+End PolTrans.
+
 Lemma trans_cumul_ctx_rel {cf} {Σ : Ast.Env.global_env_ext} Γ Δ Δ' :
   let Σ' := trans_global Σ in
   Typing.wf Σ -> wf Σ' ->
@@ -3200,32 +3604,13 @@ Proof.
               constructor. rewrite -(trans_subst _ [b]).
               apply IHon_ctype_positive. eapply WfAst.wf_subst; auto.
               move/WfAst.wf_inv => /= [wfty wft].
-              constructor. clear -onI X0 wfΣg onu IHond p wfty.
-              induction p.
-              { constructor; rewrite length_map; eapply trans_closedn => //. }
-              { destruct m0 as [? [? ?]]. rewrite trans_mkApps /=.
-                move/WfAst.wf_mkApps_inv: wfty => wfl.
-                econstructor 2; tea; repeat econstructor; rewrite ?length_map //.
-                2: solve_all; eapply trans_closedn => //.
-                2: rewrite -map_rev nth_error_map H2//.
-                rewrite e.
-                have wfty : WfAst.wf Σg (Ast.Env.ind_type i).
-                { rewrite nth_error_rev in H2. len. rewrite List.rev_involutive in H2.
-                  eapply nth_error_alli in onI; tea. cbn in onI.
-                  destruct onI as [onI _]. eapply Typing.onArity in onI as (_ & s & Hs & _).
-                  now eapply typing_wf in Hs. }
-                rewrite /trans_one_ind_body /= /ind_realargs /= /ST.ind_realargs.
-                generalize (trans_destArity Σg [] _ wfty wfΣg).
-                destruct Ast.destArity as [[args s]|] => /= -> //.
-                len. now rewrite context_assumptions_map. }
-              { cbn. constructor 3.
-                rewrite trans_subst in IHp. apply IHp.
-                move/WfAst.wf_inv: wfty => /= [[wfb wfty] wft].
-                eapply WfAst.wf_subst; auto. }
-              { cbn -[Σ'].
-                move/WfAst.wf_inv: wfty => /= [wfty wft].
-                constructor 4. len. eapply trans_closedn => //.
-                now apply IHp. }
+              constructor.
+              eapply (positive_cstr_arg_trans Σg X0 wfΣg _ _ _ p);
+                [|exact wfty].
+              clear -onI X0 wfΣg.
+              eapply Alli_All; tea. cbn. intros n x [onx _].
+              eapply Typing.onArity in onx as (_ & s & Hs & _).
+              now eapply typing_wf in Hs.
               { cbn. now apply IHon_ctype_positive. }
             + intros v indv.
               specialize (on_ctype_variance _ indv).

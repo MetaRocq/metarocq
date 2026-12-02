@@ -1245,11 +1245,11 @@ Ltac unf_env :=
 
 Derive Signature for positive_cstr.
 
-Lemma positive_cstr_it_mkProd_or_LetIn mdecl i Γ Δ t :
-  positive_cstr mdecl i Γ (it_mkProd_or_LetIn Δ t) ->
-  All_local_env (fun Δ j => positive_cstr_arg mdecl (Γ ,,, Δ) (j_typ j))
+Lemma positive_cstr_it_mkProd_or_LetIn Σ mdecl i Γ Δ t :
+  positive_cstr Σ mdecl i Γ (it_mkProd_or_LetIn Δ t) ->
+  All_local_env (fun Δ j => positive_cstr_arg Σ mdecl (Γ ,,, Δ) (j_typ j))
     (smash_context [] Δ) *
-  positive_cstr mdecl i (Γ ,,, smash_context [] Δ) (expand_lets Δ t).
+  positive_cstr Σ mdecl i (Γ ,,, smash_context [] Δ) (expand_lets Δ t).
 Proof.
   revert Γ t; unfold expand_lets, expand_lets_k;
    induction Δ as [|[na [b|] ty] Δ] using ctx_length_rev_ind; intros Γ t.
@@ -1335,21 +1335,40 @@ Proof.
   exact (declared_inductive_closed_params H).
 Qed.
 
-Lemma positive_cstr_arg_subst_instance {mdecl Γ} {t} u :
-  positive_cstr_arg mdecl Γ t ->
-  positive_cstr_arg mdecl (subst_instance u Γ) (subst_instance u t).
+Lemma positive_cstr_arg_subst_instance {Σ mdecl Γ} {t} u :
+  positive_cstr_arg Σ mdecl Γ t ->
+  positive_cstr_arg Σ mdecl (subst_instance u Γ) (subst_instance u t).
 Proof.
-  induction 1.
+  revert Γ t. fix aux 3.
+  intros Γ t [ty cl|l k i hl hcl hm|na b ty ty' hp|na ty ty' cl hp
+    |ind u0 pars idx mdecl' idecl' hd hlen hidx hv hp].
   - constructor 1; len.
     now rewrite closedn_subst_instance.
   - rewrite subst_instance_mkApps.
     econstructor 2; unfold mdecl_at_i in *; len => //; eauto.
     eapply All_map; solve_all.
     now rewrite closedn_subst_instance.
-  - simpl. constructor 3; len => //.
-    now rewrite subst_instance_subst in IHX.
-  - simpl. constructor 4; len => //.
-    now rewrite closedn_subst_instance.
+  - simpl. constructor 3.
+    specialize (aux _ _ hp).
+    now rewrite subst_instance_subst in aux.
+  - simpl. constructor 4.
+    + len. now rewrite closedn_subst_instance.
+    + exact (aux _ _ hp).
+  - rewrite subst_instance_mkApps map_app /=.
+    eapply pos_arg_nested; tea.
+    + now rewrite length_map.
+    + eapply All_map; solve_all. len.
+      now rewrite closedn_subst_instance.
+    + revert hp. clear -aux. generalize 0 as n. revert pars mdecl'.
+      fix aux' 4.
+      intros mdecl' pars n [m n'|m n' a l cl hp|m n' a l hu ha hp].
+      * constructor.
+      * constructor.
+        -- len. now rewrite closedn_subst_instance.
+        -- exact (aux' _ _ _ hp).
+      * eapply pos_pars_pos; tea.
+        -- exact (aux _ _ ha).
+        -- exact (aux' _ _ _ hp).
 Qed.
 
 Import ssrbool.
@@ -1368,9 +1387,9 @@ Proof.
   eapply into_closed_red; eauto.
 Qed.
 
-Lemma ws_cumul_pb_mkApps_tRel {cf} {Σ} {wfΣ : wf Σ} {Γ n d u u'} :
+Lemma ws_cumul_pb_mkApps_tRel {cf} {Σ} {wfΣ : wf Σ} {pb Γ n d u u'} :
   nth_error Γ n = Some d -> decl_body d = None ->
-  Σ ;;; Γ ⊢ mkApps (tRel n) u ≤ mkApps (tRel n) u' ->
+  Σ ;;; Γ ⊢ mkApps (tRel n) u ≤[pb] mkApps (tRel n) u' ->
   ws_cumul_pb_terms Σ Γ u u'.
 Proof.
   intros Hnth Hd cum.
@@ -1470,9 +1489,9 @@ Qed.
 (* A variant where the codomain cumulativity is in the "larger" context.
    Not valid under contravariant subtyping.
 *)
-Lemma ws_cumul_pb_Prod_Prod_inv_l {cf} {Σ} {wfΣ : wf Σ} Γ na na' A B A' B' :
-  Σ ;;; Γ ⊢ tProd na A B ≤ tProd na' A' B' ->
-  [× eq_binder_annot na na', Σ ;;; Γ ⊢ A = A' & Σ ;;; Γ ,, vass na A ⊢ B ≤ B'].
+Lemma ws_cumul_pb_Prod_Prod_inv_l {cf} {Σ} {wfΣ : wf Σ} {pb} Γ na na' A B A' B' :
+  Σ ;;; Γ ⊢ tProd na A B ≤[pb] tProd na' A' B' ->
+  [× eq_binder_annot na na', Σ ;;; Γ ⊢ A = A' & Σ ;;; Γ ,, vass na A ⊢ B ≤[pb] B'].
 Proof.
   move/ws_cumul_pb_Prod_Prod_inv => []; split; auto.
   eapply ws_cumul_pb_ws_cumul_ctx; tea.
@@ -1501,27 +1520,83 @@ Proof.
 Qed.
 
 
-Lemma positive_cstr_arg_subst {cf} {Σ} {wfΣ : wf Σ} {ind mdecl idecl Γ t u u'} :
+(** The positivity of argument types makes them cumulative when the
+    inductive types of the block are substituted at related instances. *)
+Lemma ws_cumul_pb_mkApps_eq_gen {cf} {Σ} {wfΣ : wf Σ} pb Γ f f' u u' :
+  is_closed_context Γ ->
+  is_open_term Γ f ->
+  is_open_term Γ f' ->
+  compare_term_napp Σ Σ pb #|u| f f' ->
+  ws_cumul_pb_terms Σ Γ u u' ->
+  Σ ;;; Γ ⊢ mkApps f u ≤[pb] mkApps f' u'.
+Proof.
+  intros onΓ onf onf' eqf equ.
+  eapply ws_cumul_pb_red.
+  eapply ws_cumul_pb_terms_confl in equ as [nf [nf' [[redl redr] eq]]] => //.
+  exists (mkApps f nf), (mkApps f' nf').
+  split.
+  eapply closed_red_mkApps; eauto.
+  eapply closed_red_mkApps; eauto.
+  eapply eq_term_upto_univ_napp_mkApps.
+  now rewrite Nat.add_0_r -(All2_length redl).
+  apply eq.
+Qed.
+
+Lemma positive_closed_subst {cf} {Σ} {wfΣ : wf Σ} {ind mdecl idecl Γ t u u' pb} :
   declared_inductive Σ ind mdecl idecl ->
   consistent_instance_ext Σ (ind_ulvls mdecl) u ->
-  cmp_opt_variance (compare_ulvl Σ) Cumul (match ind_variance mdecl with Some var => Variance var | None => AllEqual end) u u' ->
-  closed_ctx (ind_arities mdecl ,,, Γ)@[u] ->
-  Σ ;;; subst_instance u (ind_arities mdecl) ,,, subst_instance u Γ ⊢ (subst_instance u t) ≤ (subst_instance u' t) ->
-  positive_cstr_arg mdecl Γ t ->
+  closedn #|Γ| t ->
+  Σ ;;; subst_instance u (ind_arities mdecl) ,,, subst_instance u Γ ⊢
+    (subst_instance u t) ≤[pb] (subst_instance u' t) ->
   (Σ ;;; subst_context (ind_subst mdecl ind u) 0 (subst_instance u Γ) ⊢
-    (subst (ind_subst mdecl ind u) #|Γ| (subst_instance u t)) ≤
+    (subst (ind_subst mdecl ind u) #|Γ| (subst_instance u t)) ≤[pb]
      subst (ind_subst mdecl ind u') #|Γ| (subst_instance u' t)).
 Proof.
-  intros decli cu ru cl cum pos.
-  pose proof (proj1 decli) as declm.
-  induction pos.
-  - rewrite -(app_context_nil_l (_ ,,, _)) app_context_assoc in cum.
+  intros decli cu i cum.
+  rewrite -(app_context_nil_l (_ ,,, _)) app_context_assoc in cum.
     eapply substitution_ws_cumul_pb in cum; eauto.
     2:{ eapply subslet_inds; eauto. }
     rewrite !subst_closedn ?closedn_subst_instance //.
     rewrite !subst_closedn ?closedn_subst_instance // in cum; len; auto.
     now rewrite app_context_nil_l in cum.
+Qed.
 
+(** Without covariant universes, the instances are convertible. *)
+Lemma cmp_opt_variance_nested_conv {cf} {Σ : global_env_ext} {mdecl pb u u'} :
+  nested_variance_ok mdecl ->
+  cmp_opt_variance (compare_ulvl Σ) pb
+    (match ind_variance mdecl with Some var => Variance var | None => AllEqual end) u u' ->
+  cmp_opt_variance (compare_ulvl Σ) Conv
+    (match ind_variance mdecl with Some var => Variance var | None => AllEqual end) u u'.
+Proof.
+  rewrite /nested_variance_ok. destruct ind_variance as [v|]; cbn; [|auto].
+  intros hv [h|h]; [now left|right].
+  clear -hv h. induction h as [|x y z l l' l'' hxyz h IH]; constructor.
+  - cbn in hv. move/andP: hv => [] hx _.
+    destruct x; cbn in *; auto; discriminate.
+  - cbn in hv. move/andP: hv => [] _ hv. now apply IH.
+Qed.
+
+Lemma positive_cstr_arg_subst_gen {cf} {Σ} {wfΣ : wf Σ} {ind mdecl idecl u u'} :
+  declared_inductive Σ ind mdecl idecl ->
+  consistent_instance_ext Σ (ind_ulvls mdecl) u ->
+  forall pb,
+  cmp_opt_variance (compare_ulvl Σ) pb (match ind_variance mdecl with Some var => Variance var | None => AllEqual end) u u' ->
+  forall Γ t,
+  closed_ctx (ind_arities mdecl ,,, Γ)@[u] ->
+  Σ ;;; subst_instance u (ind_arities mdecl) ,,, subst_instance u Γ ⊢ (subst_instance u t) ≤[pb] (subst_instance u' t) ->
+  positive_cstr_arg Σ.1 mdecl Γ t ->
+  (Σ ;;; subst_context (ind_subst mdecl ind u) 0 (subst_instance u Γ) ⊢
+    (subst (ind_subst mdecl ind u) #|Γ| (subst_instance u t)) ≤[pb]
+     subst (ind_subst mdecl ind u') #|Γ| (subst_instance u' t)).
+Proof.
+  intros decli cu.
+  pose proof (proj1 decli) as declm.
+  fix aux 7.
+  intros pb ru Γ t cl cum pos.
+  destruct pos as [ty i|l k i e a m|na b ty ty' pos|na ty ty' i pos
+    |ind' w pars idx mdecl' idecl' hd hlen hidx hv hpars].
+  - now eapply positive_closed_subst.
   - epose proof (ws_cumul_pb_is_closed_context cum).
     rewrite !subst_instance_mkApps !subst_mkApps in cum |- *.
     simpl in cum. eapply ws_cumul_pb_mkApps_tRel in cum; eauto; cycle 1.
@@ -1543,7 +1618,7 @@ Proof.
         cbn; intros. eapply ws_cumul_pb_refl; eauto. }
     rewrite app_context_nil_l // in cum. len in cum.
     rewrite /ind_subst.
-    eapply ws_cumul_pb_mkApps_eq => //; destruct m as [? [? ?]].
+    eapply ws_cumul_pb_mkApps_eq_gen => //; destruct m as [? [? ?]].
     * move: cl. rewrite -is_closed_ctx_closed => cl.
       apply (closedn_ctx_subst 0 0). cbn. len.
       rewrite !closedn_subst_instance_context. rewrite /ind_arities in cl.
@@ -1582,7 +1657,8 @@ Proof.
       solve_all.
       now rewrite !subst_closedn ?closedn_subst_instance // in b |- *.
 
-  - simpl. simpl in cum.
+  - pose proof (fun h => aux pb ru Γ _ cl h pos) as IHpos.
+    simpl. simpl in cum.
     eapply ws_cumul_pb_LetIn_subst. eauto.
     { rewrite -(app_context_nil_l (_ ,,, _)) app_context_assoc in cum.
       eapply substitution_ws_cumul_pb in cum.
@@ -1605,7 +1681,8 @@ Proof.
     eapply IHpos => //.
     eapply ws_cumul_pb_LetIn_inv in cum; eauto.
 
-  - simpl in cum |- *.
+  - pose proof (fun cl' h => aux pb ru _ _ cl' h pos) as IHpos.
+    simpl in cum |- *.
     eapply ws_cumul_pb_Prod_Prod_inv_l in cum as [eqna dom codom]; eauto.
     eapply ws_cumul_pb_Prod; eauto.
     * rewrite -(app_context_nil_l (_ ,,, _)) app_context_assoc in dom.
@@ -1619,6 +1696,53 @@ Proof.
       cbn. rewrite cl /=. len.
       rewrite closedn_subst_instance.
       eapply closed_upwards; eauto; lia.
+  - (* nested inductive types *)
+    have clsub : is_closed_context (subst_context (ind_subst mdecl ind u) 0 Γ@[u]).
+    { move: cl. rewrite -is_closed_ctx_closed => cl.
+      apply (closedn_ctx_subst 0 0). cbn. len.
+      rewrite !closedn_subst_instance_context. rewrite /ind_arities in cl.
+      move: cl. rewrite closedn_subst_instance_context closedn_ctx_app. len. move/andP=> []//.
+      eapply closed_inds. }
+    rewrite !subst_instance_mkApps !subst_mkApps /= in cum |- *.
+    change ((tInd ind' w)@[u]) with (tInd ind' w@[u]) in cum.
+    change ((tInd ind' w)@[u']) with (tInd ind' w@[u']) in cum.
+    eapply (ws_cumul_pb_Ind_inv (wfΣ := wfΣ)) in cum as [_ hu clctx hargs].
+    eapply (ws_cumul_pb_Ind Σ wfΣ); split => //.
+    + rewrite !length_map. rewrite !length_map in hu. exact hu.
+    + rewrite !map_app in hargs |- *.
+      eapply All2_app_inv in hargs as [hpars' hidx']; [|now rewrite !length_map].
+      eapply All2_app.
+      * have ruc := cmp_opt_variance_nested_conv hv ru.
+        eapply All2_map, All2_map. eapply All2_map_inv in hpars'.
+        clear hidx hidx' hlen hd hu clctx.
+        revert hpars hpars'. generalize 0 at 1 as n. generalize mdecl' as m.
+        revert pars.
+        fix aux' 4. intros pars m n hp.
+        destruct hp as [m' n'|m' n' a' l' hcl hp|m' n' a' l' husp ha hp];
+          intros hpc; depelim hpc; constructor.
+        -- now eapply positive_closed_subst.
+        -- exact (aux' _ _ _ hp hpc).
+        -- eapply (aux Conv ruc Γ a' cl); eassumption.
+        -- exact (aux' _ _ _ hp hpc).
+      * eapply All2_map, All2_map. eapply All2_map_inv in hidx'.
+        clear -hidx hidx' decli cu wfΣ.
+        induction hidx in hidx' |- *; depelim hidx'; constructor; auto.
+        now eapply positive_closed_subst.
+Qed.
+
+Lemma positive_cstr_arg_subst {cf} {Σ} {wfΣ : wf Σ} {ind mdecl idecl Γ t u u'} :
+  declared_inductive Σ ind mdecl idecl ->
+  consistent_instance_ext Σ (ind_ulvls mdecl) u ->
+  cmp_opt_variance (compare_ulvl Σ) Cumul (match ind_variance mdecl with Some var => Variance var | None => AllEqual end) u u' ->
+  closed_ctx (ind_arities mdecl ,,, Γ)@[u] ->
+  Σ ;;; subst_instance u (ind_arities mdecl) ,,, subst_instance u Γ ⊢ (subst_instance u t) ≤ (subst_instance u' t) ->
+  positive_cstr_arg Σ.1 mdecl Γ t ->
+  (Σ ;;; subst_context (ind_subst mdecl ind u) 0 (subst_instance u Γ) ⊢
+    (subst (ind_subst mdecl ind u) #|Γ| (subst_instance u t)) ≤
+     subst (ind_subst mdecl ind u') #|Γ| (subst_instance u' t)).
+Proof.
+  intros decli cu ru cl cum pos.
+  now eapply (positive_cstr_arg_subst_gen decli cu Cumul ru).
 Qed.
 
 Lemma positive_cstr_closed_args_subst_arities {cf} {Σ} {wfΣ : wf Σ} {u u' Γ}
@@ -1629,7 +1753,7 @@ Lemma positive_cstr_closed_args_subst_arities {cf} {Σ} {wfΣ : wf Σ} {u u' Γ}
   cmp_opt_variance (compare_ulvl Σ) Cumul (match ind_variance mdecl with Some var => Variance var | None => AllEqual end) u u' ->
   closed_ctx (subst_instance u (ind_params mdecl)) ->
   wf_local Σ (subst_instance u (ind_arities mdecl ,,, smash_context [] (ind_params mdecl) ,,, Γ)) ->
-  All_local_env (fun Γ j => positive_cstr_arg mdecl ([] ,,, (smash_context [] (ind_params mdecl) ,,, Γ)) (j_typ j)) Γ ->
+  All_local_env (fun Γ j => positive_cstr_arg Σ.1 mdecl ([] ,,, (smash_context [] (ind_params mdecl) ,,, Γ)) (j_typ j)) Γ ->
   assumption_context Γ ->
   ws_cumul_ctx_pb_rel Cumul Σ (subst_instance u (ind_arities mdecl) ,,,
       subst_instance u

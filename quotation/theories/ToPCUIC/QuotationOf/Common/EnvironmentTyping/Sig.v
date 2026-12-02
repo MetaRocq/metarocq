@@ -114,8 +114,14 @@ Module Type QuoteGlobalMapsSig (Import T: Term) (Import E: EnvironmentSig T) (Im
   #[export] Declare Instance quote_satisfiable_udecl {univs ϕ} : ground_quotable (@satisfiable_udecl univs ϕ).
   (* #[export] Declare Instance quote_valid_on_mono_udecl {univs ϕ} : ground_quotable (@valid_on_mono_udecl univs ϕ). *)
 
-  #[export] Declare Instance quote_positive_cstr_arg {mdecl ctx t} : ground_quotable (@positive_cstr_arg mdecl ctx t).
-  #[export] Declare Instance quote_positive_cstr {mdecl i ctx t} : ground_quotable (@positive_cstr mdecl i ctx t).
+  #[export] Declare Instance quote_uniform_args {k Γ l} : ground_quotable (@uniform_args k Γ l).
+  #[export] Declare Instance quote_usp {Σ mdecl k} : ground_quotable (@usp Σ mdecl k).
+  #[export] Declare Instance quote_pol_cstr {Σ mdecl k Γ t} : ground_quotable (@pol_cstr Σ mdecl k Γ t).
+  #[export] Declare Instance quote_pol_arg {Σ mdecl k Γ t} : ground_quotable (@pol_arg Σ mdecl k Γ t).
+  #[export] Declare Instance quote_pol_pars {Σ mdecl k Γ mdecl' n l} : ground_quotable (@pol_pars Σ mdecl k Γ mdecl' n l).
+  #[export] Declare Instance quote_positive_cstr_arg {Σ mdecl ctx t} : ground_quotable (@positive_cstr_arg Σ mdecl ctx t).
+  #[export] Declare Instance quote_positive_nested_pars {Σ mdecl ctx mdecl' n l} : ground_quotable (@positive_nested_pars Σ mdecl ctx mdecl' n l).
+  #[export] Declare Instance quote_positive_cstr {Σ mdecl i ctx t} : ground_quotable (@positive_cstr Σ mdecl i ctx t).
 
   #[export] Declare Instance quote_ind_respects_variance {Pcmp} {qPcmp : quotation_of Pcmp} {quotePcmp : forall Σ Γ pb t T, ground_quotable (Pcmp Σ Γ pb t T)} {Σ mdecl v indices} : ground_quotable (@ind_respects_variance Pcmp Σ mdecl v indices).
   #[export] Declare Instance quote_cstr_respects_variance {Pcmp} {qPcmp : quotation_of Pcmp} {quotePcmp : forall Σ Γ pb t T, ground_quotable (Pcmp Σ Γ pb t T)} {Σ mdecl v cs} : ground_quotable (@cstr_respects_variance Pcmp Σ mdecl v cs).

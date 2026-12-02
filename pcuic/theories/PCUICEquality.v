@@ -167,6 +167,28 @@ Definition cmp_global_instance_gen Σ cmp_ulvl pb gr napp :=
 
 Notation cmp_global_instance Σ := (cmp_global_instance_gen (lookup_env Σ)).
 
+(** Pattern matchings are on fully applied inductive types: their universe
+    instances are compared as the ones of the inductive type applied to all
+    its parameters and indices, at conversion, i.e. up to its irrelevant
+    universes (as in Rocq's kernel). [case_napp ci p] bounds the number of
+    these arguments: the predicate context binds the indices and the
+    scrutinee. *)
+Definition case_napp (ci : case_info) (p : predicate term) :=
+  ci.(ci_npar) + #|p.(pcontext)|.
+
+Lemma case_napp_eq_context {R : context_decl -> context_decl -> Type} ci p p' :
+  All2 R p.(pcontext) p'.(pcontext) ->
+  case_napp ci p = case_napp ci p'.
+Proof. rewrite /case_napp => /All2_length -> //. Qed.
+
+(** Rewrites [case_napp ci p'] into [case_napp ci p], given contexts of [p]
+    and [p'] in relation. *)
+Ltac case_napp_eq :=
+  match goal with
+  | H : All2 _ (pcontext ?p) (pcontext ?p') |- context [case_napp ?ci ?p'] =>
+    rewrite -(case_napp_eq_context ci p p' H)
+  end.
+
 Definition cmp_ind_ulvls {cf:checker_flags} (Σ : global_env_ext) ind n i i' :=
   cmp_global_instance Σ (compare_ulvl (global_ext_constraints Σ)) Cumul (IndRef ind) n i i'.
 
@@ -368,9 +390,12 @@ Proof.
   now transitivity y0.
 Qed.
 
-Definition eq_predicate (eq_term : term -> term -> Type) eq_ulvl p p' :=
+(** [eq_instance] compares the universe instances of the predicates, see
+    [eq_Case]. *)
+Definition eq_predicate (eq_term : term -> term -> Type)
+  (eq_instance : Instance.t -> Instance.t -> Prop) p p' :=
   All2 eq_term p.(pparams) p'.(pparams) ×
-  cmp_ulvl_instance eq_ulvl p.(puinst) p'.(puinst) ×
+  eq_instance p.(puinst) p'.(puinst) ×
   eq_context_upto_names p.(pcontext) p'.(pcontext) ×
   eq_term p.(preturn) p'.(preturn).
 
@@ -379,6 +404,19 @@ Definition eq_branch (eq_term : term -> term -> Type) br br' :=
   eq_term br.(bbody) br'.(bbody).
 
 Definition eq_branches eq_term brs brs' := All2 (eq_branch eq_term) brs brs'.
+
+(** The case instances are compared with the variance of the inductive type
+    (see [eq_Case]). Reduction reads the let-bodies of the stored contexts
+    instantiated at the case instance (e.g. [iota_red]), so these
+    instantiated contexts must themselves be related: the universes on
+    which the two instances differ may only occur where the comparison
+    ignores them. *)
+Definition eq_case_ctxs (cmp_term : conv_pb -> term -> term -> Type)
+  p p' brs brs' :=
+  eq_context_gen cmp_term Conv
+    (pcontext p)@[puinst p] (pcontext p')@[puinst p'] ×
+  All2 (fun br br' => eq_context_gen cmp_term Conv
+    (bcontext br)@[puinst p] (bcontext br')@[puinst p']) brs brs'.
 
 Definition eq_mfixpoint (eq_term : term -> term -> Type) mfix mfix' :=
   All2 (fun d d' =>
@@ -454,9 +492,12 @@ Inductive eq_term_upto_univ_napp Σ
     Σ ⊢ tLetIn na t ty u <==[ pb , napp ] tLetIn na' t' ty' u'
 
 | eq_Case : forall indn p p' c c' brs brs',
-    eq_predicate (fun t t' => Σ ⊢ t <==[ Conv , 0 ] t') (cmp_ulvl Conv) p p' ->
+    eq_predicate (fun t t' => Σ ⊢ t <==[ Conv , 0 ] t')
+      (cmp_global_instance Σ cmp_ulvl Conv (IndRef indn.(ci_ind))
+        (case_napp indn p)) p p' ->
     Σ ⊢ c <==[ Conv , 0 ] c' ->
     eq_branches (fun t t' => Σ ⊢ t <==[ Conv , 0 ] t') brs brs' ->
+    eq_case_ctxs (fun pb0 t t' => Σ ⊢ t <==[ pb0 , 0 ] t') p p' brs brs' ->
     Σ ⊢ tCase indn p c brs <==[ pb , napp ] tCase indn p' c' brs'
 
 | eq_Proj : forall p c c',
@@ -719,7 +760,8 @@ Polymorphic Instance eq_term_upto_univ_refl Σ cmp_ulvl cmp_sort pb napp :
   Reflexive (eq_term_upto_univ_napp Σ cmp_ulvl cmp_sort pb napp).
 Proof.
   intros refl_univ refl_univ' refl_sort refl_sort' t.
-  induction t in napp, pb, refl_univ', refl_sort' |- * using term_forall_list_ind.
+  induction t in napp, pb, refl_univ', refl_sort' |- *
+    using term_forall_list_ind_univ.
   all: simpl.
   all: try constructor. all: eauto.
   all: try reflexivity.
@@ -728,8 +770,12 @@ Proof.
     2,3: reflexivity.
     eapply All_All2; eauto.
   - unfold eq_branches, eq_branch.
-    eapply All_All2; eauto.
+    eapply All_All2; [exact X1|].
     intros br [_ ?]; split; eauto. reflexivity.
+  - split.
+    + eapply onctx_eq_ctx; [exact (X0 _)| |]; intros x h; apply h; tc.
+    + eapply All_All2; [exact X2|]; intros br h.
+      eapply onctx_eq_ctx; [exact (h _)| |]; intros x h'; apply h'; tc.
   - eapply All_All2; eauto; simpl; intuition eauto.
   - eapply All_All2; eauto; simpl; intuition eauto.
   - destruct p as [? []]; constructor; cbn in X; intuition eauto.
@@ -773,7 +819,8 @@ Polymorphic Instance eq_term_upto_univ_sym Σ cmp_ulvl cmp_sort pb napp :
 Proof.
   intros sym_univ sym_univ' sym_sort sym_sort' u v e.
   pose proof (@RelationClasses.symmetry _ (@eq_binder_annot name name) _).
-  induction u in napp, pb, sym_univ', sym_sort', v, e |- * using term_forall_list_ind.
+  induction u in napp, pb, sym_univ', sym_sort', v, e |- *
+    using term_forall_list_ind_univ.
   all: dependent destruction e.
   all: try solve [
     econstructor ; eauto ;
@@ -781,9 +828,21 @@ Proof.
   ].
   - econstructor.
     apply All2_sym. solve_all.
-  - solve_all. destruct e as (r & ? & eq & ?).
-    econstructor; rewrite ?e; unfold eq_predicate, eq_branches, eq_branch in *; repeat split; eauto.
-    2,3: now symmetry.
+  - have e2' : eq_case_ctxs (fun pb0 t t' =>
+      eq_term_upto_univ_napp Σ cmp_ulvl cmp_sort pb0 0 t t') p' p brs' l.
+    { destruct e2 as [ep ebrs]. split.
+      + eapply onctx_eq_ctx_sym; [exact (X0 _)| | |exact ep];
+          intros x h y; apply h; tc.
+      + eapply All2_sym. eapply All2_All_mix_left in ebrs; [|exact X2].
+        eapply All2_impl; tea. cbn. intros br br' [h hc].
+        eapply onctx_eq_ctx_sym; [exact (h _)| | |exact hc];
+          intros x h' y; apply h'; tc. }
+    clear e2 X0 X2. revert e2'.
+    solve_all. destruct e as (r & ? & eq & ?).
+    econstructor; [| | |exact e2']; rewrite ?e;
+      unfold eq_predicate, eq_branches, eq_branch in *; repeat split; eauto.
+    2: rewrite -(case_napp_eq_context _ _ _ eq); now symmetry.
+    2: now symmetry.
     all: eapply All2_sym; solve_all.
     apply All2_symP; solve_all. tc.
   - econstructor. unfold eq_mfixpoint in *.
@@ -851,7 +910,8 @@ Proof.
   intros sub_univ trans_univ trans_univ' trans_sort trans_sort' u v w e1 e2.
   pose proof (@RelationClasses.transitivity _ (@eq_binder_annot name name) _).
   assert (RelationClasses.subrelation (cmp_ulvl Conv) (cmp_ulvl Conv)) by reflexivity.
-  induction u in napp, pb, sub_univ, trans_univ', trans_sort', v, w, e1, e2 |- * using term_forall_list_ind.
+  induction u in napp, pb, sub_univ, trans_univ', trans_sort', v, w, e1, e2 |- *
+    using term_forall_list_ind_univ.
   all: dependent destruction e1.
   all: try solve [ eauto ].
   all: try solve [
@@ -864,9 +924,26 @@ Proof.
     eapply All2_trans'; tea.
     intros u v w [[IH]]. now eapply IH.
   - dependent destruction e2.
+    have ectx : eq_case_ctxs (fun pb0 t t' =>
+      eq_term_upto_univ_napp Σ cmp_ulvl cmp_sort pb0 0 t t') p p'0 l brs'0.
+    { destruct e3 as [ep1 eb1], e6 as [ep2 eb2]. split.
+      + eapply onctx_eq_ctx_trans; [exact (X0 _)| | |exact ep1|exact ep2];
+          intros x h y z; apply h; tc.
+      + eapply All2_All_mix_left in eb1; [|exact X2].
+        revert eb1 eb2. eapply All2_trans'.
+        cbn. intros br br' br'' [[h hc] hc'].
+        eapply onctx_eq_ctx_trans; [exact (h _)| | |exact hc|exact hc'];
+          intros x h' y z; apply h'; tc. }
+    clear e3 e6 X0 X2.
     unfold eq_predicate, eq_branches, eq_branch in *.
     !!solve_all.
-    econstructor; unfold eq_predicate, eq_branches, eq_branch in *; solve_all; eauto.
+    match goal with
+    | H : All2 _ (pcontext ?p) (pcontext ?p'),
+      H' : cmp_global_instance _ _ _ _ (case_napp _ ?p') _ _ |- _ =>
+      rewrite -(case_napp_eq_context _ _ _ H) in H'
+    end.
+    eapply eq_Case; [| | |eassumption];
+      unfold eq_predicate, eq_branches, eq_branch in *; solve_all; eauto.
     2: now etransitivity.
     all: eapply All2_trans'; tea; intros ??? [[IH]]; repeat split; eauto.
     * etransitivity; eassumption.
@@ -1096,6 +1173,30 @@ Proof.
   destruct o; depelim p; constructor; auto.
 Qed.
 
+Lemma eq_case_ctxs_impl_gen cmp_term cmp_term' p p' brs brs' :
+  subrelation (cmp_term Conv) (cmp_term' Conv) ->
+  eq_case_ctxs cmp_term p p' brs brs' ->
+  eq_case_ctxs cmp_term' p p' brs brs'.
+Proof.
+  intros h [ep ebrs]; split.
+  - eapply eq_context_gen_impl; tea.
+  - eapply All2_impl; tea. intros ??. now eapply eq_context_gen_impl.
+Qed.
+
+Lemma eq_case_ctxs_impl P cmp_term cmp_term' p p' brs brs' :
+  (forall u, onctx P (pcontext p)@[u]) ->
+  All (fun br => forall u, onctx P (bcontext br)@[u]) brs ->
+  (forall x, P x -> forall y, cmp_term Conv x y -> cmp_term' Conv x y) ->
+  eq_case_ctxs cmp_term p p' brs brs' ->
+  eq_case_ctxs cmp_term' p p' brs brs'.
+Proof.
+  intros onp onbrs HP [ep ebrs]; split.
+  - eapply onctx_eq_ctx_impl; [exact (onp _)|exact HP|exact HP|exact ep].
+  - eapply All2_All_mix_left in ebrs; [|exact onbrs].
+    eapply All2_impl; tea. cbn. intros br br' [h hc].
+    eapply onctx_eq_ctx_impl; [exact (h _)|exact HP|exact HP|exact hc].
+Qed.
+
 #[global]
 Instance eq_term_upto_univ_impl Σ cmp_ulvl cmp_ulvl' cmp_sort cmp_sort' pb pb' napp napp' :
   RelationClasses.subrelation (cmp_ulvl Conv) (cmp_ulvl' Conv) ->
@@ -1106,7 +1207,8 @@ Instance eq_term_upto_univ_impl Σ cmp_ulvl cmp_ulvl' cmp_sort cmp_sort' pb pb' 
   subrelation (eq_term_upto_univ_napp Σ cmp_ulvl cmp_sort pb napp) (eq_term_upto_univ_napp Σ cmp_ulvl' cmp_sort' pb' napp').
 Proof.
   intros univ_sub_conv univ_sub_pb sort_sub_conv sort_sub_pb hnapp t t'.
-  induction t in napp, napp', hnapp, pb, pb', univ_sub_pb, sort_sub_pb, t' |- * using term_forall_list_ind;
+  induction t in napp, napp', hnapp, pb, pb', univ_sub_pb, sort_sub_pb, t' |- *
+    using term_forall_list_ind_univ;
     try (inversion 1; subst; constructor;
          eauto using cmp_ulvl_instance_impl'; fail).
   - inversion 1; subst; constructor.
@@ -1118,8 +1220,11 @@ Proof.
     eapply cmp_global_instance_impl. 4:eauto. all:auto.
   - inversion 1; subst; constructor.
     eapply cmp_global_instance_impl. 4:eauto. all:eauto.
-  - inversion 1; subst; constructor; unfold eq_predicate, eq_branches, eq_branch in *; eauto; solve_all.
-    * eapply cmp_ulvl_instance_impl'; eauto.
+  - inversion 1; subst. eapply eq_Case.
+    4: { eapply eq_case_ctxs_impl; [exact X0|exact X2| |eassumption].
+         intros x h y; eapply h; eauto. }
+    all: unfold eq_predicate, eq_branches, eq_branch in *; eauto; solve_all.
+    * eapply cmp_global_instance_impl_same_napp; eauto.
   - inversion 1; subst; constructor.
     eapply All2_impl'; tea.
     eapply All_impl; eauto.
@@ -1141,7 +1246,8 @@ Instance eq_term_upto_univ_empty_impl Σ cmp_ulvl cmp_ulvl' cmp_sort cmp_sort' p
   subrelation (eq_term_upto_univ_napp empty_global_env cmp_ulvl cmp_sort pb napp) (eq_term_upto_univ_napp Σ cmp_ulvl' cmp_sort' pb' napp').
 Proof.
   intros univ_sub_conv univ_sub_pb sort_sub_conv sort_sub_pb t t'.
-  induction t in napp, napp', pb, pb', univ_sub_pb, sort_sub_pb, t' |- * using term_forall_list_ind;
+  induction t in napp, napp', pb, pb', univ_sub_pb, sort_sub_pb, t' |- *
+    using term_forall_list_ind_univ;
     try (inversion 1; subst; constructor;
         eauto using cmp_ulvl_instance_impl'; fail).
   - inversion 1; subst; constructor.
@@ -1151,8 +1257,11 @@ Proof.
     eapply cmp_global_instance_empty_impl. 2:eauto. all:auto.
   - inversion 1; subst; constructor.
     eapply cmp_global_instance_empty_impl. 2:eauto. all:eauto.
-  - inversion 1; subst; constructor; unfold eq_predicate, eq_branches, eq_branch in *; eauto; solve_all.
-    * eapply cmp_ulvl_instance_impl'; eauto.
+  - inversion 1; subst. eapply eq_Case.
+    4: { eapply eq_case_ctxs_impl; [exact X0|exact X2| |eassumption].
+         intros x h y; eapply h; eauto. }
+    all: unfold eq_predicate, eq_branches, eq_branch in *; eauto; solve_all.
+    * eapply cmp_global_instance_empty_impl; eauto.
   - inversion 1; subst; constructor.
     eapply All2_impl'; tea.
     eapply All_impl; eauto.
@@ -1208,8 +1317,10 @@ Proof.
   induction u in n', v, n, k, e, pb |- * using term_forall_list_ind.
   all: dependent destruction e.
   all: try solve [cbn ; constructor ; try lih ; try assumption; solve_all].
-  - cbn. destruct e as (? & ? & e & ?).
-    constructor; unfold eq_predicate, eq_branches, eq_branch in *; simpl; !!solve_all.
+  - cbn. eapply eq_Case.
+    4: { destruct e2 as [ep eb]; split; [exact ep|]. solve_all. }
+    all: clear e2; destruct e as (? & ? & e & ?).
+    all: unfold eq_predicate, eq_branches, eq_branch in *; simpl; !!solve_all.
     * rewrite -?(All2_length e).
       eapply hh; eauto.
     * rewrite (All2_length hh3). now eapply hh2.
@@ -1302,9 +1413,11 @@ Proof.
         constructor.
     + constructor.
   - cbn. constructor. solve_all.
-  - cbn.
-    destruct e as (? & ? & e & ?).
-    constructor ; unfold eq_predicate, eq_branches, eq_branch in *; simpl; try sih ; solve_all.
+  - cbn. eapply eq_Case.
+    4: { destruct e1 as [ep eb]; split; [exact ep|]. solve_all. }
+    all: clear e1; destruct e as (? & ? & e & ?).
+    all: unfold eq_predicate, eq_branches, eq_branch in *; simpl; try sih;
+      solve_all.
     * rewrite -(All2_length e). eapply e2; eauto.
     * rewrite (All2_length a0). now eapply b0.
   - cbn. constructor ; try sih ; eauto.
@@ -1591,6 +1704,23 @@ Lemma eq_context_upto_refl Σ cmp_ulvl cmp_sort pb :
   RelationClasses.Reflexive (cmp_sort pb) ->
   Reflexive (eq_context_upto Σ cmp_ulvl cmp_sort pb).
 Proof. exact _. Qed.
+
+(** Pattern matchings with the same instance and stored contexts have
+    related instantiated contexts. *)
+Lemma eq_case_ctxs_refl_gen Σ cmp_ulvl cmp_univ p p' brs brs' :
+  RelationClasses.Reflexive (cmp_ulvl Conv) ->
+  RelationClasses.Reflexive (cmp_univ Conv) ->
+  pcontext p = pcontext p' -> puinst p = puinst p' ->
+  All2 (fun br br' => bcontext br = bcontext br') brs brs' ->
+  eq_case_ctxs
+    (fun pb t t' => eq_term_upto_univ Σ cmp_ulvl cmp_univ pb t t')
+    p p' brs brs'.
+Proof.
+  intros hu hs hc hi hb. split.
+  - rewrite hc hi. now apply eq_context_upto_refl.
+  - eapply All2_impl; tea. cbn. intros br br' ->. rewrite hi.
+    now apply eq_context_upto_refl.
+Qed.
 
 Lemma eq_context_upto_sym Σ cmp_ulvl cmp_sort pb :
   RelationClasses.Symmetric (cmp_ulvl Conv) ->
@@ -1899,6 +2029,33 @@ Proof.
   now apply cmp_ulvl_instance_variance_flip.
 Qed.
 
+Lemma onctx_eq_ctx_flip P ctx ctx' cmp_term cmp_term' pb pb' :
+  onctx P ctx ->
+  (forall x, P x -> forall y, cmp_term Conv x y -> cmp_term' Conv y x) ->
+  (forall x, P x -> forall y, cmp_term pb x y -> cmp_term' pb' y x) ->
+  eq_context_gen cmp_term pb ctx ctx' ->
+  eq_context_gen cmp_term' pb' ctx' ctx.
+Proof.
+  intros onc HP HP' H1.
+  induction H1; depelim onc; constructor; intuition auto; simpl in *.
+  destruct p; depelim o; constructor; eauto; now symmetry.
+Qed.
+
+Lemma eq_case_ctxs_flip P cmp_term cmp_term' p p' brs brs' :
+  (forall u, onctx P (pcontext p)@[u]) ->
+  All (fun br => forall u, onctx P (bcontext br)@[u]) brs ->
+  (forall x, P x -> forall y, cmp_term Conv x y -> cmp_term' Conv y x) ->
+  eq_case_ctxs cmp_term p p' brs brs' ->
+  eq_case_ctxs cmp_term' p' p brs' brs.
+Proof.
+  intros onp onbrs HP [ep ebrs]; split.
+  - eapply onctx_eq_ctx_flip; [exact (onp _)|exact HP|exact HP|exact ep].
+  - eapply All2_sym.
+    eapply All2_All_mix_left in ebrs; [|exact onbrs].
+    eapply All2_impl; tea. cbn. intros br br' [h hc].
+    eapply onctx_eq_ctx_flip; [exact (h _)|exact HP|exact HP|exact hc].
+Qed.
+
 Lemma eq_term_upto_univ_napp_flip Σ cmp_ulvl cmp_ulvl' cmp_sort cmp_sort' pb pb' napp u v :
   RelationClasses.subrelation (cmp_ulvl Conv) (flip (cmp_ulvl' Conv)) ->
   RelationClasses.subrelation (cmp_ulvl pb) (flip (cmp_ulvl' pb')) ->
@@ -1908,7 +2065,8 @@ Lemma eq_term_upto_univ_napp_flip Σ cmp_ulvl cmp_ulvl' cmp_sort cmp_sort' pb pb
   eq_term_upto_univ_napp Σ cmp_ulvl' cmp_sort' pb' napp v u.
 Proof.
   intros univ_sub_conv univ_sub_pb sort_sub_conv sort_sub_pb.
-  induction u in napp, pb, pb', univ_sub_pb, sort_sub_pb, v |- * using term_forall_list_ind;
+  induction u in napp, pb, pb', univ_sub_pb, sort_sub_pb, v |- *
+    using term_forall_list_ind_univ;
     try (inversion 1; subst; constructor;
          eauto using cmp_ulvl_instance_flip; try (symmetry; assumption); fail).
   - inversion 1; subst; constructor.
@@ -1919,10 +2077,13 @@ Proof.
     eapply cmp_global_instance_flip. 3:eauto. all:auto.
   - inversion 1; subst; constructor.
     eapply cmp_global_instance_flip. 3:eauto. all:eauto.
-  - inversion 1; subst; constructor; unfold eq_predicate, eq_branches, eq_branch in *; eauto.
-    solve_all.
+  - inversion 1; subst. eapply eq_Case.
+    4: { eapply eq_case_ctxs_flip; [exact X0|exact X2| |eassumption].
+         intros x h y; eapply h; eauto. }
+    all: unfold eq_predicate, eq_branches, eq_branch in *; eauto.
+    all: solve_all.
     * apply All2_sym; solve_all.
-    * eapply cmp_ulvl_instance_flip; eauto.
+    * case_napp_eq. eapply cmp_global_instance_flip. 3: eauto. all: auto.
     * symmetry. solve_all.
     * apply All2_sym. solve_all. symmetry. solve_all.
   - inversion 1; subst; constructor.

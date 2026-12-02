@@ -269,11 +269,62 @@ Proof.
   all: assumption.
 Defined.
 
+Lemma nl_subst_instance :
+  forall u b,
+    nl (subst_instance u b) = subst_instance u (nl b).
+Proof.
+  intros u b.
+  rewrite /subst_instance /=.
+  induction b using term_forall_list_ind.
+  all: try (simpl ; rewrite ?IHb ?IHb1 ?IHb2 ?IHb3 ; reflexivity).
+  - simpl. f_equal. rename X into H; induction H.
+    + reflexivity.
+    + simpl. rewrite p IHAll. reflexivity.
+  - simpl. rewrite IHb. f_equal.
+    * unfold nl_predicate, map_predicate. simpl. f_equal; solve_all.
+    * induction X0.
+      + reflexivity.
+      + simpl. f_equal.
+        ++ destruct x. simpl in *. unfold nl_branch, map_branch.
+          simpl. f_equal; solve_all.
+        ++ apply IHX0.
+  - simpl. f_equal. induction X ; try reflexivity.
+    simpl. rewrite IHX. f_equal.
+    destruct p as [h1 h2].
+    destruct x. simpl in *.
+    unfold map_def, map_def_anon. cbn.
+    rewrite h1 h2. reflexivity.
+  - simpl. f_equal. induction X ; try reflexivity.
+    simpl. rewrite IHX. f_equal.
+    destruct p as [h1 h2].
+    destruct x. simpl in *.
+    unfold map_def, map_def_anon. cbn.
+    rewrite h1 h2. reflexivity.
+  - simpl. f_equal. solve_all.
+Qed.
+
+Lemma nlctx_subst_instance :
+  forall u Γ,
+    nlctx (subst_instance u Γ) = subst_instance u (nlctx Γ).
+Proof.
+  intros u Γ.
+  rewrite /subst_instance /=.
+  induction Γ as [| [na [b|] B] Δ ih] in Γ |- *; rewrite /= ?subst_context_snoc /snoc /=
+    /map_decl.
+  - reflexivity.
+  - f_equal; auto.
+    rewrite /subst_decl /map_decl /= /map_decl_anon /=; repeat f_equal;
+    now rewrite nl_subst_instance.
+  - f_equal; [|apply ih].
+    rewrite /subst_decl /map_decl /= /map_decl_anon /=; repeat f_equal;
+    now rewrite nl_subst_instance.
+Qed.
+
 Lemma nl_eq_term_upto_univ Σ cmp_universe cmp_sort pb napp t t' :
     eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp t t' ->
     eq_term_upto_univ_napp (nl_global_env Σ) cmp_universe cmp_sort pb napp (nl t) (nl t').
 Proof.
-  induction t in napp, pb, t' |- * using term_forall_list_ind; intro e.
+  induction t in napp, pb, t' |- * using term_forall_list_ind_univ; intro e.
   all: dependent destruction e.
   all: simpl.
   all: try solve [ econstructor ; eauto ].
@@ -286,12 +337,34 @@ Proof.
   - econstructor; eauto.
     + red. destruct e; intuition auto; simpl.
       * solve_all.
+      * rewrite /case_napp /= length_map. now eapply cmp_global_instance_nl.
       * eapply eq_context_nl_IH; tea.
       * solve_all.
     + unfold eq_branches in *. solve_all. unfold eq_branch in *.
       intuition auto; simpl.
       * eapply eq_context_nl_IH; tea.
       * solve_all.
+    + have hnl : forall ctx ctx', onctx (fun t0 : term =>
+         forall (pb0 : conv_pb) (napp0 : nat) (t' : term),
+         eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb0 napp0 t0 t' ->
+         eq_term_upto_univ_napp (nl_global_env Σ) cmp_universe cmp_sort
+           pb0 napp0 (nl t0) (nl t')) ctx ->
+        eq_context_gen (fun pb0 t t' =>
+          eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb0 0 t t')
+          Conv ctx ctx' ->
+        eq_context_gen (fun pb0 t t' =>
+          eq_term_upto_univ_napp (nl_global_env Σ) cmp_universe cmp_sort
+            pb0 0 t t') Conv (nlctx ctx) (nlctx ctx').
+      { intros ctx ctx' onc ec.
+        induction ec in onc |- *; depelim onc; cbn; constructor; auto.
+        destruct o as [hty hb]; destruct p0; cbn in *; constructor; auto. }
+      destruct e2 as [ep eb]; split.
+      * have h := hnl _ _ (X0 (puinst p)) ep.
+        rewrite !nlctx_subst_instance in h. exact h.
+      * eapply All2_map. eapply All2_All_mix_left in eb; [|exact X2].
+        eapply All2_impl; tea. cbn. intros br br' [h ec].
+        have h' := hnl _ _ (h (puinst p)) ec.
+        rewrite !nlctx_subst_instance in h'. exact h'.
   - econstructor; eauto. unfold eq_mfixpoint in *.
     solve_all.
   - econstructor; eauto. unfold eq_mfixpoint in *.
@@ -526,39 +599,6 @@ Proof.
   - simpl. f_equal. apply ih.
 Qed.
 
-Lemma nl_subst_instance :
-  forall u b,
-    nl (subst_instance u b) = subst_instance u (nl b).
-Proof.
-  intros u b.
-  rewrite /subst_instance /=.
-  induction b using term_forall_list_ind.
-  all: try (simpl ; rewrite ?IHb ?IHb1 ?IHb2 ?IHb3 ; reflexivity).
-  - simpl. f_equal. rename X into H; induction H.
-    + reflexivity.
-    + simpl. rewrite p IHAll. reflexivity.
-  - simpl. rewrite IHb. f_equal.
-    * unfold nl_predicate, map_predicate. simpl. f_equal; solve_all.
-    * induction X0.
-      + reflexivity.
-      + simpl. f_equal.
-        ++ destruct x. simpl in *. unfold nl_branch, map_branch.
-          simpl. f_equal; solve_all.
-        ++ apply IHX0.
-  - simpl. f_equal. induction X ; try reflexivity.
-    simpl. rewrite IHX. f_equal.
-    destruct p as [h1 h2].
-    destruct x. simpl in *.
-    unfold map_def, map_def_anon. cbn.
-    rewrite h1 h2. reflexivity.
-  - simpl. f_equal. induction X ; try reflexivity.
-    simpl. rewrite IHX. f_equal.
-    destruct p as [h1 h2].
-    destruct x. simpl in *.
-    unfold map_def, map_def_anon. cbn.
-    rewrite h1 h2. reflexivity.
-  - simpl. f_equal. solve_all.
-Qed.
 
 Lemma context_position_nlctx :
   forall Γ,
@@ -838,22 +878,6 @@ Proof.
     all: apply IHindctx.
 Qed.
 
-Lemma nlctx_subst_instance :
-  forall u Γ,
-    nlctx (subst_instance u Γ) = subst_instance u (nlctx Γ).
-Proof.
-  intros u Γ.
-  rewrite /subst_instance /=.
-  induction Γ as [| [na [b|] B] Δ ih] in Γ |- *; rewrite /= ?subst_context_snoc /snoc /=
-    /map_decl.
-  - reflexivity.
-  - f_equal; auto.
-    rewrite /subst_decl /map_decl /= /map_decl_anon /=; repeat f_equal;
-    now rewrite nl_subst_instance.
-  - f_equal; [|apply ih].
-    rewrite /subst_decl /map_decl /= /map_decl_anon /=; repeat f_equal;
-    now rewrite nl_subst_instance.
-Qed.
 
 Lemma nlctx_subst_context :
   forall s k Γ,

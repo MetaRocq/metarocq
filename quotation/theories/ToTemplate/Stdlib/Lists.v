@@ -1,3 +1,4 @@
+From Stdlib Require Import Lia.
 From Stdlib Require Import Lists.List.
 From Stdlib Require Import Lists.ListDec.
 From MetaRocq.Utils Require Import ReflectEq.
@@ -21,6 +22,20 @@ Proof.
   induction ls as [|a ls IH].
   all: adjust_ground_quotable_by_econstructor_inversion ().
 Defined.
+
+Lemma Forall_seq_le_iff {P : nat -> Prop} {k} :
+  Forall P (seq 0 (S k)) <-> (forall j, j <= k -> P j).
+Proof.
+  rewrite Forall_forall.
+  split; intros h j hj; apply h.
+  - apply in_seq. lia.
+  - apply in_seq in hj. lia.
+Qed.
+
+#[export] Instance quote_forall_le {P : nat -> Prop} {k}
+  {qP : quotation_of P} {quoteP : forall j, ground_quotable (P j)}
+  : ground_quotable (forall j, j <= k -> P j)
+  := ground_quotable_of_iff (@Forall_seq_le_iff P k).
 #[export] Instance quote_Forall2 {A B R lsA lsB} {qA : quotation_of A} {qB : quotation_of B} {qR : quotation_of R} {quoteA : ground_quotable A} {quoteB : ground_quotable B} {quoteR : forall x y, ground_quotable (R x y:Prop)} : ground_quotable (@Forall2 A B R lsA lsB).
 Proof.
   revert lsB; induction lsA as [|a lsA IH], lsB as [|b lsB].

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="400" viewBox="0 0 760 400" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1f2328"/>
+    </marker>
+  </defs>
+
+  <!-- card -->
+  <rect x="1" y="1" width="758" height="398" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+
+  <text x="380" y="34" text-anchor="middle" font-size="16" font-weight="600" fill="#1f2328">red1_eq_term_upto_univ_l fails with case instances compared by variance</text>
+  <text x="380" y="56" text-anchor="middle" font-size="12" fill="#57606a">Σ ∋ Cumulative Inductive I@{*i} : Set := C : I    (i irrelevant)</text>
+
+  <!-- top-left term t -->
+  <rect x="30" y="78" width="290" height="70" rx="8" fill="#f6f8fa" stroke="#8c959f"/>
+  <text x="42" y="98" font-size="12" font-weight="600" fill="#57606a">t</text>
+  <text x="58" y="117" font-family="Menlo, Consolas, monospace" font-size="13" fill="#1f2328">match C with@{u}</text>
+  <text x="58" y="137" font-family="Menlo, Consolas, monospace" font-size="13" fill="#1f2328">| C (x := Type@{i}) ⇒ x end</text>
+
+  <!-- top-right term t' -->
+  <rect x="440" y="78" width="290" height="70" rx="8" fill="#f6f8fa" stroke="#8c959f"/>
+  <text x="452" y="98" font-size="12" font-weight="600" fill="#57606a">t′</text>
+  <text x="468" y="117" font-family="Menlo, Consolas, monospace" font-size="13" fill="#1f2328">match C with@{u′}</text>
+  <text x="468" y="137" font-family="Menlo, Consolas, monospace" font-size="13" fill="#1f2328">| C (x := Type@{i}) ⇒ x end</text>
+
+  <!-- top edge: eq_term holds -->
+  <line x1="322" y1="113" x2="438" y2="113" stroke="#1a7f37" stroke-width="2.5"/>
+  <text x="380" y="104" text-anchor="middle" font-size="14" font-weight="600" fill="#1a7f37">≡ eq_term</text>
+  <text x="380" y="131" text-anchor="middle" font-size="11" fill="#1a7f37">i irrelevant:</text>
+  <text x="380" y="145" text-anchor="middle" font-size="11" fill="#1a7f37">u, u′ unconstrained</text>
+
+  <!-- left iota arrow -->
+  <line x1="175" y1="150" x2="175" y2="262" stroke="#1f2328" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="187" y="196" font-size="13" font-weight="600" fill="#1f2328">iota</text>
+  <text x="187" y="213" font-size="11" fill="#57606a">expands the stored</text>
+  <text x="187" y="227" font-size="11" fill="#57606a">bcontext@[u]</text>
+
+  <!-- right iota arrow -->
+  <line x1="585" y1="150" x2="585" y2="262" stroke="#1f2328" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="573" y="196" text-anchor="end" font-size="13" font-weight="600" fill="#1f2328">iota</text>
+  <text x="573" y="213" text-anchor="end" font-size="11" fill="#57606a">expands the stored</text>
+  <text x="573" y="227" text-anchor="end" font-size="11" fill="#57606a">bcontext@[u′]</text>
+
+  <!-- bottom-left reduct -->
+  <rect x="85" y="266" width="180" height="44" rx="8" fill="#f6f8fa" stroke="#8c959f"/>
+  <text x="175" y="293" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" fill="#1f2328">Type@{u}</text>
+
+  <!-- bottom-right reduct -->
+  <rect x="495" y="266" width="180" height="44" rx="8" fill="#f6f8fa" stroke="#8c959f"/>
+  <text x="585" y="293" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="14" fill="#1f2328">Type@{u′}</text>
+
+  <!-- bottom edge: fails -->
+  <line x1="267" y1="288" x2="493" y2="288" stroke="#cf222e" stroke-width="2.5" stroke-dasharray="8 6"/>
+  <circle cx="380" cy="288" r="12" fill="#ffffff" stroke="#cf222e" stroke-width="2"/>
+  <text x="380" y="293" text-anchor="middle" font-size="14" font-weight="700" fill="#cf222e">✗</text>
+  <text x="380" y="321" text-anchor="middle" font-size="12" fill="#cf222e">sorts are compared, not variance:</text>
+  <text x="380" y="336" text-anchor="middle" font-size="12" fill="#cf222e">eq_term needs u = u′</text>
+
+  <text x="380" y="372" text-anchor="middle" font-size="12" fill="#57606a">t′ has no reduct eq_term to Type@{u}: the square cannot be closed when u ≠ u′.</text>
+</svg>

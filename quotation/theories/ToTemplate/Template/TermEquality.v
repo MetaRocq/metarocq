@@ -36,6 +36,20 @@ End with_R.
 #[export] Instance quote_compare_decls {d d'} : ground_quotable (@eq_decl_upto_names d d')
   := ltac:(destruct 1; exact _).
 
+#[export] Instance quote_eq_decl_gen {cmp d d'} {qc : quotation_of cmp}
+  {quoteP : forall x y, ground_quotable (cmp x y)}
+  : ground_quotable (@eq_decl_gen cmp d d')
+  := ltac:(destruct 1; exact _).
+
+#[export] Instance quote_eq_case_univs {Σ ind napp u u'}
+  {cmp_ulvl : conv_pb -> UnivLvl.t -> UnivLvl.t -> Prop}
+  {cmp : term -> term -> Type}
+  {qRe : quotation_of cmp_ulvl}
+  {quoteRe : forall pb x y, ground_quotable (cmp_ulvl pb x y)}
+  {qc : quotation_of cmp} {quoteP : forall x y, ground_quotable (cmp x y)}
+  : ground_quotable (@eq_case_univs Σ cmp_ulvl cmp ind napp u u')
+  := ltac:(destruct 1; exact _).
+
 #[export] Instance quote_eq_term_upto_univ_napp
  {cmp_ulvl : conv_pb -> UnivLvl.t -> UnivLvl.t -> Prop}
  {cmp_univ : conv_pb -> Universe.t -> Universe.t -> Prop}

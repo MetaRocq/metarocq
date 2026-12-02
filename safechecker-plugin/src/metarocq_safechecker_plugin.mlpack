@@ -47,6 +47,7 @@ PCUICWfEnvImpl
 PCUICSafeReduce
 PCUICSafeConversion
 PCUICTypeChecker
+PCUICNestedPositivity
 PCUICSafeChecker
 SafeTemplateChecker
 Extraction

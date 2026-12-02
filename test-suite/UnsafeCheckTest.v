@@ -20,11 +20,7 @@ Set MetaRocq Quote Reduce Fix Types.
 (** [BenchCheck -unsafe c] runs [UnsafeCheck] and [RocqCheck] on [c] and its
     dependencies, and prints their statistics, timings and memory use. *)
 MetaRocq BenchCheck -unsafe color.palette.
-
-(** These depend on Stdlib.micromega.ZMicromega.ZArithProof, a nested
-    inductive type, through lia: they need the positivity of nested
-    inductive types. *)
-Fail MetaRocq BenchCheck -unsafe color.main.
-Fail MetaRocq BenchCheck -unsafe vs.main.
-Fail MetaRocq BenchCheck -unsafe polynomials.correctness_classical.
-Fail MetaRocq BenchCheck -unsafe polynomials.neg_involutive.
+MetaRocq BenchCheck -unsafe color.main.
+MetaRocq BenchCheck -unsafe vs.main.
+MetaRocq BenchCheck -unsafe polynomials.correctness_classical.
+MetaRocq BenchCheck -unsafe polynomials.neg_involutive.

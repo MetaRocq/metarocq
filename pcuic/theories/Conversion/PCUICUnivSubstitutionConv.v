@@ -202,10 +202,31 @@ Proof.
   induction t in napp, pb, hsubst_sort_pb |- * using term_forall_list_ind; intros u1 u2 hu.
   all: cbn; try constructor; eauto using subst_equal_inst_inst, subst_equal_inst_global_inst.
   all: solve_all; unfold eq_predicate, eq_branches, eq_branch, eq_mfixpoint in *.
-  all: try eapply All2_map, All_All2; tea; cbn; intros; rdest; eauto using subst_equal_inst_inst.
+  all: try eapply All2_map, All_All2; tea; cbn; intros; rdest;
+    eauto using subst_equal_inst_inst, subst_equal_inst_global_inst.
   - solve_all.
   - reflexivity.
   - reflexivity.
+  - have hi : cmp_ulvl_instance (cmp_universe Conv)
+      (puinst p)@[u1] (puinst p)@[u2].
+    { now eapply subst_equal_inst_inst. }
+    have hctx : forall ctx, onctx (fun t : term =>
+       forall (pb : conv_pb) (napp : nat),
+       SubstUnivPreserving (cmp_universe Conv) (cmp_sort pb) ->
+       forall u1 u2 : Instance.t,
+       cmp_ulvl_instance (cmp_universe Conv) u1 u2 ->
+       eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp
+         t@[u1] t@[u2]) ctx ->
+      eq_context_gen (fun pb0 t t' =>
+        eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb0 0 t t') Conv
+        ctx@[(puinst p)@[u1]] ctx@[(puinst p)@[u2]].
+    { intros ctx onc.
+      induction onc as [|[na [b|] ty] ctx [hty hb] onc IH]; cbn;
+        constructor; auto.
+      all: cbn in *; constructor; cbn; auto; try reflexivity. }
+    split; cbn; [now apply hctx|].
+    eapply All2_map, All_All2; [exact X0|]. intros br [onb _]. cbn.
+    now apply hctx.
   - destruct p as [? []]; try now constructor.
     destruct X as (hty & hdef & harr).
     constructor; cbn; eauto. solve_all.
@@ -1113,20 +1134,50 @@ Proof.
   specialize (hsort _ _ _ HH).
   specialize (hsort2 _ _ _ HH).
   clear HH. cbn in huniverse, huniverse2, hsort, hsort2.
-  induction t in napp, pb, huniverse2, hsort2, t' |- * using term_forall_list_ind;
+  induction t in napp, pb, huniverse2, hsort2, t' |- *
+    using term_forall_list_ind_univ;
     inversion 1; subst; cbn; constructor;
       eauto using precompose_subst_instance__2, cmp_ulvl_instance_impl'.
   all: unfold eq_predicate, eq_branches, eq_branch, eq_mfixpoint in *.
-  all: try (apply All2_map; eapply All2_impl'; tea;
-    eapply All_impl; eauto; cbn; intros; aa).
+  all: try solve [apply All2_map; eapply All2_impl'; tea;
+    eapply All_impl; eauto; cbn; intros; aa].
+  all: try solve [apply All2_map; eapply All2_impl'; [eassumption|];
+    eapply All_impl; [exact X1|]; cbn; intros; aa].
   - eapply precompose_subst_instance_global__2.
     eapply cmp_global_instance_impl_same_napp; eauto.
   - eapply precompose_subst_instance_global__2.
     eapply cmp_global_instance_impl_same_napp; eauto.
-  - destruct X2 as [? [? [? ?]]].
+  - destruct X4 as [? [? [? ?]]].
     repeat split; simpl; eauto; solve_all.
-    * eapply precompose_subst_instance.
-      eapply cmp_ulvl_instance_impl; eauto.
+    * eapply precompose_subst_instance_global__2.
+      eapply cmp_global_instance_impl_same_napp; eauto.
+  - have hctx : forall ctx ctx', onctx (fun t1 : term =>
+       forall (pb0 : conv_pb) (napp0 : nat),
+       subrelation (cmp_ulvl φ pb0)
+         (fun x y : UnivLvl.t => cmp_ulvl φ' pb0 x@[u] y@[u]) ->
+       subrelation (cmp_univ φ pb0)
+         (fun x y : Universe.t => cmp_univ φ' pb0 x@[u] y@[u]) ->
+       forall t' : term,
+       eq_term_upto_univ_napp Σ (cmp_ulvl φ) (cmp_univ φ) pb0 napp0
+         t1 t' ->
+       eq_term_upto_univ_napp Σ (cmp_ulvl φ') (cmp_univ φ') pb0 napp0
+         t1@[u] t'@[u]) ctx ->
+      eq_context_gen (fun pb0 t t' =>
+        eq_term_upto_univ_napp Σ (cmp_ulvl φ) (cmp_univ φ) pb0 0 t t')
+        Conv ctx ctx' ->
+      eq_context_gen (fun pb0 t t' =>
+        eq_term_upto_univ_napp Σ (cmp_ulvl φ') (cmp_univ φ') pb0 0 t t')
+        Conv ctx@[u] ctx'@[u].
+    { intros ctx ctx' onc e.
+      induction e in onc |- *; depelim onc; cbn; constructor; auto.
+      destruct o as [hty hb]; destruct p0; cbn in *; constructor; auto. }
+    destruct X7 as [ep eb]; split.
+    + have h := hctx _ _ (X0 (puinst p)) ep.
+      rewrite !subst_instance_two_context in h. exact h.
+    + eapply All2_map. eapply All2_All_mix_left in eb; [|exact X2].
+      eapply All2_impl; tea. cbn. intros br br' [h e].
+      have h' := hctx _ _ (h (puinst p)) e.
+      rewrite !subst_instance_two_context in h'. exact h'.
   - destruct p as [? []]; depelim X1; try now constructor.
     destruct X as (hty & hdef & harr).
     constructor; cbn; eauto; solve_all.

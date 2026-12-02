@@ -770,7 +770,7 @@ Proof using Type.
     [× red Σ Γ T@[u] nf, red Σ Γ T@[u'] nf' & eq_term_prop Σ 0 nf nf']).
   { destruct X as [nf [nf' [r r' e]]]. exists nf, nf'. split; try constructor; auto; fvs. }
   eexists _, _; split; intuition auto. clear clΓ clT.
-  induction T using PCUICInduction.term_forall_list_ind; cbn; intros;
+  induction T using PCUICInduction.term_forall_list_ind_univ; cbn; intros;
     try solve [constructor; eauto; solve_all].
   - cbn. constructor.
     destructu s; split; reflexivity.
@@ -780,12 +780,28 @@ Proof using Type.
   - constructor. now eapply cmp_True_subst_instance.
   - constructor. now eapply cmp_instance_opt_variance, cmp_True_subst_instance.
   - constructor. now eapply cmp_instance_opt_variance, cmp_True_subst_instance.
-  - cbn. constructor. splits; simpl; solve_all.
-    eapply cmp_True_subst_instance; tea. reflexivity.
+  - have hctx : forall ctx,
+      onctx (fun T0 => eq_term_prop Σ 0 T0@[u] T0@[u']) ctx ->
+      eq_context_gen (fun pb0 t t' => eq_term_upto_univ_napp Σ
+        (fun _ _ _ => True) (fun _ => eq_univ_prop) pb0 0 t t') Conv
+        ctx@[u] ctx@[u'].
+    { intros ctx onc.
+      induction onc as [|[na [b|] ty] ctx [hb hty] onc IH]; cbn;
+        [constructor| |].
+      all: constructor; [exact IH|]; unfold map_decl; cbn.
+      all: [> econstructor 2 | econstructor 1]; cbn; try reflexivity; tea. }
+    cbn. constructor. splits; simpl; solve_all.
+    eapply cmp_instance_opt_variance, cmp_True_subst_instance; tea. reflexivity.
     apply IHT.
     eapply All2_map.
-    eapply All_All2; tea. cbn. unfold eq_branch.
+    eapply All_All2; [exact X1|]. cbn. unfold eq_branch.
     intuition auto. rewrite /id. reflexivity.
+    split.
+    + have h := hctx _ (X0 (puinst p)).
+      rewrite !subst_instance_two_context in h. exact h.
+    + eapply All2_map, All_All2; [exact X2|]. intros br h0. cbn.
+      have h := hctx _ (h0 (puinst p)).
+      rewrite !subst_instance_two_context in h. exact h.
   - constructor. unfold eq_mfixpoint.
     eapply All2_map. eapply All_All2; tea.
     cbn. intros d [].
@@ -890,6 +906,28 @@ Lemma cumul_prop_mkApps {Σ Γ f args f' args'} {wfΣ : wf_ext Σ} :
   is_open_term Γ f ->
   is_open_term Γ f' ->
   eq_term Σ.1 Σ f f' ->
+  All2 (cumul_prop Σ Γ) args args' ->
+  Σ ;;; Γ |- mkApps f args ~~ mkApps f' args'.
+Proof using Type Hcf cf.
+  intros clΓ clf clf' eq eq'.
+  eapply cumul_prop_alt.
+  eapply cumul_prop_args in eq' as (nf & nf' & [redl redr eq']).
+  exists (mkApps f nf), (mkApps f' nf'); split.
+  - eapply closed_red_mkApps; auto.
+  - eapply closed_red_mkApps; auto.
+  - eapply eq_term_upto_univ_mkApps.
+    eapply eq_term_upto_univ_impl.
+    6:eapply eq. 5: lia.
+    all: tc.
+    auto.
+Qed.
+
+(** The heads only need to be equal up to universes and Prop. *)
+Lemma cumul_prop_mkApps_prop {Σ Γ f args f' args'} {wfΣ : wf_ext Σ} :
+  is_closed_context Γ ->
+  is_open_term Γ f ->
+  is_open_term Γ f' ->
+  eq_term_prop Σ.1 0 f f' ->
   All2 (cumul_prop Σ Γ) args args' ->
   Σ ;;; Γ |- mkApps f args ~~ mkApps f' args'.
 Proof using Type Hcf cf.
@@ -1138,19 +1176,29 @@ Proof using Type Hcf cf.
     eapply cumul_prop_sym => //.
     destruct e as [eqpars [eqinst [eqpctx eqpret]]].
     rewrite /ptm.
-    eapply cumul_prop_mkApps => //. fvs.
+    eapply cumul_prop_mkApps_prop => //. fvs.
     { eapply cumul_prop_is_open in cum as [].
       rewrite on_free_vars_mkApps in i0.
       move/andP: i0 => [] //. }
     { now eapply type_it_mkLambda_or_LetIn, subject_is_open_term in pret. }
-    { eapply PCUICEquality.eq_term_upto_univ_it_mkLambda_or_LetIn => //. tc.
+    { eapply PCUICEquality.eq_term_upto_univ_it_mkLambda_or_LetIn; tc.
+      2: now eapply eq_term_eq_term_prop_impl.
       rewrite /predctx.
       rewrite /case_predicate_context /case_predicate_context_gen.
       rewrite /pre_case_predicate_context_gen /inst_case_context.
       eapply eq_context_upto_names_map2_set_binder_name; tea.
       eapply eq_context_upto_subst_context; tea. 1,2: tc.
-      eapply eq_context_upto_univ_subst_instance; try tc. tas.
-      now eapply All2_rev. }
+      eapply eq_context_upto_univ_subst_instance; try tc.
+      (* Universes are not compared here: the instances only need to have
+         the same length. *)
+      1: { clear -eqinst.
+           unfold cmp_global_instance_gen, cmp_opt_variance in eqinst.
+           destruct global_variance_gen; [| |destruct eqinst as [e|e]].
+           - eapply Forall2_impl; tea. now intros.
+           - now apply Forall2_triv.
+           - eapply Forall2_impl; tea. now intros.
+           - eapply Forall3_Forall2_right; tea. now intros. }
+      eapply All2_rev. solve_all. now eapply eq_term_eq_term_prop_impl. }
     eapply All2_app. 2:(repeat constructor; eauto using eq_term_eq_term_prop_impl).
     eapply cumul_prop_mkApps_Ind_inv in X7 => //.
     eapply All2_app_inv_l in X7 as (?&?&?&?&?).

@@ -313,6 +313,8 @@ Section Typecheck.
       pose proof ht as [? ?]%andb_and; eassumption.
     - destruct hu as [? hu]. eapply typing_wf_ulvls in hu; eauto.
       pose proof hu as [? ?]%andb_and; eassumption.
+    - eapply welltyped_case_ctxs_valid; eauto.
+    - eapply welltyped_case_ctxs_valid; eauto.
   Qed.
   Next Obligation.
     now symmetry in Hc; eapply isconv_term_sound in Hc.

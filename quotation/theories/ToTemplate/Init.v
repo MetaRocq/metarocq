@@ -529,32 +529,42 @@ Polymorphic Definition tmMakeQuotationOfConstants_gen@{d t u _T _above_u'} {debu
                       end
                  | IndRef ind
                    => let '{| inductive_mind := r |} := ind in
-                      match make_qname r with
-                      | None => tmDebugSkipGR r
-                      | Some qname
-                        => inst <- (univs <- tmQuoteInductiveUniverses r;;
-                                    match univs with
-                                    | Monomorphic_ctx => tmReturn ([] : Instance.t)
-                                    | (Polymorphic_ctx (univs, constraints)) as ctx
-                                      => _ <- warn_bad_ctx r ctx;;
-                                         tmReturn ([] : Instance.t)
-                                    end);;
-                           let c := tInd ind inst in
-                           _ <- tmDebugMsg "tmMakeQuotationOfConstants_gen: tmUnquote";;
-                           '{| my_projT1 := cty ; my_projT2 := cv |} <- tmUnquote c;;
-                           _ <- tmDebugMsg "tmMakeQuotationOfConstants_gen: tmUnquote done";;
-                           let tmcty := tmRetypeRelaxSetInCodomain@{t t u} qname cty in
-                           _ <- tmDebugPrint tmcty;;
-                           cty <- tmcty;;
-                           let tmcv := tmObj_magic (B:=cty) cv in
-                           _ <- tmDebugPrint tmcv;;
-                           cv <- tmcv;;
-                           let ty := @inductive_quotation_of cty cv in
-                           let v : ty := {| qinductive := ind ; qinst := inst |} in
-                           def <- make_definition
-                                    (qname, {| my_projT1 := ty ; my_projT2 := v |});;
-                           make_instance def
-                      end
+                      (* [tmQuoteModule] only lists the first inductive of a
+                         mutual block: handle all of them *)
+                      names <- tmQuoteInductiveBodyNames r;;
+                      _ <- monad_map@{_ _ Set _above_u'}
+                        (fun (inm : nat * ident)
+                         => let i := fst inm in
+                            let nm := snd inm in
+                            let ind := {| inductive_mind := r ; inductive_ind := i |} in
+                            match make_qname (fst r, nm) with
+                            | None => tmDebugSkipGR (fst r, nm)
+                            | Some qname
+                              => inst <- (univs <- tmQuoteInductiveUniverses r;;
+                                          match univs with
+                                          | Monomorphic_ctx => tmReturn ([] : Instance.t)
+                                          | (Polymorphic_ctx (univs, constraints)) as ctx
+                                            => _ <- warn_bad_ctx r ctx;;
+                                               tmReturn ([] : Instance.t)
+                                          end);;
+                                 let c := tInd ind inst in
+                                 _ <- tmDebugMsg "tmMakeQuotationOfConstants_gen: tmUnquote";;
+                                 '{| my_projT1 := cty ; my_projT2 := cv |} <- tmUnquote c;;
+                                 _ <- tmDebugMsg "tmMakeQuotationOfConstants_gen: tmUnquote done";;
+                                 let tmcty := tmRetypeRelaxSetInCodomain@{t t u} qname cty in
+                                 _ <- tmDebugPrint tmcty;;
+                                 cty <- tmcty;;
+                                 let tmcv := tmObj_magic (B:=cty) cv in
+                                 _ <- tmDebugPrint tmcv;;
+                                 cv <- tmcv;;
+                                 let ty := @inductive_quotation_of cty cv in
+                                 let v : ty := {| qinductive := ind ; qinst := inst |} in
+                                 def <- make_definition
+                                          (qname, {| my_projT1 := ty ; my_projT2 := v |});;
+                                 make_instance def
+                            end)
+                        (List.combine (List.seq 0 (List.length names)) names);;
+                      ret tt
                  | ConstructRef _ _ | VarRef _ => tmReturn tt
                  end)
              cs;;

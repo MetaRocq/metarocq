@@ -7,6 +7,7 @@ theories/PCUICSafeReduce.v
 theories/PCUICSafeConversion.v
 theories/PCUICWfReduction.v
 theories/PCUICTypeChecker.v
+theories/PCUICNestedPositivity.v
 theories/PCUICSafeChecker.v
 theories/PCUICWfEnvImpl.v
 theories/PCUICSafeRetyping.v

@@ -2,6 +2,7 @@
 
 theories/TemplateToPCUIC.v
 theories/PCUICToTemplate.v
+theories/PCUICStoredContexts.v
 theories/PCUICToTemplateCorrectness.v
 theories/TemplateToPCUICCorrectness.v
 

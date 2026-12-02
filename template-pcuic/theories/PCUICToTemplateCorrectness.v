@@ -17,7 +17,8 @@ From MetaRocq.Template Require Import Ast TypingWf UnivSubst
 Set Warnings "notation-overridden".
 
 From MetaRocq.PCUIC Require Import PCUICEquality.
-From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
+From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate
+  PCUICStoredContexts.
 
 Import MonadNotation.
 
@@ -1445,39 +1446,152 @@ Proof.
   destruct X; cbn; auto.
 Qed.
 
+Lemma trans_lookup_inductive_declared Σ ind mdecl idecl :
+  S.lookup_inductive Σ ind = Some (mdecl, idecl) ->
+  T.declared_inductive (trans_global_env Σ) ind
+    (trans_minductive_body mdecl) (trans_one_ind_body idecl).
+Proof.
+  move/PCUICAst.PCUICLookup.lookup_inductive_declared_gen => H.
+  unshelve eapply Typing.TemplateDeclarationTyping.declared_inductive_from_gen.
+  move:H. intros [].
+  split.
+  - unfold T.declared_minductive,T.declared_minductive_gen,
+           S.declared_minductive,S.declared_minductive_gen in *.
+    now rewrite trans_lookup H.
+  - now apply map_nth_error.
+Qed.
+
+Lemma ctx_terms_subst_instance u Γ Δ :
+  ctx_terms Γ = ctx_terms Δ -> ctx_terms Γ@[u] = ctx_terms Δ@[u].
+Proof.
+  induction Γ in Δ |- *; destruct Δ; cbn; try discriminate; auto.
+  move=> [=] hb ht /IHΓ hr. rewrite hb ht. f_equal. exact hr.
+Qed.
+
+(** The comparison of the stored contexts [A] and [B] of two matches
+    translates to the comparison of the declaration's contexts [A0] and
+    [B0], which have the same terms and the same names. *)
+Lemma trans_eq_ctx_stored {Σ cmp_ulvl cmp_univ}
+  (A B A0 B0 : PCUICEnvironment.context) :
+  ctx_terms A = ctx_terms A0 -> ctx_terms B = ctx_terms B0 ->
+  map decl_name A0 = map decl_name B0 ->
+  onctx (fun t => forall pb napp u, stored_ctxs_ok Σ t ->
+    stored_ctxs_ok Σ u ->
+    PCUICEquality.eq_term_upto_univ_napp Σ cmp_ulvl cmp_univ pb napp t u ->
+    TermEquality.eq_term_upto_univ_napp (trans_global_env Σ) cmp_ulvl
+      cmp_univ pb napp (trans t) (trans u)) A ->
+  test_context (stored_ctxs_ok Σ) A -> test_context (stored_ctxs_ok Σ) B ->
+  eq_context_gen (fun pb0 t t' =>
+    PCUICEquality.eq_term_upto_univ_napp Σ cmp_ulvl cmp_univ pb0 0 t t')
+    Conv A B ->
+  TermEquality.eq_ctx_gen
+    (TermEquality.eq_term_upto_univ_napp (trans_global_env Σ) cmp_ulvl
+      cmp_univ Conv 0) (trans_local A0) (trans_local B0).
+Proof.
+  intros ha hb hn ih oka okb e.
+  induction e in A0, B0, ha, hb, hn, ih, oka, okb |- *;
+    destruct A0, B0; cbn in *; try discriminate; constructor.
+  - injection ha => ha' ht hbd. injection hb => hb' ht' hbd'.
+    injection hn => hn' hna.
+    depelim ih. cbn in oka, okb. rtoProp.
+    rewrite /compare_decls in p.
+    destruct p; cbn in *; destruct o as [ot ob]; cbn in *;
+      rewrite /test_decl /= in H2 H0; rtoProp.
+    all: destruct c as [na0 [b0|] ty0], c0 as [na1 [b1|] ty1];
+      cbn in *; subst; try discriminate.
+    all: rewrite /trans_decl /=.
+    all: try (injection hbd => ?; injection hbd' => ?; subst).
+    all: constructor; [reflexivity|..]; eauto.
+  - injection ha => ha' ht hbd. injection hb => hb' ht' hbd'.
+    injection hn => hn' hna.
+    depelim ih. cbn in oka, okb. rtoProp.
+    eapply IHe; eauto.
+Qed.
+
 Lemma trans_eq_term_upto_univ {cf} Σ cmp_universe cmp_sort pb napp t u :
+    stored_ctxs_ok Σ t -> stored_ctxs_ok Σ u ->
     PCUICEquality.eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp t u ->
     TermEquality.eq_term_upto_univ_napp (trans_global_env Σ) cmp_universe cmp_sort pb napp (trans t) (trans u).
 Proof.
-  intros e.
-  induction t using term_forall_list_ind in pb, napp, u, e |- *.
-  all: invs e; cbn.
-  all: try solve [ constructor ; auto ].
-  all: try solve [
-    repeat constructor ;
-    match goal with
-    | ih : forall Rle u (napp : nat), _ |- _ =>
-      eapply ih ; auto
-    end
-  ].
-  1,6,7: try solve [ constructor; unfold eq_mfixpoint in *; solve_all ].
+  intros ht hu e.
+  induction t using term_forall_list_ind_univ in pb, napp, u, ht, hu, e |- *.
+  all: invs e; cbn in ht, hu |- *; rtoProp.
+  all: try solve [ constructor ; eauto ].
   all: try solve [ constructor; now eapply trans_cmp_global_instance ].
-  - eapply (TermEquality.eq_term_upto_univ_mkApps _ _ _ _ _ _ [_] _ [_]); simpl; eauto.
-  - destruct X1 as [Hpars [Huinst [Hctx Hret]]].
-    destruct X as [IHpars [IHctx IHret]].
-    unfold eq_branches, eq_branch in *.
-    constructor; cbn; auto. solve_all.
-    red in X0.
-    eapply trans_eq_context_gen_eq_binder_annot in Hctx.
+  all: try solve [ constructor; unfold eq_mfixpoint in *; solve_all ].
+  1: eapply (TermEquality.eq_term_upto_univ_mkApps _ _ _ _ _ _ [_] _ [_]);
+    simpl; eauto.
+  2: { depelim X0; cbn in X, ht, hu |- *; rtoProp; try econstructor;
+       intuition eauto; solve_all.
+       repeat (constructor; tas). }
+  (* tCase: the stored contexts are the declaration's, so the comparison
+     of the stored contexts is one of the declaration's contexts. *)
+  destruct X3 as [Hpars [Huinst [Hctx Hret]]].
+  destruct X as [IHpars [IHctx IHret]].
+  destruct X6 as [hpc6 hbr6].
+  unfold eq_branches, eq_branch in *.
+  move: H5; rewrite /stored_case_ok.
+  destruct S.lookup_inductive as [[mdecl idecl]|] eqn:hl => //.
+  move=> /andP [] hpc hbrs.
+  apply eqb_eq in hpc.
+  move: H; rewrite /stored_case_ok hl => /andP [] hpc' hbrs'.
+  apply eqb_eq in hpc'.
+  have hnames : forall (Γ : PCUICEnvironment.context) u u',
+    map decl_name Γ@[u] = map decl_name Γ@[u'].
+  { intros Γ u u'. rewrite /subst_instance /= /SE.subst_instance_context
+      /map_context !map_map. now apply map_ext. }
+  constructor; cbn.
+  - solve_all.
+  - eapply (eq_case_variance _ _ _ _ _ _ _ (trans_minductive_body mdecl)
+      (trans_one_ind_body idecl)).
+    + exact (trans_lookup_inductive_declared _ _ _ _ hl).
+    + rewrite /id !length_map. now apply trans_cmp_global_instance.
+    + rewrite -trans_ind_predicate_context -!trans_subst_instance_ctx /id.
+      eapply trans_eq_ctx_stored.
+      * exact (ctx_terms_subst_instance _ _ _ hpc).
+      * exact (ctx_terms_subst_instance _ _ _ hpc').
+      * apply hnames.
+      * exact (X0 (PCUICAst.puinst p)).
+      * now rewrite test_context_stored_subst_instance.
+      * now rewrite test_context_stored_subst_instance.
+      * exact hpc6.
+    + cbn. eapply All_map.
+      clear -hbrs hbrs' hbr6 X2 H10 H4 hnames.
+      induction (PCUICEnvironment.ind_ctors idecl) in l, brs', hbrs, hbrs',
+        hbr6, X2, H10, H4 |- *; [constructor|].
+      destruct l, brs'; cbn in hbrs, hbrs'; try discriminate.
+      depelim hbr6. depelim X2. cbn in H10, H4. rtoProp.
+      apply eqb_eq in H. apply eqb_eq in H1.
+      constructor; [|eapply IHl0; eauto].
+      cbv beta. rewrite /id -!trans_cstr_branch_context_inst.
+      eapply trans_eq_ctx_stored.
+      * exact (ctx_terms_subst_instance _ _ _ H1).
+      * exact (ctx_terms_subst_instance _ _ _ H).
+      * apply hnames.
+      * exact (a (PCUICAst.puinst p)).
+      * now rewrite test_context_stored_subst_instance.
+      * now rewrite test_context_stored_subst_instance.
+      * exact a0.
+  - eauto.
+  - eapply trans_eq_context_gen_eq_binder_annot in Hctx.
     now rewrite !map_context_trans.
-    red in X0. solve_all_one.
-    eapply trans_eq_context_gen_eq_binder_annot in a.
-    now rewrite !map_context_trans.
-  - depelim X0; cbn in X |- *; try econstructor; intuition eauto; solve_all.
-    repeat (constructor; tas).
+  - eauto.
+  - eapply forallb_All in H10. eapply forallb_All in H4.
+    eapply All2_map, All2_map.
+    eapply All2_All_mix_left in X5; [|exact X1].
+    eapply All2_All_mix_left in X5; [|exact H10].
+    eapply All2_All_mix_right in X5; [|exact H4].
+    eapply All2_impl; [exact X5|]. cbn.
+    intros br br' [[hok [[_ ihb] [heq hb]]] hok'].
+    move/andP: hok => [_ hok]. move/andP: hok' => [_ hok'].
+    split.
+    + eapply trans_eq_context_gen_eq_binder_annot in heq.
+      now rewrite !map_context_trans.
+    + eauto.
 Qed.
 
 Lemma trans_leq_term {cf} Σ ϕ T U :
+  stored_ctxs_ok Σ T -> stored_ctxs_ok Σ U ->
   PCUICEquality.leq_term Σ ϕ T U ->
   TermEquality.leq_term (trans_global_env Σ) ϕ (trans T) (trans U).
 Proof.
@@ -1498,7 +1612,8 @@ Section wtcumul.
   Reserved Notation " Σ ;;; Γ |-- t <= u " (at level 50, Γ, t, u at next level).
 
   Inductive wt_cumul `{checker_flags} (Σ : global_env_ext) (Γ : context) : term -> term -> Type :=
-  | wt_cumul_refl t u : leq_term Σ.1 (global_ext_constraints Σ) t u -> Σ ;;; Γ |-- t <= u
+  | wt_cumul_refl t u : stored_ctxs_ok Σ t -> stored_ctxs_ok Σ u ->
+    leq_term Σ.1 (global_ext_constraints Σ) t u -> Σ ;;; Γ |-- t <= u
   | wt_cumul_red_l t u v : wt_red1 Σ Γ t v -> Σ ;;; Γ |-- v <= u -> Σ ;;; Γ |-- t <= u
   | wt_cumul_red_r t u v : Σ ;;; Γ |-- t <= v -> wt_red1 Σ Γ u v -> Σ ;;; Γ |-- t <= u
   where " Σ ;;; Γ |-- t <= u " := (wt_cumul Σ Γ t u) : type_scope.
@@ -1510,7 +1625,7 @@ Section wtcumul.
   Proof.
     intros ht hu.
     induction 1.
-    - constructor. auto.
+    - constructor; auto; now eapply isType_stored_ctxs_ok.
     - pose proof (isType_red1 ht r).
       econstructor 2.
       econstructor; tea.
@@ -1527,8 +1642,7 @@ Lemma trans_cumul {cf} {Σ : PCUICEnvironment.global_env_ext} {Γ T U} {wfΣ : P
 Proof.
   induction 1.
   - constructor; auto.
-    eapply trans_leq_term in c.
-    now rewrite -trans_global_ext_constraints.
+    eapply trans_leq_term in c; tea.
   - destruct w as [r ht hv].
     apply trans_red1 in r; eauto. 2:destruct ht as (_ & s & hs & _); now eexists.
     econstructor 2; tea.

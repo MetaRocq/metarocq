@@ -14,6 +14,7 @@ bug6.v
 bug7.v
 bug8.v
 case.v
+case_variance.v
 castprop.v
 cofix.v
 cofix_to_lazy.v
@@ -66,4 +67,5 @@ reduce_fix_types.v
 color.v
 polynomials.v
 UnsafeCheckTest.v
+nested_positivity.v
 

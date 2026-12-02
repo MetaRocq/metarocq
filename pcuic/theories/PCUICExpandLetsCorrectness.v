@@ -2280,6 +2280,44 @@ Proof.
   apply (PCUICConfluence.eq_context_extended_subst eqctx).
 Qed.
 
+Lemma onctx_eq_ctx_map P f cmp_term cmp_term' Γ Δ :
+  onctx P Γ ->
+  (forall x, P x -> forall y, cmp_term Conv x y ->
+    cmp_term' Conv (f x) (f y)) ->
+  eq_context_gen cmp_term Conv Γ Δ ->
+  eq_context_gen cmp_term' Conv (map (map_decl f) Γ) (map (map_decl f) Δ).
+Proof.
+  intros onc HP H.
+  induction H; depelim onc; cbn; constructor; eauto.
+  destruct o; depelim p; constructor; cbn in *; auto.
+Qed.
+
+Lemma trans_eq_ctx_inst P cmp_term cmp_term' Γ Δ u u' :
+  onctx P Γ@[u] ->
+  (forall x, P x -> forall y, cmp_term Conv x y ->
+    cmp_term' Conv (trans x) (trans y)) ->
+  eq_context_gen cmp_term Conv Γ@[u] Δ@[u'] ->
+  eq_context_gen cmp_term' Conv (trans_local Γ)@[u] (trans_local Δ)@[u'].
+Proof.
+  intros onc HP H. rewrite -!trans_subst_instance_ctx.
+  now eapply onctx_eq_ctx_map.
+Qed.
+
+Lemma eq_context_upto_smash_context_conv {Σ : global_env}
+  {cmp_ulvl cmp_univ} ctx ctx' x y :
+  eq_context_upto Σ cmp_ulvl cmp_univ Conv ctx ctx' ->
+  eq_context_upto Σ cmp_ulvl cmp_univ Conv x y ->
+  eq_context_upto Σ cmp_ulvl cmp_univ Conv
+    (smash_context ctx x) (smash_context ctx' y).
+Proof.
+  induction x in ctx, ctx', y |- *; intros eqctx eqt; inv eqt; simpl;
+    try split; auto; try constructor; auto. depelim X0 => /=.
+  - apply IHx; auto. apply eq_context_upto_cat; auto.
+    constructor; pcuic.
+  - apply IHx; auto. eapply eq_context_upto_subst_context; eauto.
+    all: try reflexivity.
+Qed.
+
 Lemma trans_eq_term_upto_univ {cf} {Σ : global_env} {cmp_universe cmp_sort pb t u napp} :
   SubstUnivPreserving (cmp_universe Conv) (cmp_universe Conv) ->
   SubstUnivPreserving (cmp_universe Conv) (cmp_sort Conv) ->
@@ -2287,7 +2325,7 @@ Lemma trans_eq_term_upto_univ {cf} {Σ : global_env} {cmp_universe cmp_sort pb t
   eq_term_upto_univ_napp (trans_global_env Σ) cmp_universe cmp_sort pb napp (trans t) (trans u).
 Proof.
   intros substu substu' e.
-  induction t using term_forall_list_ind in pb, napp, u, e |- *.
+  induction t using term_forall_list_ind_univ in pb, napp, u, e |- *.
   all: invs e; cbn.
   all: try solve [ constructor ; auto ].
   all: try solve [
@@ -2299,23 +2337,41 @@ Proof.
   ].
   1,2,3,4,5,6: try solve [ constructor; unfold eq_mfixpoint in *; solve_all; eauto using subrelation_refl ].
   all: try solve [ constructor; now eapply trans_cmp_global_instance ].
-  - destruct X1 as [Hpars [Huinst [Hctx Hret]]].
+  - rename X3 into Hp, X5 into Hbrs, X6 into Hcc.
+    rename X0 into IHpctx, X2 into IHbctx.
+    destruct Hp as [Hpars [Huinst [Hctx Hret]]].
     destruct X as [IHpars [IHctx IHret]].
     constructor; cbn; auto.
     all: unfold eq_predicate, eq_branches in *.
     1: repeat split; cbn; auto.
     + cbn. apply All2_map. solve_all.
+    + rewrite /case_napp /= length_map. now apply trans_cmp_global_instance.
     + now apply trans_eq_context_upto_names.
-    + cbn. apply All2_map. solve_all.
-      destruct b; split.
+    + cbn. apply All2_map, All2_map. destruct Hcc as [_ Hcb].
+      eapply All2_All_mix_left in Hbrs; [|exact IHbctx].
+      eapply All2_All_mix_left in Hbrs; [|exact X1].
+      eapply All2_mix in Hbrs; [|exact Hcb].
+      eapply All2_impl; [exact Hbrs|]. cbn.
+      intros x y [hcb [[_ hbx] [hux [hn hb]]]]. split.
       * rewrite !trans_bcontext.
-        now apply eq_context_upto_names_smash_context, trans_eq_context_upto_names.
+        now apply eq_context_upto_names_smash_context,
+          trans_eq_context_upto_names.
       * rewrite !trans_bbody.
         apply eq_term_upto_univ_expand_lets; eauto; tc.
         apply eq_context_upto_subst_context; eauto; tc.
-        1: apply eq_context_upto_names_subst_instance; eauto; tc.
-        1: now eapply trans_eq_context_upto_names.
+        { eapply trans_eq_ctx_inst; [exact (hux _)| |exact hcb].
+          intros ? ih ? h; exact (ih _ _ _ h). }
         eapply All2_rev, All2_map. solve_all.
+    + destruct Hcc as [ep eb]. split.
+      * eapply trans_eq_ctx_inst; [exact (IHpctx _)| |exact ep].
+        intros ? ih ? h; exact (ih _ _ _ h).
+      * apply All2_map, All2_map.
+        eapply All2_All_mix_left in eb; [|exact IHbctx].
+        eapply All2_impl; [exact eb|]. cbn. intros x y [hux hcb].
+        rewrite !trans_bcontext !subst_instance_smash.
+        eapply eq_context_upto_smash_context_conv; [constructor|].
+        eapply trans_eq_ctx_inst; [exact (hux _)| |exact hcb].
+        intros ? ih ? h; exact (ih _ _ _ h).
   - constructor; depelim X0; cbn in X; try now constructor.
     constructor; cbn; intuition eauto.
     solve_all.
@@ -4120,9 +4176,9 @@ Proof.
     now rewrite shiftnP_add Nat.add_assoc. }
 Qed.
 
-Lemma positive_cstr_smash_middle m n acc Γ Δ T :
-  positive_cstr m n acc (it_mkProd_or_LetIn Γ (it_mkProd_or_LetIn Δ T)) ->
-  positive_cstr m n acc (it_mkProd_or_LetIn Γ (it_mkProd_or_LetIn (smash_context [] Δ) (expand_lets Δ T))).
+Lemma positive_cstr_smash_middle Σ m n acc Γ Δ T :
+  positive_cstr Σ m n acc (it_mkProd_or_LetIn Γ (it_mkProd_or_LetIn Δ T)) ->
+  positive_cstr Σ m n acc (it_mkProd_or_LetIn Γ (it_mkProd_or_LetIn (smash_context [] Δ) (expand_lets Δ T))).
 Proof.
   revert Δ acc T.
   induction Γ using ctx_length_rev_ind. cbn.
@@ -4177,52 +4233,318 @@ Proof.
   now len.
 Qed.
 
-Lemma positive_cstr_arg_trans m acc p T :
-  positive_cstr_arg m acc T ->
-  on_free_vars p T ->
-  positive_cstr_arg (trans_minductive_body m) (trans_local acc) (trans T).
+Lemma avoids_param_trans k Γ t :
+  avoids_param k Γ t -> avoids_param k (trans_local Γ) (trans t).
 Proof.
-  induction 1 in p |- *.
-  - intros ont.
-    constructor; len. now eapply closedn_trans.
-  - destruct m0 as [? [? ?]].
-    rewrite on_free_vars_mkApps => /= /andP[] onk onl.
-    rewrite trans_mkApps. econstructor 2.
-    2: {solve_all. len. now eapply closedn_trans. }
-    2: {repeat (econstructor; [now len|]).
-        len. cbn. rewrite rev_mapi. rewrite nth_error_mapi H1 /= //. }
-    len. now rewrite -trans_ind_realargs.
-  - cbn. move/and3P => [] onb onty ont.
-    constructor 3.
-    rewrite (trans_subst (shiftnP 1 p) p) in IHX => /= //.
-    now rewrite onb. eapply IHX.
-    eapply on_free_vars_subst => /= //. now erewrite onb.
-    exact ont.
-  - cbn. move/andP=> []onty ont.
-    constructor 4. len; now eapply closedn_trans.
-    eapply IHX; tea.
+  rewrite /avoids_param /trans_local length_map. move/andP=> [cl noc].
+  set (Q := fun i => (i <? #|Γ|) &&
+    ((i <? #|Γ| - S k) || (#|Γ| - S k + 1 <=? i))).
+  have h : on_free_vars Q t.
+  { eapply (closedn_noccur_between_on_free_vars _ #|Γ| (#|Γ| - S k) 1);
+      tea.
+    intros i hi h. rewrite /Q h andb_true_r. now apply Nat.ltb_lt. }
+  eapply trans_on_free_vars in h.
+  apply/andP; split.
+  - rewrite closedP_on_free_vars. eapply on_free_vars_impl; tea.
+    intros i; rewrite /Q /closedP. move/andP => [-> _] //.
+  - eapply on_free_vars_noccur_between; tea.
+    intros i; rewrite /Q. move/andP=> [_ ->] //.
 Qed.
 
-Lemma positive_cstr_trans m n acc p T :
-  positive_cstr m n acc T ->
-  on_free_vars p T ->
-  positive_cstr (trans_minductive_body m) n (trans_local acc) (trans T).
+Lemma uniform_args_trans k Γ l :
+  uniform_args k Γ l -> uniform_args k (trans_local Γ) (map trans l).
 Proof.
-  induction 1 in p |- *.
-  - cbn. intros. rewrite trans_mkApps.
-    cbn. rewrite /headrel. relativize #|Γ|.
-    relativize #|ind_bodies m|.
-    constructor. solve_all.
-    rewrite on_free_vars_closedn. eapply trans_on_free_vars. len.
-    now rewrite -on_free_vars_closedn. all:now len.
-  - cbn. move/and3P => [] onb onty ont. constructor.
-    rewrite (trans_subst (shiftnP 1 p) p) in IHX => /= //.
-    now rewrite onb. eapply IHX.
-    eapply on_free_vars_subst => /= //. now erewrite onb. exact ont.
-  - cbn. move/andP=> [] onty ont.
-    constructor. now eapply positive_cstr_arg_trans.
-    now eapply IHX.
+  intros [hn ha]; split.
+  - intros j hj. rewrite nth_error_map hn //=.
+    now rewrite /trans_local length_map.
+  - rewrite skipn_map forallb_map. solve_all.
+    now apply avoids_param_trans.
 Qed.
+
+Derive Signature for pol_cstr.
+
+Lemma pol_cstr_smash_middle (Σ : global_env) m k acc Γ Δ T :
+  pol_cstr Σ m k acc (it_mkProd_or_LetIn Γ (it_mkProd_or_LetIn Δ T)) ->
+  pol_cstr Σ m k acc (it_mkProd_or_LetIn Γ
+    (it_mkProd_or_LetIn (smash_context [] Δ) (expand_lets Δ T))).
+Proof.
+  revert Δ acc T.
+  induction Γ using ctx_length_rev_ind. cbn.
+  - intros Δ. induction Δ using ctx_length_rev_ind.
+    { cbn; auto. intros; rewrite expand_lets_nil //. }
+    intros acc T. rewrite !it_mkProd_or_LetIn_app.
+    destruct d as [na [b|] ty].
+    * cbn.
+      rewrite smash_context_app_def.
+      intros p. depelim p; try solve_discr.
+      rewrite expand_lets_vdef.
+      eapply X. now len.
+      rewrite subst_it_mkProd_or_LetIn Nat.add_0_r in p => //.
+    * rewrite smash_context_app_ass expand_lets_vass.
+      rewrite it_mkProd_or_LetIn_app /=.
+      intros p; depelim p; try solve_discr.
+      + eapply pol_par; auto.
+      + eapply pol_arg_ass; auto.
+  - intros Δ acc T. destruct d as [na [b|] ty];
+      rewrite !it_mkProd_or_LetIn_app /=; intros p; depelim p;
+      try solve_discr.
+    * eapply pol_let. rewrite !subst_it_mkProd_or_LetIn.
+      len => /=. rewrite -(expand_lets_subst_comm _ _ _ _).
+      rewrite -(smash_context_subst []).
+      eapply X. now len.
+      now rewrite !subst_it_mkProd_or_LetIn !Nat.add_0_r in p.
+    * eapply pol_par => //. eapply X; tea; lia.
+    * eapply pol_arg_ass => //. eapply X; tea; lia.
+Qed.
+
+Section PolTrans.
+  Context {cf : checker_flags} {Σ : global_env} {wfΣ : wf Σ}.
+
+  Lemma trans_cstr_type_smash m cdecl :
+    on_free_vars_ctx (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0)
+      (cstr_args cdecl) ->
+    on_free_vars_terms
+      (shiftnP (#|cstr_args cdecl| + #|ind_params m| + #|ind_bodies m|)
+        xpred0) (cstr_indices cdecl) ->
+    cstr_type (trans_constructor_body 0 m cdecl) =
+    it_mkProd_or_LetIn (trans_local (ind_params m))
+      (it_mkProd_or_LetIn (smash_context [] (trans_local (cstr_args cdecl)))
+        (expand_lets (trans_local (cstr_args cdecl))
+          (trans (cstr_concl m 0 cdecl)))).
+  Proof.
+    intros oncargs oncindices.
+    cbn [cstr_type trans_constructor_body]. f_equal. f_equal.
+    rewrite -(trans_smash_context
+      (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0) []) //.
+    rewrite -(trans_expand_lets_map
+      (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0)) //.
+    rewrite shiftnP_add Nat.add_assoc //.
+    rewrite trans_cstr_concl_eq //.
+  Qed.
+
+  Fixpoint usp_trans md0 k0 (h : usp Σ md0 k0) {struct h} :
+    {kn & declared_minductive Σ kn md0} ->
+    usp (trans_global_env Σ) (trans_minductive_body md0) k0
+  with pol_cstr_trans md0 k0 Γ0 t0 (h : pol_cstr Σ md0 k0 Γ0 t0)
+    {struct h} :
+    forall p, on_free_vars p t0 ->
+    pol_cstr (trans_global_env Σ) (trans_minductive_body md0) k0
+      (trans_local Γ0) (trans t0)
+  with pol_arg_trans md0 k0 Γ0 t0 (h : pol_arg Σ md0 k0 Γ0 t0)
+    {struct h} :
+    forall p, on_free_vars p t0 ->
+    pol_arg (trans_global_env Σ) (trans_minductive_body md0) k0
+      (trans_local Γ0) (trans t0)
+  with pol_pars_trans md0 k0 Γ0 md1 n0 l0
+    (h : pol_pars Σ md0 k0 Γ0 md1 n0 l0) {struct h} :
+    {kn & declared_minductive Σ kn md1} ->
+    forall p, forallb (on_free_vars p) l0 ->
+    pol_pars (trans_global_env Σ) (trans_minductive_body md0) k0
+      (trans_local Γ0) (trans_minductive_body md1) n0 (map trans l0).
+  Proof.
+    4: destruct h as [mdecl k Γ mdecl' n|mdecl k Γ mdecl' n a l hav h
+      |mdecl k Γ mdecl' n a l hu ha h].
+    3: destruct h as [mdecl k Γ t hav|mdecl k Γ l idecl hb hl hu
+      |mdecl k Γ l hk hl|mdecl k Γ na b ty t h|mdecl k Γ na ty t hav h
+      |mdecl k Γ ind u pars idx mdecl' idecl' hd hlen hidx hpars].
+    2: destruct h as [mdecl k Γ na ty t hlt h|mdecl k Γ na b ty t h
+      |mdecl k Γ na ty t hle ha h|mdecl k Γ l hle hu].
+    1: destruct h as [mdecl k idecl hb hk a].
+    (* usp *)
+    - intros [kn decl].
+      have hidecl : declared_inductive Σ (mkInd kn 0) mdecl idecl.
+      { split => //. cbn. now rewrite hb. }
+      pose proof (declared_inductive_closed_constructors
+        (Σ := empty_ext Σ) hidecl) as cl.
+      pose proof (on_declared_inductive hidecl) as [_ oib].
+      have eqs : All (fun c => cstr_type c =
+        it_mkProd_or_LetIn (ind_params mdecl)
+          (it_mkProd_or_LetIn (cstr_args c) (cstr_concl mdecl 0 c)))
+        (ind_ctors idecl).
+      { eapply All2_All_left; [exact (onConstructors oib)|].
+        intros ?? x. exact (cstr_eq x). }
+      eapply (usp_intro _ _ _ (trans_one_ind_body mdecl 0 idecl)).
+      + cbn. now rewrite hb.
+      + exact hk.
+      + cbn [ind_ctors trans_one_ind_body].
+        revert a cl eqs. generalize (ind_ctors idecl) as ctors.
+        intros ctors a. induction a; intros cl eqs; depelim cl; depelim eqs;
+          constructor; [|now apply IHa].
+        move: i => /andP [/andP [clargs clinds] clty].
+        have oncargs : on_free_vars_ctx
+          (shiftnP (#|ind_params mdecl| + #|ind_bodies mdecl|) xpred0)
+          (cstr_args x).
+        { rewrite Nat.add_comm.
+          now eapply PCUICOnFreeVars.closedn_ctx_on_free_vars_shift. }
+        have oncinds : on_free_vars_terms
+          (shiftnP (#|cstr_args x| + #|ind_params mdecl| +
+            #|ind_bodies mdecl|) xpred0) (cstr_indices x).
+        { rewrite /on_free_vars_terms. solve_all.
+          eapply closedn_on_free_vars. rewrite (Nat.add_comm _ #|_|).
+          rewrite (Nat.add_comm #|_| #|ind_params _|) Nat.add_assoc.
+          exact H. }
+        rewrite trans_cstr_type_smash //.
+        pose proof (pol_cstr_trans _ _ _ _ p
+          (shiftnP #|ind_bodies mdecl| xpred0)) as IH.
+        forward IH. { now eapply closedn_on_free_vars. }
+        rewrite e !trans_it_mkProd_or_LetIn in IH.
+        now eapply pol_cstr_smash_middle in IH.
+    (* pol_cstr *)
+    - intros p onfv. cbn in onfv |- *. move/andP: onfv => [onty ont].
+      eapply pol_par.
+      + rewrite /trans_local length_map /=. exact hlt.
+      + exact (pol_cstr_trans _ _ _ _ h _ ont).
+    - intros p onfv. cbn in onfv |- *.
+      move/and3P: onfv => [onb onty ont].
+      eapply pol_let.
+      have ont' : on_free_vars p (t {0 := b}).
+      { eapply on_free_vars_subst; cbn; [now rewrite onb|exact ont]. }
+      pose proof (pol_cstr_trans _ _ _ _ h _ ont') as IH.
+      have eq : trans (t {0 := b}) = (trans t) {0 := trans b}.
+      { rewrite (trans_subst (shiftnP 1 p) p) //; cbn; now rewrite ?onb. }
+      rewrite eq in IH. exact IH.
+    - intros p onfv. cbn in onfv |- *. move/andP: onfv => [onty ont].
+      eapply pol_arg_ass.
+      + rewrite /trans_local length_map /=. exact hle.
+      + exact (pol_arg_trans _ _ _ _ ha _ onty).
+      + exact (pol_cstr_trans _ _ _ _ h _ ont).
+    - intros p onfv. rewrite trans_mkApps.
+      replace (trans (tRel #|Γ|)) with (tRel #|trans_local Γ|)
+        by now rewrite /trans_local length_map.
+      eapply pol_concl.
+      + rewrite /trans_local length_map /=. exact hle.
+      + now apply uniform_args_trans.
+    (* pol_arg *)
+    - intros p onfv. eapply pola_avoid. now apply avoids_param_trans.
+    - intros p onfv. rewrite trans_mkApps.
+      replace (trans (tRel #|Γ|)) with (tRel #|trans_local Γ|)
+        by now rewrite /trans_local length_map.
+      eapply (pola_block _ _ _ _ _ (trans_one_ind_body mdecl 0 idecl)).
+      + cbn. now rewrite hb.
+      + rewrite length_map -trans_ind_realargs. exact hl.
+      + now apply uniform_args_trans.
+    - intros p onfv. rewrite trans_mkApps.
+      replace (trans (tRel (#|Γ| - S k))) with
+        (tRel (#|trans_local Γ| - S k))
+        by now rewrite /trans_local length_map.
+      eapply pola_param.
+      + rewrite /trans_local length_map. exact hk.
+      + rewrite forallb_map. solve_all. now apply avoids_param_trans.
+    - intros p onfv. cbn in onfv |- *.
+      move/and3P: onfv => [onb onty ont].
+      eapply pola_let.
+      have ont' : on_free_vars p (t {0 := b}).
+      { eapply on_free_vars_subst; cbn; [now rewrite onb|exact ont]. }
+      pose proof (pol_arg_trans _ _ _ _ h _ ont') as IH.
+      have eq : trans (t {0 := b}) = (trans t) {0 := trans b}.
+      { rewrite (trans_subst (shiftnP 1 p) p) //; cbn; now rewrite ?onb. }
+      rewrite eq in IH. exact IH.
+    - intros p onfv. cbn in onfv |- *. move/andP: onfv => [onty ont].
+      eapply pola_ass.
+      + now apply avoids_param_trans.
+      + exact (pol_arg_trans _ _ _ _ h _ ont).
+    - intros p onfv.
+      rewrite on_free_vars_mkApps forallb_app in onfv.
+      move/andP: onfv => [_ /andP [onpars onidx]].
+      rewrite trans_mkApps map_app. cbn [trans].
+      eapply pola_nested.
+      + now eapply trans_declared_inductive.
+      + rewrite length_map hlen. reflexivity.
+      + rewrite forallb_map. solve_all. now apply avoids_param_trans.
+      + exact (pol_pars_trans _ _ _ _ _ _ hpars
+          (existT _ (inductive_mind ind) (proj1 hd)) p onpars).
+    (* pol_pars *)
+    - intros hd p onl. constructor.
+    - intros hd p onl. cbn in onl. move/andP: onl => [ona onl].
+      eapply polp_avoid.
+      + now apply avoids_param_trans.
+      + exact (pol_pars_trans _ _ _ _ _ _ h hd p onl).
+    - intros hd p onl. cbn in onl. move/andP: onl => [ona onl].
+      eapply polp_pos.
+      + exact (usp_trans _ _ hu hd).
+      + exact (pol_arg_trans _ _ _ _ ha p ona).
+      + exact (pol_pars_trans _ _ _ _ _ _ h hd p onl).
+  Qed.
+  Fixpoint positive_cstr_arg_trans m0 acc0 T0
+    (h : positive_cstr_arg Σ m0 acc0 T0) {struct h} :
+    forall p, on_free_vars p T0 ->
+    positive_cstr_arg (trans_global_env Σ) (trans_minductive_body m0)
+      (trans_local acc0) (trans T0)
+  with positive_nested_pars_trans m0 acc0 md1 n0 l0
+    (h : positive_nested_pars Σ m0 acc0 md1 n0 l0) {struct h} :
+    {kn & declared_minductive Σ kn md1} ->
+    forall p, forallb (on_free_vars p) l0 ->
+    positive_nested_pars (trans_global_env Σ) (trans_minductive_body m0)
+      (trans_local acc0) (trans_minductive_body md1) n0 (map trans l0).
+  Proof.
+    2: destruct h as [mdecl' n|mdecl' n a l cl h|mdecl' n a l hu ha h].
+    1: destruct h as [ty cl|l k i hl hcl hat|na b ty ty' h|na ty ty' cl h
+      |ind u pars idx mdecl' idecl' hd hlen hidx hv hpars].
+    - intros p ont.
+      constructor; len. now eapply closedn_trans.
+    - destruct hat as [? [? hnth]].
+      intros p. rewrite on_free_vars_mkApps => /= /andP[] onk onl.
+      rewrite trans_mkApps. econstructor 2.
+      2: { solve_all. len. now eapply closedn_trans. }
+      2: { repeat (econstructor; [now len|]).
+          len. cbn. rewrite rev_mapi. rewrite nth_error_mapi hnth /= //. }
+      len. now rewrite -trans_ind_realargs.
+    - intros p. cbn. move/and3P => [] onb onty ont.
+      constructor 3.
+      have ont' : on_free_vars p (ty' {0 := b}).
+      { eapply on_free_vars_subst; cbn; [now rewrite onb|exact ont]. }
+      pose proof (positive_cstr_arg_trans _ _ _ h _ ont') as IH.
+      have eq : trans (ty' {0 := b}) = (trans ty') {0 := trans b}.
+      { rewrite (trans_subst (shiftnP 1 p) p) //; cbn; now rewrite ?onb. }
+      rewrite eq in IH. exact IH.
+    - intros p. cbn. move/andP=> [] onty ont.
+      constructor 4. len; now eapply closedn_trans.
+      exact (positive_cstr_arg_trans _ _ _ h _ ont).
+    - intros p onfv.
+      rewrite on_free_vars_mkApps forallb_app in onfv.
+      move/andP: onfv => [_ /andP [onpars onidx]].
+      rewrite trans_mkApps map_app. cbn [trans].
+      eapply pos_arg_nested.
+      + now eapply trans_declared_inductive.
+      + rewrite length_map hlen. reflexivity.
+      + solve_all. len. now eapply closedn_trans.
+      + exact hv.
+      + exact (positive_nested_pars_trans _ _ _ _ _ hpars
+          (existT _ (inductive_mind ind) (proj1 hd)) p onpars).
+    - intros hd p onl. constructor.
+    - intros hd p onl. cbn in onl. move/andP: onl => [ona onl].
+      eapply pos_pars_closed.
+      + len. now eapply closedn_trans.
+      + exact (positive_nested_pars_trans _ _ _ _ _ h hd p onl).
+    - intros hd p onl. cbn in onl. move/andP: onl => [ona onl].
+      eapply pos_pars_pos.
+      + exact (usp_trans _ _ hu hd).
+      + exact (positive_cstr_arg_trans _ _ _ ha p ona).
+      + exact (positive_nested_pars_trans _ _ _ _ _ h hd p onl).
+  Qed.
+
+  Lemma positive_cstr_trans m n acc p T :
+    positive_cstr Σ m n acc T ->
+    on_free_vars p T ->
+    positive_cstr (trans_global_env Σ) (trans_minductive_body m) n
+      (trans_local acc) (trans T).
+  Proof.
+    induction 1 in p |- *.
+    - cbn. intros. rewrite trans_mkApps.
+      cbn. rewrite /headrel. relativize #|Γ|.
+      relativize #|ind_bodies m|.
+      constructor. solve_all.
+      rewrite on_free_vars_closedn. eapply trans_on_free_vars. len.
+      now rewrite -on_free_vars_closedn. all:now len.
+    - cbn. move/and3P => [] onb onty ont. constructor.
+      rewrite (trans_subst (shiftnP 1 p) p) in IHX => /= //.
+      now rewrite onb. eapply IHX.
+      eapply on_free_vars_subst => /= //. now erewrite onb. exact ont.
+    - cbn. move/andP=> [] onty ont.
+      constructor. now eapply positive_cstr_arg_trans.
+      now eapply IHX.
+  Qed.
+End PolTrans.
 
 Lemma cumul_context_Spec_Algo {cf:checker_flags} {Σ} {wfΣ : wf Σ.1} {Γ Γ'} :
   wf_local Σ Γ ->
@@ -4861,7 +5183,8 @@ Proof.
           rewrite -!trans_it_mkProd_or_LetIn.
           rewrite cstr_eq in on_ctype_positive.
           eapply positive_cstr_smash_middle in on_ctype_positive.
-          eapply (positive_cstr_trans _ _ _ (shiftnP #|ind_bodies m| xpred0)) in on_ctype_positive.
+          eapply (positive_cstr_trans (wfΣ := X) _ _ _
+            (shiftnP #|ind_bodies m| xpred0)) in on_ctype_positive.
           exact on_ctype_positive.
           rewrite cstr_eq in on_ctype.
           destruct on_ctype as (_ & s & Hs & _).
