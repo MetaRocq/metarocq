@@ -26,7 +26,7 @@
   ## /!\ Remove this field as soon as the package is available on nixpkgs.
   ## /!\ Manual overlays in `.nix/coq-overlays` should be preferred then.
   # buildInputs = [ ];
-  buildInputs = [ "equations" ];
+  buildInputs = [ "equations" "ExtLib" ];
   nativeBuildInputs = [ "equations" ];
 
   ## Indicate the relative location of your _CoqProject
