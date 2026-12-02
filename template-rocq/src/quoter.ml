@@ -65,7 +65,7 @@ sig
   val mkRel : quoted_int -> t
   val mkVar : quoted_ident -> t
   val mkEvar : quoted_int -> t array -> t
-  val mkSort : quoted_sort -> t
+  val mkUniv : quoted_univ -> t
   val mkCast : t -> quoted_cast_kind -> t -> t
   val mkProd : quoted_aname -> t -> t -> t
   val mkLambda : quoted_aname -> t -> t -> t
@@ -83,7 +83,7 @@ sig
   val mkInt : quoted_int63 -> t
   val mkFloat : quoted_float64 -> t
   val mkString : quoted_pstring -> t
-  val mkArray : quoted_universe -> t array -> default:t -> ty:t -> t
+  val mkArray : quoted_ulvl -> t array -> default:t -> ty:t -> t
 
   val mkBindAnn : quoted_name -> quoted_relevance -> quoted_aname
   val mkName : quoted_ident -> quoted_name
@@ -95,7 +95,7 @@ sig
   val quote_relevance : Sorts.relevance -> quoted_relevance
   val quote_int : int -> quoted_int
   val quote_bool : bool -> quoted_bool
-  val quote_sort : Sorts.t -> quoted_sort
+  val quote_univ : Sorts.t -> quoted_univ
   val quote_sort_quality_or_set : UnivGen.QualityOrSet.t -> quoted_sort_quality_or_set
   val quote_cast_kind : Constr.cast_kind -> quoted_cast_kind
   val quote_kn : KerName.t -> quoted_kernel_name
@@ -119,20 +119,20 @@ sig
   val quote_variance : UVars.Variance.t -> quoted_variance
   val quote_abstract_univ_context : UVars.AbstractContext.t -> quoted_abstract_univ_context
 
-  val mkMonomorphic_entry : quoted_univ_contextset -> quoted_universes_entry
-  val mkPolymorphic_entry : quoted_univ_context -> quoted_universes_entry
+  val mkMonomorphic_entry : quoted_univ_contextset -> quoted_ulvls_entry
+  val mkPolymorphic_entry : quoted_univ_context -> quoted_ulvls_entry
 
-  val mkMonomorphic_ctx : unit -> quoted_universes_decl
-  val mkPolymorphic_ctx : quoted_abstract_univ_context -> quoted_universes_decl
+  val mkMonomorphic_ctx : unit -> quoted_ulvls_decl
+  val mkPolymorphic_ctx : quoted_abstract_univ_context -> quoted_ulvls_decl
 
   val quote_mind_finiteness : Declarations.recursivity_kind -> quoted_mind_finiteness
   val quote_mutual_inductive_entry :
     quoted_mind_finiteness * quoted_context (* params *) * quoted_ind_entry list *
-    quoted_universes_entry * quoted_variance option list option ->
+    quoted_ulvls_entry * quoted_variance option list option ->
     quoted_mind_entry
 
-  val quote_definition_entry : t option -> t -> quoted_universes_entry -> quoted_definition_entry
-  val quote_parameter_entry : t -> quoted_universes_entry -> quoted_parameter_entry
+  val quote_definition_entry : t option -> t -> quoted_ulvls_entry -> quoted_definition_entry
+  val quote_parameter_entry : t -> quoted_ulvls_entry -> quoted_parameter_entry
   val quote_constant_entry : (quoted_definition_entry, quoted_parameter_entry) sum -> quoted_constant_entry
 
   (* val quote_entry : (quoted_constant_entry, quoted_mind_entry) sum option > quoted_entry *)
@@ -143,7 +143,7 @@ sig
   val mk_one_inductive_body :
     quoted_ident *
     quoted_context (* ind indices context *) *
-    quoted_sort (* ind sort *) *
+    quoted_univ (* ind sort *) *
     t (* ind type *) *
     quoted_sort_quality_or_set *
     (quoted_ident * quoted_context (* arguments context *) *
@@ -159,11 +159,11 @@ sig
     -> quoted_int (* number of params (no lets) *)
     -> quoted_context (* parameters context with lets *)
     -> quoted_one_inductive_body list
-    -> quoted_universes_decl
+    -> quoted_ulvls_decl
     -> quoted_variance list option
     -> quoted_mutual_inductive_body
 
-  val mk_constant_body : t (* type *) -> t option (* body *) -> quoted_universes_decl -> quoted_relevance -> quoted_constant_body
+  val mk_constant_body : t (* type *) -> t option (* body *) -> quoted_ulvls_decl -> quoted_relevance -> quoted_constant_body
 
   val mk_inductive_decl : quoted_mutual_inductive_body -> quoted_global_decl
 
@@ -183,7 +183,7 @@ sig
   val mk_global_env : quoted_univ_contextset -> quoted_global_declarations -> quoted_retroknowledge -> quoted_global_env
   val mk_program : quoted_global_env -> t -> quoted_program
 
-  val universe_of_level : quoted_univ_level -> quoted_universe
+  val ulvl_of_level : quoted_univ_level -> quoted_ulvl
 end
 
 
@@ -199,7 +199,7 @@ struct
     | Declarations.Monomorphic -> UVars.UContext.empty
     | Polymorphic ctx -> UVars.AbstractContext.repr ctx
 
-  let quote_universes_entry = function
+  let quote_ulvls_entry = function
     | Monomorphic_entry -> Q.mkMonomorphic_entry (Q.quote_univ_contextset Univ.ContextSet.empty)
     | Polymorphic_entry ctx -> Q.mkPolymorphic_entry (Q.quote_univ_context ctx)
 
@@ -267,7 +267,7 @@ struct
       List.init (template_nunivs templ) (fun i -> Int.Map.find i usubst)
     with e when CErrors.noncritical e -> template_default_instance templ
 
-  let quote_universes_decl decl templ =
+  let quote_ulvls_decl decl templ =
     match decl, templ with
     | _, Some templ ->
       Q.mkPolymorphic_ctx (Q.quote_abstract_univ_context (template_univ_context templ))
@@ -426,7 +426,7 @@ struct
         let args = Evd.expand_existential0 sigma (n, args) in
 	      let (args',acc) = quote_terms quote_term acc env sigma (Array.of_list args) in
          (Q.mkEvar (Q.quote_int (Evar.repr n)) args', acc)
-      | Constr.Sort s -> (Q.mkSort (Q.quote_sort s), acc)
+      | Constr.Sort s -> (Q.mkUniv (Q.quote_univ s), acc)
       | Constr.Cast (c,k,t) ->
               let (c',acc) = quote_term acc env sigma c in
               let (t',acc) = quote_term acc env sigma t in
@@ -514,7 +514,7 @@ struct
         let def', acc = quote_term acc env sigma def in
         let ty', acc = quote_term acc env sigma ty in
         let acc, arr' = CArray.fold_left_map (fun acc t -> let t', acc = quote_term acc env sigma t in acc, t') acc ar in
-        Q.mkArray (Q.universe_of_level (Q.quote_univ_level u)) arr' ~default:def' ~ty:ty', acc
+        Q.mkArray (Q.ulvl_of_level (Q.quote_univ_level u)) arr' ~default:def' ~ty:ty', acc
       in
       aux acc env trm
     and quote_recdecl (acc : 'a) env sigma b (ns,ts,ds) =
@@ -589,7 +589,7 @@ struct
           in
           let indices, acc = quote_rel_context quote_term acc (push_rel_context pars env) sigma indices in
           let indty, acc = quote_term acc env sigma indty in
-          let indsort = Q.quote_sort (sort_of_inductive oib) in
+          let indsort = Q.quote_univ (sort_of_inductive oib) in
           let (reified_ctors,acc) =
             List.fold_left (fun (ls,acc) (nm,(ctx, ty),ar) ->
               let ty = Term.it_mkProd_or_LetIn ty (with_params ctx) in
@@ -638,7 +638,7 @@ struct
       in
       let nparams = Q.quote_int mib.Declarations.mind_nparams in
       let paramsctx, acc = quote_rel_context quote_term acc env sigma params_ctxt in
-      let uctx = quote_universes_decl mib.Declarations.mind_universes mib.Declarations.mind_template in
+      let uctx = quote_ulvls_decl mib.Declarations.mind_universes mib.Declarations.mind_template in
       (* Template universes are irrelevant for conversion. *)
       let var = match mib.Declarations.mind_template with
         | Some templ ->
@@ -754,7 +754,7 @@ struct
                   Feedback.msg_debug (str"Exception raised while checking body of " ++ KerName.print kn);
                   raise e
             in
-            let uctx = quote_universes_decl cd.const_universes None in
+            let uctx = quote_ulvls_decl cd.const_universes None in
             let ty, acc =
               let ty = cd.const_type in
               let univs = Vars.universes_of_constr ty in
@@ -844,7 +844,7 @@ struct
     (* env for quoting arities of inductives -- just push the params *)
     let envA = Environ.push_rel_context t.mind_entry_params env in
     let is = List.map (quote_one_ind envA envC) t.mind_entry_inds in
-    let uctx = quote_universes_entry t.mind_entry_universes in
+    let uctx = quote_ulvls_entry t.mind_entry_universes in
     let variance = Option.map (CArray.map_to_list Q.quote_variance) t.mind_entry_variance in
     Q.quote_mutual_inductive_entry (mf, mp, is, uctx, variance) *)
 
@@ -865,7 +865,7 @@ struct
 
   let quote_constant_body bypass opaque_access env evm cd =
     let ty, body = quote_constant_body_aux bypass opaque_access env evm cd in
-    Q.mk_constant_body ty body (quote_universes_decl cd.const_universes None)
+    Q.mk_constant_body ty body (quote_ulvls_decl cd.const_universes None)
       (Q.quote_relevance cd.const_relevance)
 
   let quote_constant_entry bypass opaque_access env evm cd =
@@ -874,7 +874,7 @@ struct
       | Polymorphic auctx -> Polymorphic_entry (UVars.AbstractContext.repr auctx)
       | Monomorphic -> Monomorphic_entry
     in
-    let univs = quote_universes_entry uctx in
+    let univs = quote_ulvls_entry uctx in
     match body with
     | None -> Q.quote_constant_entry (Right (Q.quote_parameter_entry ty univs))
     | Some body -> Q.quote_constant_entry (Left (Q.quote_definition_entry (Some ty) body univs))

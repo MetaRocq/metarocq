@@ -236,7 +236,7 @@ Module Universe.
 End Universe.
 
 Definition uProp := Universe.mk sProp UnivLvl.type0.
-Definition uSProp := Universe.mk sProp UnivLvl.type0.
+Definition uSProp := Universe.mk sSProp UnivLvl.type0.
 Definition uType : UnivLvl.t -> Universe.t := Universe.mk sType.
 
 Module UnivMap := FMapAVL.Make Universe.OTOrig.

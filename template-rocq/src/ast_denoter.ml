@@ -18,14 +18,14 @@ struct
   type quoted_name = name
   type quoted_aname = name binder_annot
   type quoted_relevance = relevance
-  type quoted_sort = Universes0.Universe.t
+  type quoted_univ = Universes0.Universe.t
   type quoted_cast_kind = cast_kind
   type quoted_kernel_name = kername
   type quoted_inductive = inductive
   type quoted_proj = projection
   type quoted_global_reference = global_reference
 
-  type quoted_universe = Levels.UnivLvl.t
+  type quoted_ulvl = Levels.UnivLvl.t
   type quoted_sort_quality_or_set = Universes0.allowed_eliminations
   type quoted_constraint_type = UnivConstraintType.ConstraintType.t
   type quoted_univ_constraint = Levels.UnivConstraint.t
@@ -37,8 +37,8 @@ struct
   type quoted_univ_contextset = Levels.ContextSet.t
   type quoted_abstract_univ_context = Levels.AUContext.t
   type quoted_variance = Levels.Variance.t
-  type quoted_universes_decl = Levels.ulvls_decl
-  type quoted_universes_entry = Universes0.ulvls_entry
+  type quoted_ulvls_decl = Levels.ulvls_decl
+  type quoted_ulvls_entry = Universes0.ulvls_entry
 
   type quoted_ind_entry = quoted_ident * t * quoted_ident list * t list
   type quoted_definition_entry = Ast0.definition_entry
@@ -105,14 +105,14 @@ struct
       aci_npar = x.ci_npar;
       aci_relevance = x.ci_relevance }
 
-  let inspect_term (tt: t):(t, quoted_int, quoted_ident, quoted_aname, quoted_sort, quoted_cast_kind,
-    quoted_kernel_name, quoted_inductive, quoted_relevance, quoted_universe, quoted_univ_instance, quoted_proj,
+  let inspect_term (tt: t):(t, quoted_int, quoted_ident, quoted_aname, quoted_univ, quoted_cast_kind,
+    quoted_kernel_name, quoted_inductive, quoted_relevance, quoted_ulvl, quoted_univ_instance, quoted_proj,
     quoted_int63, quoted_float64, quoted_pstring) structure_of_term =
     match tt with
     | Coq_tRel n -> ACoq_tRel n
     | Coq_tVar v -> ACoq_tVar v
     | Coq_tEvar (x,l) -> ACoq_tEvar (x,l)
-    | Coq_tUniv u -> ACoq_tSort u
+    | Coq_tUniv u -> ACoq_tUniv u
     | Coq_tCast (t,k,tt) -> ACoq_tCast (t,k,tt)
     | Coq_tProd (a,b,c) -> ACoq_tProd (a,b,c)
     | Coq_tLambda (a,b,c) -> ACoq_tLambda (a,b,c)
@@ -167,7 +167,7 @@ struct
 
   let unquote_pstring s = s
 
-  (* val unquote_sort : quoted_sort -> Sorts.t *)
+  (* val unquote_univ : quoted_univ -> Sorts.t *)
   (* val unquote_sort_family : quoted_sort_family -> Sorts.family *)
   let unquote_cast_kind (q : quoted_cast_kind) : Constr.cast_kind =
     match q with
@@ -216,19 +216,19 @@ struct
     let u = Univ.Universe.make l in
     Caml_nat.iter_nat Univ.Universe.super u (snd trm)
 
-  let unquote_universe (trm : Levels.UnivLvl.t) =
+  let unquote_ulvl (trm : Levels.UnivLvl.t) =
     let u = Levels.UnivLvl.t_set trm in
     let ux_list = Levels.LevelExprSet.elements u in
     let l = List.map unquote_level_expr ux_list in
     let u = List.fold_left Univ.Universe.sup (List.hd l) (List.tl l) in
     u
 
-  let unquote_sort evm trm =
+  let unquote_univ evm trm =
     match Universes0.Universe.s trm with
     | Sorts0.Sort.Coq_sSProp -> evm, Sorts.sprop
     | Sorts0.Sort.Coq_sProp -> evm, Sorts.prop
     | Sorts0.Sort.Coq_sType ->
-      let u = unquote_universe @@ Universes0.Universe.l trm in
+      let u = unquote_ulvl @@ Universes0.Universe.l trm in
       evm, Sorts.sort_of_univ u
 
   let unquote_universe_level evm l = evm, unquote_level l
@@ -239,9 +239,9 @@ struct
 
 
   let unquote_universe_instance(evm: Evd.evar_map) (l: quoted_univ_instance): Evd.evar_map * UVars.Instance.t
-  = (evm,  UVars.Instance.of_array ([||], Array.of_list (List.map (universe_to_level $ unquote_universe) l))) (* FIXME: algebraics *)
+  = (evm,  UVars.Instance.of_array ([||], Array.of_list (List.map (universe_to_level $ unquote_ulvl) l))) (* FIXME: algebraics *)
 
-  let unquote_universe evm trm = evm, unquote_universe trm
+  let unquote_ulvl evm trm = evm, unquote_ulvl trm
 
   let unquote_global_reference (trm : Kernames.global_reference) : GlobRef.t =
     let open GlobRef in

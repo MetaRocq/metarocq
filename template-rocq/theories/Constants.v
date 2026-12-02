@@ -119,9 +119,14 @@ Register MetaRocq.Common.Levels.Level.lvar as metarocq.ast.level.Var.
 
 Register MetaRocq.Common.Levels.LevelExprSet.Mkt as metarocq.ast.levelexprset.mkt.
 Register MetaRocq.Common.Levels.UnivLvl.NES.Build_t as metarocq.ast.universe.build0.
-Register MetaRocq.Common.Universes.uSProp as metarocq.ast.sort.sprop.
-Register MetaRocq.Common.Universes.uProp as metarocq.ast.sort.prop.
-Register MetaRocq.Common.Universes.uType as metarocq.ast.sort.type.
+Register MetaRocq.Common.Sorts.Sort.t as metarocq.ast.sort.t.
+Register MetaRocq.Common.Sorts.Sort.sSProp as metarocq.ast.sort.sprop.
+Register MetaRocq.Common.Sorts.Sort.sProp as metarocq.ast.sort.prop.
+Register MetaRocq.Common.Sorts.Sort.sType as metarocq.ast.sort.type.
+Register MetaRocq.Common.Universes.Universe.mk as metarocq.ast.univ.mk.
+Register MetaRocq.Common.Universes.uSProp as metarocq.ast.univ.sprop.
+Register MetaRocq.Common.Universes.uProp as metarocq.ast.univ.prop.
+Register MetaRocq.Common.Universes.uType as metarocq.ast.univ.type.
 
 Register MetaRocq.Common.Levels.Variance.t as metarocq.ast.variance.t.
 Register MetaRocq.Common.Levels.Variance.Irrelevant as metarocq.ast.variance.Irrelevant.
@@ -136,6 +141,12 @@ Register MetaRocq.Common.Levels.UnivConstraintSet.t_ as metarocq.ast.UnivConstra
 Register MetaRocq.Common.Levels.UnivConstraintSet.empty as metarocq.ast.UnivConstraintSet.empty.
 Register MetaRocq.Common.Levels.UnivConstraintSet.add as metarocq.ast.UnivConstraintSet.add.
 Register MetaRocq.Common.Levels.UnivConstraintSet.elements as metarocq.ast.UnivConstraintSet.elements.
+
+Register MetaRocq.Common.Levels.UContext.t as metarocq.ast.UContext.t.
+Register MetaRocq.Common.Levels.UContext.make' as metarocq.ast.UContext.make'.
+Register MetaRocq.Common.Levels.UContext.make as metarocq.ast.UContext.make.
+Register MetaRocq.Common.Levels.AUContext.t as metarocq.ast.AUContext.t.
+Register MetaRocq.Common.Levels.AUContext.make as metarocq.ast.AUContext.make.
 
 Register MetaRocq.Common.Levels.LevelSet.t_ as metarocq.ast.LevelSet.t.
 Register MetaRocq.Common.Levels.LevelSet.elements as metarocq.ast.LevelSet.elements.

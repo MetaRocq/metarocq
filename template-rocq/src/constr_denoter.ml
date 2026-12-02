@@ -238,9 +238,9 @@ struct
     else
       not_supported_verb trm "unquote_univ_expr"
 
-  let unquote_universe evm trm (* of type universe *) =
+  let unquote_ulvl evm trm (* of type UnivLvl.t *) =
     let (h,args) = app_full trm [] in
-    if constr_equall h tBuild_Universe then
+    if constr_equall h tBuild_UnivLvl then
       (match args with
       | x :: _ :: [] ->
         (let (h,args) = app_full x [] in
@@ -255,33 +255,48 @@ struct
                             in evm, Univ.Universe.sup u u')
                           (unquote_univ_expr evm e) q
                 in evm, u)
-          | _ -> bad_term_verb trm "unquote_universe 0"
+          | _ -> bad_term_verb trm "unquote_ulvl 0"
         else
-          not_supported_verb trm "unquote_universe 0")
-      | _ -> bad_term_verb trm "unquote_universe 1")
-    else not_supported_verb trm "unquote_universe 2"
+          not_supported_verb trm "unquote_ulvl 0")
+      | _ -> bad_term_verb trm "unquote_ulvl 1")
+    else not_supported_verb trm "unquote_ulvl 2"
 
-  let unquote_sort evm trm (* of type sort *) =
+  (* A quoted sort has type [Universe.t]: [@Universe.mk Sort.t UnivLvl.t s l],
+     or one of the unreduced shorthands [uSProp], [uProp] and [uType l].
+     The level of an impredicative sort is irrelevant. *)
+  let unquote_univ evm trm (* of type Universe.t *) =
     let (h,args) = app_full trm [] in
-    if constr_equall h sSProp then
+    if constr_equall h tUniverse_mk then
       match args with
-         | [_univ] -> evm, Sorts.sprop
-         | _ -> bad_term_verb trm "unquote_sort_sprop_args"
-    else if constr_equall h sProp then
-      match args with
-         | [_univ] -> evm, Sorts.prop
-         | _ -> bad_term_verb trm "unquote_sort_prop_args"
-    else if constr_equall h sType then
-      match args with
-      | [_univ; x] ->
-          let evm, u = unquote_universe evm x in
+      | [_sort; _ulvl; s; l] ->
+        let (hs, sargs) = app_full s [] in
+        if sargs <> [] then bad_term_verb trm "unquote_univ_sort_args"
+        else if constr_equall hs sSProp then evm, Sorts.sprop
+        else if constr_equall hs sProp then evm, Sorts.prop
+        else if constr_equall hs sType then
+          let evm, u = unquote_ulvl evm l in
           evm, Sorts.sort_of_univ u
-      | _ -> bad_term_verb trm "unquote_sort_type_too_many_args"
-    else bad_term_verb trm "unquote_sort_type_no_args"
+        else not_supported_verb trm "unquote_univ_sort"
+      | _ -> bad_term_verb trm "unquote_univ_mk_args"
+    else if constr_equall h uSProp then
+      match args with
+      | [] -> evm, Sorts.sprop
+      | _ -> bad_term_verb trm "unquote_univ_sprop_args"
+    else if constr_equall h uProp then
+      match args with
+      | [] -> evm, Sorts.prop
+      | _ -> bad_term_verb trm "unquote_univ_prop_args"
+    else if constr_equall h uType then
+      match args with
+      | [l] ->
+        let evm, u = unquote_ulvl evm l in
+        evm, Sorts.sort_of_univ u
+      | _ -> bad_term_verb trm "unquote_univ_type_args"
+    else not_supported_verb trm "unquote_univ"
 
   let unquote_universe_instance evm trm (* of type universe_instance *) =
     let l = unquote_list trm in
-    let evm, l = map_evm unquote_universe evm l in
+    let evm, l = map_evm unquote_ulvl evm l in
     let l = List.map (fun u ->
         match Univ.Universe.level u with
         | Some l -> l
@@ -386,8 +401,8 @@ struct
     else not_supported_verb trm "unquote_predicate"
 
   let inspect_term (t:Constr.t)
-  : (Constr.t, quoted_int, quoted_ident, quoted_name, quoted_sort, quoted_cast_kind, quoted_kernel_name,
-    quoted_inductive, quoted_relevance, quoted_universe, quoted_univ_instance, quoted_proj,
+  : (Constr.t, quoted_int, quoted_ident, quoted_name, quoted_univ, quoted_cast_kind, quoted_kernel_name,
+    quoted_inductive, quoted_relevance, quoted_ulvl, quoted_univ_instance, quoted_proj,
     quoted_int63, quoted_float64, quoted_pstring) structure_of_term =
     (* debug (fun () -> Pp.(str "denote_term" ++ spc () ++ print_term t)) ; *)
     let (h,args) = app_full t [] in
@@ -403,9 +418,9 @@ struct
       match args with
       | [x; y] -> ACoq_tEvar (x, unquote_list y)
       | _ -> CErrors.user_err (print_term t ++ Pp.str ("has bad structure"))
-    else if constr_equall h tSort then
+    else if constr_equall h tUniv then
       match args with
-        x :: _ -> ACoq_tSort x
+        x :: _ -> ACoq_tUniv x
       | _ -> CErrors.user_err (print_term t ++ Pp.str ("has bad structure"))
     else if constr_equall h tCast then
       match args with

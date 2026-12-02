@@ -10,7 +10,7 @@ struct
   type quoted_name = Constr.t (* of type BasicAst.name *)
   type quoted_aname = Constr.t (* of type BasicAst.aname (names with relevance) *)
   type quoted_relevance = Constr.t (* of type BasicAst.relevance *)
-  type quoted_sort = Constr.t (* of type Universes.sort *)
+  type quoted_univ = Constr.t (* of type Universes.Universe.t *)
   type quoted_cast_kind = Constr.t  (* of type Ast.cast_kind *)
   type quoted_kernel_name = Constr.t (* of type Ast.kername *)
   type quoted_inductive = Constr.t (* of type Ast.inductive *)
@@ -24,18 +24,18 @@ struct
   type quoted_constraint_type = Constr.t (* of type Universes.constraint_type *)
   type quoted_univ_constraint = Constr.t (* of type Universes.univ_constraint *)
   type quoted_univ_constraints = Constr.t (* of type Universes.constraints *)
-  type quoted_universe = Constr.t (* of type Universes.Universe.t *)
+  type quoted_ulvl = Constr.t (* of type Levels.UnivLvl.t *)
 
-  type quoted_univ_level = Constr.t (* of type Universes.Level.t *)
-  type quoted_univ_level_instance = Constr.t (* of type Universes.LevelInstance.t *)
-  type quoted_univ_instance = Constr.t (* of type Universes.Instance.t *)
-  type quoted_univ_context = Constr.t (* of type Universes.UContext.t *)
-  type quoted_univ_contextset = Constr.t (* of type Universes.ContextSet.t *)
-  type quoted_abstract_univ_context = Constr.t (* of type Universes.AUContext.t *)
-  type quoted_variance = Constr.t (* of type Universes.Variance.t *)
-  type quoted_universes_decl = Constr.t (* of type Universes.universes_decl *)
+  type quoted_univ_level = Constr.t (* of type Levels.Level.t *)
+  type quoted_univ_level_instance = Constr.t (* of type Levels.LevelInstance.t *)
+  type quoted_univ_instance = Constr.t (* of type Levels.Instance.t *)
+  type quoted_univ_context = Constr.t (* of type Levels.UContext.t *)
+  type quoted_univ_contextset = Constr.t (* of type Levels.ContextSet.t *)
+  type quoted_abstract_univ_context = Constr.t (* of type Levels.AUContext.t *)
+  type quoted_variance = Constr.t (* of type Levels.Variance.t *)
+  type quoted_ulvls_decl = Constr.t (* of type Levels.ulvls_decl *)
 
-  type quoted_universes_entry = Constr.t (* of type Ast.universes_entry *)
+  type quoted_ulvls_entry = Constr.t (* of type Universes.ulvls_entry *)
   type quoted_ind_entry = quoted_ident * t * quoted_ident list * t list
   type quoted_definition_entry = Constr.t (* of type Ast.definition_entry *)
   type quoted_parameter_entry = Constr.t (* of type Ast.parameter_entry *)
@@ -129,11 +129,15 @@ struct
   let kVmCast = ast "VmCast"
   let kNative = ast "NativeCast"
   let kCast = ast "Cast"
+  let tsort = ast "sort.t"
   let sSProp = ast "sort.sprop"
   let sProp = ast "sort.prop"
   let sType = ast "sort.type"
+  let tUniverse_mk = ast "univ.mk"
+  let uSProp = ast "univ.sprop"
+  let uProp = ast "univ.prop"
+  let uType = ast "univ.type"
   let lzero = ast "level.lzero"
-  let tsort_family = ast "sort_family"
   let lfresh_universe = ast "fresh_universe"
   let lfresh_level = ast "fresh_level"
   let sfProp = ast "IntoPropSProp"
@@ -153,10 +157,10 @@ struct
   let tbranchTy = ast "branch"
   let tmk_branch = ast "mk_branch"
   let tmkdecl = ast "mkdecl"
-  let (tTerm,tRel,tVar,tEvar,tSort,tCast,tProd,
+  let (tTerm,tRel,tVar,tEvar,tUniv,tCast,tProd,
        tLambda,tLetIn,tApp,tCase,tFix,tConstructor,tConst,tInd,tCoFix,tProj,tInt,tFloat,tString,tArray) =
     (ast "term", ast "tRel", ast "tVar", ast "tEvar",
-     ast "tSort", ast "tCast", ast "tProd", ast "tLambda",
+     ast "tUniv", ast "tCast", ast "tProd", ast "tLambda",
      ast "tLetIn", ast "tApp", ast "tCase", ast "tFix",
      ast "tConstruct", ast "tConst", ast "tInd", ast "tCoFix", ast "tProj", ast "tInt", ast "tFloat",
      ast "tString", ast "tArray")
@@ -167,7 +171,7 @@ struct
   let tMPdot = ast "MPdot"
   let tfresh_evar_id = ast "fresh_evar_id"
 
-  let tuniverse = ast "universe.t"
+  let tulvl = ast "universe.t"
   let tproplevel = ast "level.prop_level_type"
   let tlevelSProp = ast "level.lsprop"
   let tlevelProp = ast "level.lprop"
@@ -177,7 +181,7 @@ struct
   let tunivLe = ast "constraints.Le"
   let tunivEq = ast "constraints.Eq"
   let tMktLevelExprSet = ast "levelexprset.mkt"
-  let tBuild_Universe = ast "universe.build0"
+  let tBuild_UnivLvl = ast "universe.build0"
   let tfrom_kernel_repr = ast "universe.from_kernel_repr"
   (* let tto_kernel_repr = ast "universe.to_kernel_repr" *)
   let tof_level = ast "universe.make_of_level"

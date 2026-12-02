@@ -75,7 +75,7 @@ let of_mib (env : Environ.env) (t : Names.MutInd.t) (mib : Plugin_core.mutual_in
     in
     let indices = quote_rel_context (push_rel_context pars env) indices in
     let indty = quote_term env indty in
-    let indsort = Q.quote_sort (inductive_sort oib) in
+    let indsort = Q.quote_univ (inductive_sort oib) in
     let (reified_ctors,acc) =
       List.fold_left (fun (ls,acc) (nm,ty,ar) ->
           let ty = quote_term acc ty in
@@ -106,7 +106,7 @@ let of_mib (env : Environ.env) (t : Names.MutInd.t) (mib : Plugin_core.mutual_in
   in
   let nparams = quote_int mib.mind_nparams in
   let paramsctx = quote_rel_context env mib.mind_params_ctxt in
-  let uctx = quote_universes_decl mib.mind_universes in
+  let uctx = quote_ulvls_decl mib.mind_universes in
   let bodies = List.map mk_one_inductive_body (List.rev ls) in
   let finite = quote_mind_finiteness mib.mind_finite in
   let variance = Option.map (CArray.map_to_list quote_variance) mib.mind_variance in
@@ -133,7 +133,7 @@ let of_constant_body ~opaque_access (env : Environ.env) (cd : Plugin_core.consta
   let {const_body = body; const_type = typ; const_universes = univs; const_relevance = rel} = cd in
   Ast0.Env.({cst_type = quote_term env (Evd.from_env env) typ;
          cst_body = Option.map (quote_term env (Evd.from_env env)) (get_constant_body ~opaque_access body);
-         cst_ulvls = quote_universes_decl univs None;
+         cst_ulvls = quote_ulvls_decl univs None;
          cst_relevance = quote_relevance rel})
 
 (* what about the overflow?

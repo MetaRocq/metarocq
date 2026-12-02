@@ -19,8 +19,8 @@ struct
   type quoted_name = BasicAst.name
   type quoted_aname = BasicAst.aname
   type quoted_relevance = BasicAst.relevance
-  type quoted_universe = Levels.UnivLvl.t
-  type quoted_sort = Universes0.Universe.t
+  type quoted_ulvl = Levels.UnivLvl.t
+  type quoted_univ = Universes0.Universe.t
   type quoted_cast_kind = cast_kind
   type quoted_kernel_name = Kernames.kername
   type quoted_inductive = inductive
@@ -38,8 +38,8 @@ struct
   type quoted_univ_contextset = Levels.ContextSet.t
   type quoted_abstract_univ_context = Levels.AUContext.t
   type quoted_variance = Levels.Variance.t
-  type quoted_universes_decl = Levels.ulvls_decl
-  type quoted_universes_entry = Universes0.ulvls_entry
+  type quoted_ulvls_decl = Levels.ulvls_decl
+  type quoted_ulvls_entry = Universes0.ulvls_entry
 
   type quoted_ind_entry = quoted_ident * t * quoted_ident list * t list
   type quoted_definition_entry = Ast0.definition_entry
@@ -93,19 +93,19 @@ struct
 
   let quote_level_expr (lvl, shft) : Levels.LevelExpr.t = quote_level lvl, quote_int shft
 
-  let quote_universe u : Levels.UnivLvl.t =
+  let quote_ulvl u : Levels.UnivLvl.t =
     match Univ.Universe.level u with
       Some l -> Levels.UnivLvl.of_level (quote_level l)
     | _ ->
       let levels = Univ.Universe.repr u |> List.map quote_level_expr in
       Levels.UnivLvl.from_kernel_repr (List.hd levels) (List.tl levels)
 
-  let quote_sort s = match s with
+  let quote_univ s = match s with
   | Sorts.Set -> Universes0.Universe.type0
   | Sorts.SProp -> Universes0.uSProp
   | Sorts.Prop -> Universes0.uProp
-  | Sorts.Type u -> Universes0.uType (quote_universe u)
-  | Sorts.QSort (_, u) -> Universes0.uType (quote_universe u) (* FIXME *)
+  | Sorts.Type u -> Universes0.uType (quote_ulvl u)
+  | Sorts.QSort (_, u) -> Universes0.uType (quote_ulvl u) (* FIXME *)
 
   let quote_sort_quality_or_set s =
     let open UnivGen.QualityOrSet in
@@ -151,13 +151,13 @@ struct
     | Univ.Eq -> true
     | _ -> false
 
-  let universe_of_level = Levels.UnivLvl.of_level
+  let ulvl_of_level = Levels.UnivLvl.of_level
 
   let quote_univ_constraint ((l, ct, r) : Univ.univ_constraint) : quoted_univ_constraint =
     let ql = quote_level l in
     let qr = quote_level r in
-    let ul = universe_of_level ql in
-    let ur = universe_of_level qr in
+    let ul = ulvl_of_level ql in
+    let ur = ulvl_of_level qr in
     let open UnivConstraintType.ConstraintType in
     match ct with
     | Univ.Lt -> ((Levels.UnivLvl.succ ul, Le), ur)
@@ -177,7 +177,7 @@ struct
 
 
   let quote_universe_instance us : quoted_univ_instance =
-    List.map quote_universe us
+    List.map quote_ulvl us
 
   let quote_univ_instance (i : UVars.Instance.t) : quoted_univ_instance =
     let qarr, uarr = UVars.Instance.to_array i in
@@ -185,7 +185,7 @@ struct
         CErrors.user_err Pp.(str "Quoting sort polymorphic instances not yet supported.")
     in
     (* we assume that valid instances do not contain [Prop] or [SProp] *)
-    try CArray.map_to_list (universe_of_level $ quote_level) uarr
+    try CArray.map_to_list (ulvl_of_level $ quote_level) uarr
     with e -> assert false
 
    (* (Prop, Le | Lt, l),  (Prop, Eq, Prop) -- trivial, (l, c, Prop)  -- unsatisfiable  *)
@@ -251,7 +251,7 @@ struct
   let mkRel n = Coq_tRel n
   let mkVar id = Coq_tVar id
   let mkEvar n args = Coq_tEvar (n,Array.to_list args)
-  let mkSort s = Coq_tUniv s
+  let mkUniv s = Coq_tUniv s
   let mkCast c k t = Coq_tCast (c,k,t)
 
   let mkConst c u = Coq_tConst (c, u)
@@ -399,7 +399,7 @@ struct
        Some (Right mind_entry)
     | None -> None *)
 
-  let inspectTerm (t : term) :  (term, quoted_int, quoted_ident, quoted_name, quoted_sort, quoted_cast_kind,
+  let inspectTerm (t : term) :  (term, quoted_int, quoted_ident, quoted_name, quoted_univ, quoted_cast_kind,
     quoted_kernel_name, quoted_inductive, quoted_relevance, quoted_univ_level,
     quoted_univ_instance, quoted_proj,
     quoted_int63, quoted_float64, quoted_pstring) structure_of_term =

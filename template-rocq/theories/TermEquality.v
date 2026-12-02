@@ -19,15 +19,15 @@ Definition cmp_ulvl_instance (cmp_ulvl : UnivLvl.t -> UnivLvl.t -> Prop) : Insta
   even on ill-formed terms. It corresponds to the right notion on well-formed terms.
 *)
 
-Definition cmp_universe_variance (cmp_univ : conv_pb -> UnivLvl.t -> UnivLvl.t -> Prop) pb v u u' :=
+Definition cmp_ulvl_variance (cmp_ulvl : conv_pb -> UnivLvl.t -> UnivLvl.t -> Prop) pb v u u' :=
   match v with
   | Variance.Irrelevant => True
-  | Variance.Covariant => cmp_univ pb u u'
-  | Variance.Invariant => cmp_univ Conv u u'
+  | Variance.Covariant => cmp_ulvl pb u u'
+  | Variance.Invariant => cmp_ulvl Conv u u'
   end.
 
-Definition cmp_universe_instance_variance cmp_univ pb v u u' :=
-  Forall3 (cmp_universe_variance cmp_univ pb) v u u'.
+Definition cmp_ulvl_instance_variance cmp_ulvl pb v u u' :=
+  Forall3 (cmp_ulvl_variance cmp_ulvl pb) v u u'.
 
 Definition global_variance_gen lookup gr napp :=
   match gr with
@@ -61,15 +61,15 @@ Definition global_variance_gen lookup gr napp :=
 
 Notation global_variance Σ := (global_variance_gen (lookup_env Σ)).
 
-Definition cmp_opt_variance cmp_univ pb v :=
+Definition cmp_opt_variance cmp_ulvl pb v :=
   match v with
-  | AllEqual => cmp_ulvl_instance (cmp_univ Conv)
+  | AllEqual => cmp_ulvl_instance (cmp_ulvl Conv)
   | AllIrrelevant => fun l l' => #|l| = #|l'|
-  | Variance v => fun u u' => cmp_ulvl_instance (cmp_univ Conv) u u' \/ cmp_universe_instance_variance cmp_univ pb v u u'
+  | Variance v => fun u u' => cmp_ulvl_instance (cmp_ulvl Conv) u u' \/ cmp_ulvl_instance_variance cmp_ulvl pb v u u'
   end.
 
-Lemma cmp_instance_opt_variance cmp_univ pb v :
-  RelationClasses.subrelation (cmp_opt_variance cmp_univ pb AllEqual) (cmp_opt_variance cmp_univ pb v).
+Lemma cmp_instance_opt_variance cmp_ulvl pb v :
+  RelationClasses.subrelation (cmp_opt_variance cmp_ulvl pb AllEqual) (cmp_opt_variance cmp_ulvl pb v).
 Proof.
   intros u u' H.
   destruct v as [| |v] => //=.
@@ -77,30 +77,30 @@ Proof.
   now left.
 Qed.
 
-Lemma cmp_universe_universe_variance (cmp_univ : conv_pb -> UnivLvl.t -> UnivLvl.t -> Prop) pb v u u' :
-  RelationClasses.subrelation (cmp_univ Conv) (cmp_univ pb) ->
-  cmp_univ Conv u u' -> cmp_universe_variance cmp_univ pb v u u'.
+Lemma cmp_ulvl_ulvl_variance (cmp_ulvl : conv_pb -> UnivLvl.t -> UnivLvl.t -> Prop) pb v u u' :
+  RelationClasses.subrelation (cmp_ulvl Conv) (cmp_ulvl pb) ->
+  cmp_ulvl Conv u u' -> cmp_ulvl_variance cmp_ulvl pb v u u'.
 Proof.
   destruct v => //=.
   intros H H1; apply H, H1.
 Qed.
 
-Lemma cmp_instance_variance cmp_univ pb v u u' :
-  RelationClasses.subrelation (cmp_univ Conv) (cmp_univ pb) ->
+Lemma cmp_instance_variance cmp_ulvl pb v u u' :
+  RelationClasses.subrelation (cmp_ulvl Conv) (cmp_ulvl pb) ->
   #|v| = #|u| ->
-  cmp_ulvl_instance (cmp_univ Conv) u u' -> cmp_universe_instance_variance cmp_univ pb v u u'.
+  cmp_ulvl_instance (cmp_ulvl Conv) u u' -> cmp_ulvl_instance_variance cmp_ulvl pb v u u'.
 Proof.
   intros Hsub Hlen Hu.
   apply Forall2_triv in Hlen.
   eapply Forall2_Forall2_Forall3 in Hu; tea.
   apply Forall3_impl with (1 := Hu) => v1 u1 u1' [] _ H1.
-  now apply cmp_universe_universe_variance.
+  now apply cmp_ulvl_ulvl_variance.
 Qed.
 
-Lemma cmp_opt_variance_var_dec cmp_univ pb v ui ui' :
-  RelationClasses.subrelation (cmp_univ Conv) (cmp_univ pb) ->
-  cmp_ulvl_instance (cmp_univ Conv) ui ui' \/ cmp_universe_instance_variance cmp_univ pb v ui ui' ->
-  { cmp_ulvl_instance (cmp_univ Conv) ui ui' } + { cmp_universe_instance_variance cmp_univ pb v ui ui' }.
+Lemma cmp_opt_variance_var_dec cmp_ulvl pb v ui ui' :
+  RelationClasses.subrelation (cmp_ulvl Conv) (cmp_ulvl pb) ->
+  cmp_ulvl_instance (cmp_ulvl Conv) ui ui' \/ cmp_ulvl_instance_variance cmp_ulvl pb v ui ui' ->
+  { cmp_ulvl_instance (cmp_ulvl Conv) ui ui' } + { cmp_ulvl_instance_variance cmp_ulvl pb v ui ui' }.
 Proof.
   intros subr H.
   elim:(eq_dec #|v| #|ui|).
@@ -114,8 +114,8 @@ Proof.
     now exfalso.
 Qed.
 
-Definition cmp_global_instance_gen Σ cmp_universe pb gr napp :=
-  cmp_opt_variance cmp_universe pb (global_variance_gen Σ gr napp).
+Definition cmp_global_instance_gen Σ cmp_ulvl pb gr napp :=
+  cmp_opt_variance cmp_ulvl pb (global_variance_gen Σ gr napp).
 
 Notation cmp_global_instance Σ := (cmp_global_instance_gen (lookup_env Σ)).
 
@@ -136,7 +136,7 @@ Qed.
 Lemma cmp_ulvl_instance_variance_impl R R' pb pb' v :
   RelationClasses.subrelation (R Conv) (R' Conv) ->
   RelationClasses.subrelation (R pb) (R' pb') ->
-  RelationClasses.subrelation (cmp_universe_instance_variance R pb v) (cmp_universe_instance_variance R' pb' v).
+  RelationClasses.subrelation (cmp_ulvl_instance_variance R pb v) (cmp_ulvl_instance_variance R' pb' v).
 Proof.
   intros HConv Hpb x y xy.
   eapply Forall3_impl; tea. clear v x y xy.
