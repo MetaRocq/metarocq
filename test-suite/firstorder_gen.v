@@ -1,4 +1,5 @@
-(** [firstorder_ind_gen]: parameterised, nested, mutual, indexed and record types, proof fields. *)
+(** [firstorder_ind_gen]: parameterised, nested, mutual, indexed and record types, proof fields,
+    free propositional parameters and indices. *)
 
 From Stdlib Require Import Bool List.
 From MetaRocq.Template Require Import All.
@@ -20,6 +21,13 @@ Record ival := mkIval { lo : nat; hi : nat; lo_hi : lo <= hi }.
 Record pf_pair (A : Type) := mkPf { pf_a : A; pf_b : A; pf_eq : pf_a = pf_b }.
 Inductive sproof := SP (n : nat) (h : n = n) (t : True).
 Inductive pfun := PF (f : forall n : nat, n = n).
+Record vrec := mkVrec { vr_len : nat; vr_data : vec bool vr_len }.
+Inductive bl := BL (l : list (sig (fun n => le n 5))).
+Inductive ptree (A : Type) (P : A -> Prop) := pnode (x : {a : A | P a}) (cs : list (ptree A P)).
+Inductive pev (P : nat -> Prop) := PZ (x : {n | P n}) | PS (o : podd P)
+with podd (P : nat -> Prop) := PO (e : pev P).
+Inductive ntree (n : nat) := NT (cs : list (ntree n)).
+Inductive vfn := VF (v : vec (nat -> nat) 0).
 
 MetaRocq Quote Recursively Definition p_llnat := (list (list nat)).
 MetaRocq Quote Recursively Definition p_rose := rose.
@@ -37,6 +45,12 @@ MetaRocq Quote Recursively Definition p_ival := ival.
 MetaRocq Quote Recursively Definition p_pf_pair := pf_pair.
 MetaRocq Quote Recursively Definition p_sproof := sproof.
 MetaRocq Quote Recursively Definition p_pfun := pfun.
+MetaRocq Quote Recursively Definition p_vrec := vrec.
+MetaRocq Quote Recursively Definition p_bl := bl.
+MetaRocq Quote Recursively Definition p_ptree := ptree.
+MetaRocq Quote Recursively Definition p_pev := pev.
+MetaRocq Quote Recursively Definition p_ntree := ntree.
+MetaRocq Quote Recursively Definition p_vfn := vfn.
 
 Definition fo_gen (p : program) :=
   match (AstUtils.decompose_app p.2).1 with
@@ -55,7 +69,7 @@ Example sig_fo : fo_gen p_sig = Some true. Proof. vm_compute. reflexivity. Qed.
 Example fn_not_fo : fo_gen p_fn = Some false. Proof. vm_compute. reflexivity. Qed.
 Example vec_fo : fo_gen p_vec = Some true. Proof. vm_compute. reflexivity. Qed.
 Example tagged_fo : fo_gen p_tagged = Some true. Proof. vm_compute. reflexivity. Qed.
-Example vecs_not_fo : fo_gen p_vecs = Some false. Proof. vm_compute. reflexivity. Qed.
+Example vecs_fo : fo_gen p_vecs = Some true. Proof. vm_compute. reflexivity. Qed.
 Example True_not_fo : fo_gen p_True = Some false. Proof. vm_compute. reflexivity. Qed.
 Example sized_fo : fo_gen p_sized = Some true. Proof. vm_compute. reflexivity. Qed.
 Example ival_fo : fo_gen p_ival = Some true. Proof. vm_compute. reflexivity. Qed.
@@ -63,3 +77,10 @@ Example pf_pair_fo : fo_gen p_pf_pair = Some true. Proof. vm_compute. reflexivit
 Example sproof_fo : fo_gen p_sproof = Some true. Proof. vm_compute. reflexivity. Qed.
 (** Proof-valued functions are (conservatively) rejected. *)
 Example pfun_not_fo : fo_gen p_pfun = Some false. Proof. vm_compute. reflexivity. Qed.
+Example vrec_fo : fo_gen p_vrec = Some true. Proof. vm_compute. reflexivity. Qed.
+Example bl_fo : fo_gen p_bl = Some true. Proof. vm_compute. reflexivity. Qed.
+Example ptree_fo : fo_gen p_ptree = Some true. Proof. vm_compute. reflexivity. Qed.
+Example pev_fo : fo_gen p_pev = Some true. Proof. vm_compute. reflexivity. Qed.
+(** Only propositional parameters are free, [n : nat] is not. *)
+Example ntree_not_fo : fo_gen p_ntree = Some false. Proof. vm_compute. reflexivity. Qed.
+Example vfn_not_fo : fo_gen p_vfn = Some false. Proof. vm_compute. reflexivity. Qed.

@@ -74,13 +74,14 @@ Definition prop_ind_gen (Σ : global_declarations) (i : inductive) :=
   | _ => false
   end.
 
-(** Parameters of propositional, non-sort arity, e.g. the [P] of [sig]. *)
-Definition prop_param_gen (Σ : global_declarations) (kn : kername) (j : nat) :=
+(** Unconstrained argument positions: parameters of propositional, non-sort arity (the [P] of
+  [sig]) and indices (the [n] of [vec A n]). *)
+Definition free_arg_gen (Σ : global_declarations) (kn : kername) (j : nat) :=
   match lookup_global Σ kn with
   | Some (InductiveDecl m) =>
     match nth_error (List.rev (ind_params m)) j with
     | Some d => is_prop_arity (decl_type d) && ~~ is_sort (decl_type d)
-    | None => false
+    | None => true
     end
   | _ => false
   end.
@@ -95,9 +96,16 @@ Fixpoint env_head_args (t : term) : option (kername × nat) :=
 Section fo_scheme.
   Context (Σb : list (kername × bool)) (Σd : global_declarations) (ninds : nat) (params : context).
 
-  Definition env_prop_arg (f : term) :=
+  Definition env_free_arg (f : term) :=
     match env_head_args f with
-    | Some (kn, j) => prop_param_gen Σd kn j
+    | Some (kn, j) => free_arg_gen Σd kn j
+    | None => false
+    end.
+
+  (** The block parameter [m] (context order) is of propositional, non-sort arity. *)
+  Definition block_free_arg (m : nat) :=
+    match nth_error params m with
+    | Some d => is_prop_arity (decl_type d) && ~~ is_sort (decl_type d)
     | None => false
     end.
 
@@ -111,8 +119,9 @@ Section fo_scheme.
     | _ => false
     end.
 
-  (** [Some None]: a first-order inductive of the environment; [Some (Some m)]: an inductive of
-    the block still expecting [m] parameters. Indices of the block are arbitrary. *)
+  (** [Some None]: a first-order inductive of the environment, free at [env_free_arg];
+    [Some (Some m)]: an inductive of the block still expecting [m] parameters, free at
+    [block_free_arg]. Indices of the block are arbitrary. *)
   Fixpoint fo_spine (k : nat) (t : term) : option (option nat) :=
     match t with
     | tRel x =>
@@ -124,8 +133,8 @@ Section fo_scheme.
       let sch := is_type_param k a || isSome (fo_spine k a) in
       match fo_spine k f with
       | Some (Some 0) => Some (Some 0)
-      | Some (Some (S m)) => if sch then Some (Some m) else None
-      | Some None => if sch || env_prop_arg f then Some None else None
+      | Some (Some (S m)) => if sch || block_free_arg m then Some (Some m) else None
+      | Some None => if sch || env_free_arg f then Some None else None
       | None => None
       end
     | _ => None
@@ -322,15 +331,15 @@ Section Mon.
     now rewrite (hd _ _ hl).
   Qed.
 
-  Lemma prop_param_gen_mon kn j : prop_param_gen Σd kn j -> prop_param_gen Σd' kn j.
+  Lemma free_arg_gen_mon kn j : free_arg_gen Σd kn j -> free_arg_gen Σd' kn j.
   Proof.
-    rewrite /prop_param_gen. destruct (lookup_global Σd _) as [d|] eqn:hl => //.
+    rewrite /free_arg_gen. destruct (lookup_global Σd _) as [d|] eqn:hl => //.
     now rewrite (hd _ _ hl).
   Qed.
 
-  Lemma env_prop_arg_mon f : env_prop_arg Σd f -> env_prop_arg Σd' f.
+  Lemma env_free_arg_mon f : env_free_arg Σd f -> env_free_arg Σd' f.
   Proof.
-    rewrite /env_prop_arg. destruct env_head_args as [[]|] => //. apply prop_param_gen_mon.
+    rewrite /env_free_arg. destruct env_head_args as [[]|] => //. apply free_arg_gen_mon.
   Qed.
 
   Lemma fo_spine_mon Σb Σb' n params k t r :
@@ -345,11 +354,12 @@ Section Mon.
       { move/orP => [->|] //. case h2: (fo_spine Σb Σd n params k t2) => [o|] // _.
         now rewrite (IHt2 _ h2) orb_true_r. }
       destruct r1 as [[|m]|] => //.
-      + destruct (is_type_param params k t2 || isSome (fo_spine Σb Σd n params k t2)) => //.
-        now rewrite hsch.
       + case: ifP => // /orP [h|h] [= <-].
         * now rewrite hsch.
-        * now rewrite (env_prop_arg_mon _ h) orb_true_r.
+        * now rewrite h orb_true_r.
+      + case: ifP => // /orP [h|h] [= <-].
+        * now rewrite hsch.
+        * now rewrite (env_free_arg_mon _ h) orb_true_r.
     - destruct ind as [kn i]. destruct plookup_env as [[]|] eqn:hl => //.
       now rewrite (hle _ hl).
   Qed.
@@ -534,29 +544,50 @@ Section Spec.
       now eapply has_univ_isType.
   Qed.
 
-  Lemma fo_type_inst_mkApps_env ind u l :
+  (** Arguments at parameters of non-sort type are unconstrained. *)
+  Lemma fo_type_inst_mkApps_free ind u l mdecl :
     isType Σ [] (mkApps (tInd ind u) l) ->
     plookup_env (firstorder_env_gen Σ) (inductive_mind ind) = Some true ->
-    (forall j a, nth_error l j = Some a ->
-      (isType Σ [] a -> fo_type_inst Σ a) \/ prop_param_gen (declarations Σ) (inductive_mind ind) j) ->
+    lookup_env Σ (inductive_mind ind) = Some (InductiveDecl mdecl) ->
+    (forall j a, j < #|ind_params mdecl| -> nth_error l j = Some a ->
+      (isType Σ [] a -> fo_type_inst Σ a) \/
+      exists d, nth_error (ind_params mdecl) (#|ind_params mdecl| - S j) = Some d /\
+        ~~ is_sort (decl_type d)) ->
     fo_type_inst Σ (mkApps (tInd ind u) l).
   Proof.
-    intros hty hfo hl.
-    destruct (firstorder_ind_gen_spec (wfΣ := wfΣ) _ hfo) as [m [hlk hm]].
-    have ha : assumption_context (ind_params m).
+    intros hty hfo hlk hl.
+    destruct (firstorder_ind_gen_spec (wfΣ := wfΣ) _ hfo) as [m [hlk' hm]].
+    rewrite hlk in hlk'. injection hlk' as <-.
+    have ha : assumption_context (ind_params mdecl).
     { move/andP: hm => [/andP [_ ha] _]. now apply assumption_ctxb_spec. }
     destruct (isType_mkApps_Ind_pars _ _ _ _ hty hlk ha) as [hlen _].
     eapply fo_type_inst_mkApps_gen; tea.
     intros p d a hp hs hn hta.
-    have hpm : p < #|ind_params m| by apply nth_error_Some_length in hp.
+    have hpm : p < #|ind_params mdecl| by apply nth_error_Some_length in hp.
     rewrite nth_error_rev_inv in hn; [lia|].
     rewrite hlen in hn. apply nth_error_firstn in hn.
-    destruct (hl _ _ hn) as [h|h]; [now apply h|].
-    exfalso. move: h. rewrite /prop_param_gen.
+    destruct (hl (#|ind_params mdecl| - S p) a ltac:(lia) hn) as [h|[d' [hd' hs']]]; [now apply h|].
+    exfalso. have e : #|ind_params mdecl| - S (#|ind_params mdecl| - S p) = p by lia.
+    rewrite e hp in hd'. injection hd' as <-. now rewrite hs in hs'.
+  Qed.
+
+  Lemma fo_type_inst_mkApps_env ind u l :
+    isType Σ [] (mkApps (tInd ind u) l) ->
+    plookup_env (firstorder_env_gen Σ) (inductive_mind ind) = Some true ->
+    (forall j a, nth_error l j = Some a ->
+      (isType Σ [] a -> fo_type_inst Σ a) \/ free_arg_gen (declarations Σ) (inductive_mind ind) j) ->
+    fo_type_inst Σ (mkApps (tInd ind u) l).
+  Proof.
+    intros hty hfo hl.
+    destruct (firstorder_ind_gen_spec (wfΣ := wfΣ) _ hfo) as [m [hlk hm]].
+    eapply fo_type_inst_mkApps_free; tea.
+    intros j a hj hn. destruct (hl _ _ hn) as [h|h]; [now left|right].
+    move: h. rewrite /free_arg_gen.
     change (lookup_global (declarations Σ)) with (lookup_env Σ). rewrite hlk.
     rewrite nth_error_rev_inv; [lia|].
-    have -> : #|ind_params m| - S (#|ind_params m| - S p) = p by lia.
-    rewrite hp hs andb_false_r. discriminate.
+    case hd: (nth_error (ind_params m) _) => [d|].
+    - move/andP => [_ h]. now exists d.
+    - apply nth_error_None in hd. lia.
   Qed.
 
   Lemma fo_type_inst_mkApps_pars' ind u l mdecl :
@@ -617,7 +648,7 @@ Section Spec.
     (hmind : plookup_env (firstorder_env_gen Σ) mind = Some true)
     (his : #|iss| = n)
     (hisind : forall b t, nth_error iss b = Some t -> exists j ui, t = tInd (mkInd mind j) ui)
-    (hmindp : forall m, lookup_env Σ mind = Some (InductiveDecl m) -> #|ind_params m| = #|params|)
+    (hmindp : forall m, lookup_env Σ mind = Some (InductiveDecl m) -> ind_params m = params)
     (hps : #|ps| = #|params|)
     (hpars : forall p d a, nth_error params p = Some d -> is_sort (decl_type d) ->
       nth_error ps p = Some a -> fo_type_inst Σ a)
@@ -639,6 +670,23 @@ Section Spec.
     rewrite simpl_subst_k //. eapply hpars; tea.
   Qed.
 
+  Lemma fo_type_inst_mkApps_blk ind ui l :
+    isType Σ [] (mkApps (tInd ind ui) l) ->
+    plookup_env (firstorder_env_gen Σ) (inductive_mind ind) = Some true ->
+    inductive_mind ind = mind ->
+    (forall j a, j < #|params| -> nth_error l j = Some a ->
+      (isType Σ [] a -> fo_type_inst Σ a) \/ block_free_arg params (#|params| - S j)) ->
+    fo_type_inst Σ (mkApps (tInd ind ui) l).
+  Proof.
+    intros hty hfo hm hl.
+    destruct (firstorder_ind_gen_spec (wfΣ := wfΣ) _ hfo) as [m' [hlk _]].
+    have ep := hmindp m' ltac:(now rewrite -hm).
+    eapply fo_type_inst_mkApps_free; tea.
+    rewrite ep. intros j a hj hn. destruct (hl _ _ hj hn) as [h|h]; [now left|right].
+    move: h. rewrite /block_free_arg. case: (nth_error params _) => [d|] //.
+    move/andP => [_ h]. now exists d.
+  Qed.
+
   Lemma fo_spine_inst s k A r :
     #|s| = k -> fo_spine Σb Σd n params k A = Some r ->
     exists ind ui l, fo_inst s k A = mkApps (tInd ind ui) l /\
@@ -646,9 +694,10 @@ Section Spec.
       match r with
       | None => env_head_args A = Some (inductive_mind ind, #|l|) /\
         forall j a, nth_error l j = Some a ->
-          (isType Σ [] a -> fo_type_inst Σ a) \/ prop_param_gen (declarations Σ) (inductive_mind ind) j
+          (isType Σ [] a -> fo_type_inst Σ a) \/ free_arg_gen (declarations Σ) (inductive_mind ind) j
       | Some m => inductive_mind ind = mind /\ m = #|params| - #|l| /\
-        Forall (fun a => isType Σ [] a -> fo_type_inst Σ a) (firstn #|params| l)
+        forall j a, j < #|params| -> nth_error l j = Some a ->
+          (isType Σ [] a -> fo_type_inst Σ a) \/ block_free_arg params (#|params| - S j)
       end.
   Proof.
     intros hs. induction A in r |- * => //=.
@@ -660,7 +709,7 @@ Section Spec.
       { rewrite /fo_inst. have -> : subst_instance u (tRel n0) = tRel n0 by reflexivity.
         rewrite (subst_rel_eq _ _ _ _ _ ht); [lia|]. reflexivity. }
       split; [exact hmind|]. cbn. split; [reflexivity|]. split; [lia|].
-      rewrite firstn_nil. constructor.
+      by move=> [|j'] a _.
     - case hf: (fo_spine Σb Σd n params k A1) => [r1|] // hr.
       destruct (IHA1 _ hf) as [ind [ui [l [eq [hl hfo]]]]].
       have hsch : is_type_param params k A2 || isSome (fo_spine Σb Σd n params k A2) ->
@@ -669,10 +718,7 @@ Section Spec.
         case ha: (fo_spine Σb Σd n params k A2) => [r2|] // _ hty.
         destruct (IHA2 _ ha) as [ind' [ui' [l' [eq' [hl' hfo']]]]].
         rewrite eq' in hty |- *. destruct r2 as [m'|].
-        - destruct hfo' as [hm' [_ hfo']].
-          destruct (firstorder_ind_gen_spec (wfΣ := wfΣ) _ hl') as [m'' [hlk _]].
-          eapply fo_type_inst_mkApps_pars'; tea.
-          rewrite (hmindp m'') //. now rewrite -hm'.
+        - destruct hfo' as [hm' [_ hfo']]. now eapply fo_type_inst_mkApps_blk.
         - apply fo_type_inst_mkApps_env => //. apply hfo'. }
       exists ind, ui, (l ++ [fo_inst s k A2]).
       have eqa : fo_inst s k (tApp A1 A2) = mkApps (tInd ind ui) (l ++ [fo_inst s k A2]).
@@ -682,14 +728,17 @@ Section Spec.
       + move: hr => [= <-].
         destruct hfo as [hm [hfo1 hfo2]]. repeat split => //.
         * rewrite length_app /=. lia.
-        * rewrite firstn_app. have -> : #|params| - #|l| = 0 by lia.
-          apply app_Forall => //.
+        * intros j a hj hn. apply hfo2 => //. rewrite nth_error_app_lt // in hn. lia.
       + move: hr. case: ifP => // hs' [= <-].
         destruct hfo as [hm [hfo1 hfo2]]. repeat split => //.
         * rewrite length_app /=. lia.
-        * rewrite firstn_app. have -> : #|params| - #|l| = S m by lia.
-          cbn [firstn]. rewrite firstn_nil. apply app_Forall => //.
-          constructor => //. now apply hsch.
+        * intros j a hj hn.
+          destruct (Nat.lt_ge_cases j #|l|) as [lt|ge].
+          { rewrite nth_error_app_lt // in hn. now apply hfo2. }
+          rewrite nth_error_app_ge // in hn.
+          destruct (j - #|l|) as [|[]] eqn:ej; cbn in hn; try discriminate. injection hn as <-.
+          move/orP: hs' => [h|h]; [left; now apply hsch|right].
+          have -> : #|params| - S j = m by lia. exact h.
       + move: hr. case: ifP => // hs' [= <-].
         destruct hfo as [hea hfo]. split.
         * cbn. rewrite hea /=. now rewrite length_app /= Nat.add_1_r.
@@ -700,7 +749,7 @@ Section Spec.
           destruct (j - #|l|) as [|[]] eqn:ej; cbn in hj; try discriminate. injection hj as <-.
           have -> : j = #|l| by lia.
           move/orP: hs' => [h|h]; [left; now apply hsch|right].
-          move: h. rewrite /env_prop_arg hea. apply prop_param_gen_mon, hΣd.
+          move: h. rewrite /env_free_arg hea. apply free_arg_gen_mon, hΣd.
     - destruct ind as [kn j] => /=. case hl: (plookup_env Σb kn) => [[]|] // [= <-].
       exists (mkInd kn j), (subst_instance u ui), []. split => //. split.
       + exact (hΣb _ hl).
@@ -763,10 +812,7 @@ Section Spec.
     move: h. rewrite /fo_shead. case h: (fo_spine Σb Σd n params k A) => [r|] // _.
     destruct (fo_spine_inst s k A r hs h) as [ind [ui [l [eq [hl hfo]]]]].
     rewrite eq in hty |- *. destruct r as [m|].
-    - destruct hfo as [hm [_ hfo]].
-      destruct (firstorder_ind_gen_spec (wfΣ := wfΣ) _ hl) as [m'' [hlk _]].
-      eapply fo_type_inst_mkApps_pars'; tea.
-      rewrite (hmindp m'') //. now rewrite -hm.
+    - destruct hfo as [hm [_ hfo]]. now eapply fo_type_inst_mkApps_blk.
     - apply fo_type_inst_mkApps_env => //. apply hfo.
   Qed.
 
@@ -913,7 +959,7 @@ Section SpecMain.
       destruct (All2_nth_error_Some _ _ conv hn) as [a' [hn' ca]].
       eapply fo_type_inst_conv; tea. eapply Hpars; tea. now rewrite -hnp. }
     have hmindp : forall m, lookup_env Σ (inductive_mind ind) = Some (InductiveDecl m) ->
-      #|ind_params m| = #|ind_params mdecl|.
+      ind_params m = ind_params mdecl.
     { intros m hm. destruct decl as [[decl _] _].
       have := declared_minductive_to_gen (wfΣ := wfΣ) decl. unfold declared_minductive_gen.
       cbn. rewrite hm. now intros [= ->]. }
