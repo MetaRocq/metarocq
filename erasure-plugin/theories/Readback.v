@@ -9,7 +9,8 @@ From MetaRocq.PCUIC Require PCUICTyping PCUICFirstorder PCUICExpandLets
   PCUICInversion PCUICSpine PCUICClassification PCUICWcbvEval.
 From MetaRocq.Erasure Require EAst EAstUtils EGlobalEnv EWcbvEval
   EWellformed EWcbvEvalNamed EConstructorsAsBlocks ERemoveParams EFirstorder
-  ECoInductiveToInductive EArities ErasureProperties Extract.
+  ECoInductiveToInductive EArities ErasureProperties Extract EEtaExpand
+  EEtaExpandSim.
 From MetaRocq.Erasure Require ErasureCorrectness.
 From MetaRocq.Erasure Require Import EEnvMap.
 From MetaRocq.ErasurePlugin Require Import ETransform Erasure
@@ -623,3 +624,167 @@ Section ReadbackTheorem.
     now apply readback_at_compile.
   Qed.
 End ReadbackTheorem.
+
+Lemma compile_evalue_box_strip_ext (Σ Σ' : GlobalContextMap.t) t acc :
+  (forall kn, GlobalContextMap.lookup_inductive_pars Σ kn =
+    GlobalContextMap.lookup_inductive_pars Σ' kn) ->
+  ERemoveParams.compile_evalue_box_strip Σ t acc =
+  ERemoveParams.compile_evalue_box_strip Σ' t acc.
+Proof.
+  intros h. induction t in acc |- *; cbn; auto.
+  - now rewrite IHt1 IHt2.
+  - now rewrite h.
+Qed.
+
+Lemma lookup_inductive_pars_eta_expand_env (Σ : GlobalContextMap.t) wf kn :
+  GlobalContextMap.lookup_inductive_pars
+    (GlobalContextMap.make (EEtaExpand.eta_expand_env Σ) wf) kn =
+  GlobalContextMap.lookup_inductive_pars Σ kn.
+Proof.
+  rewrite !GlobalContextMap.lookup_inductive_pars_spec /EGlobalEnv.lookup_inductive_pars.
+  exact (f_equal (option_map _) (EEtaExpand.lookup_minductive_eta_env_gen Σ Σ kn)).
+Qed.
+
+Lemma is_coind_eta_expand_env (Σ : EAst.global_declarations) kn :
+  EGlobalEnv.is_coind (EEtaExpand.eta_expand_env Σ) kn = EGlobalEnv.is_coind Σ kn.
+Proof.
+  rewrite /EGlobalEnv.is_coind /EGlobalEnv.lookup_inductive_kind.
+  now rewrite (EEtaExpand.lookup_minductive_eta_env_gen Σ Σ kn).
+Qed.
+
+Lemma fo_eta_value_strip (Σ : GlobalContextMap.t) Σ' v :
+  EFirstorder.firstorder_evalue Σ v ->
+  forall v', EEtaExpandSim.R Σ Σ' [] v v' ->
+  EWcbvEval.value (wfl := EWcbvEval.default_wcbv_flags) Σ' v' ->
+  EFirstorder.firstorder_evalue Σ v' /\
+  ERemoveParams.compile_evalue_box_strip Σ v' [] =
+    ERemoveParams.compile_evalue_box_strip Σ v [].
+Proof.
+  move: v. apply: EFirstorder.firstorder_evalue_elim.
+  intros i n args npars nargs hl _ IH hlen v' hr hv.
+  destruct (EEtaExpandSim.R_mkApps_construct_inv Σ Σ' i n args v' hr)
+    as [[args' [-> hargs]]|[na [b [rest [-> hr']]]]].
+  - eapply EEtaExpandSim.Rl_Forall2 in hargs.
+    have hvargs : Forall (fun x => ∥ EWcbvEval.value (wfl := EWcbvEval.default_wcbv_flags) Σ' x ∥) args'.
+    { destruct args' as [|a' args'']; [constructor|].
+      eapply EWcbvEval.value_mkApps_inv in hv as [[[[=] _]|[[=] _]]|[_ _ hargs']]; auto.
+      clear -hargs'. induction hargs'; constructor; [now constructor|exact IHhargs']. }
+    have hlen' := Forall2_length hargs.
+    have hpars : GlobalContextMap.lookup_inductive_pars Σ (Kernames.inductive_mind i) = Some npars.
+    { rewrite GlobalContextMap.lookup_inductive_pars_spec.
+      now eapply lookup_constructor_pars_args_lookup_inductive_pars. }
+    eapply (Forall2_skipn _ _ _ _ _ npars) in hargs.
+    eapply (Forall_skipn _ npars) in hvargs.
+    have IH' : Forall2 (fun a a' => EFirstorder.firstorder_evalue Σ a' /\
+        ERemoveParams.compile_evalue_box_strip Σ a' [] =
+        ERemoveParams.compile_evalue_box_strip Σ a [])
+      (skipn npars args) (skipn npars args').
+    { clear -IH hargs hvargs. induction hargs; constructor.
+      - depelim IH. depelim hvargs. destruct H1 as [hv1]. now apply H.
+      - depelim IH. depelim hvargs. now apply IHhargs. }
+    split.
+    + econstructor; tea; [|lia].
+      clear -IH'. induction IH'; constructor; [now destruct H|exact IHIH'].
+    + rewrite !(ERemoveParams.compile_evalue_box_strip_mkApps hpars) !app_nil_r !skipn_map.
+      f_equal. clear -IH'.
+      induction IH' as [|a w l l' [_ e] _ IHl]; cbn [map] => //.
+      rewrite /Basics.flip e. f_equal. exact IHl.
+  - exfalso. destruct rest as [|r rest].
+    + destruct (hr' eq_refl) as [p [a [hl' hlt]]]. rewrite hl in hl'. noconf hl'. lia.
+    + eapply EWcbvEval.value_mkApps_inv in hv as [[[[=] _]|[[=] _]]|[_ hvh _]]; auto.
+      depelim hvh.
+Qed.
+
+Section ReadbackTheoremLboxEta.
+  Import PCUICProgram.
+
+  Variable Σ : global_env_ext_map.
+  Variable HΣ : PCUICTyping.wf_ext Σ.
+  Variable t : term.
+  Variable Ty : term.
+  Variable typing : ∥ PCUICTyping.typing Σ [] t Ty ∥.
+  Variable Normalisation :
+    (forall Σ, PCUICTyping.wf_ext Σ -> PCUICSN.NormalizationIn Σ).
+  Variable v : term.
+  Variable Heval : ∥ PCUICWcbvEval.eval Σ t v ∥.
+  Variable fov : fo_value_pars Σ v.
+  Variable econf : erasure_configuration.
+
+  Let env := PCUICExpandLets.trans_global_env Σ.
+  Let v_t := compile_value_box env v [].
+
+  Variable T : term.
+  Hypothesis v_at : fo_value_at env T v.
+
+  Lemma lbox_eta_readback_precond :
+    pre (verified_lbox_eta_erasure_pipeline econf) (Σ, t).
+  Proof.
+    hnf. destruct typing. repeat eapply conj; sq; cbn; eauto.
+    - red. cbn. eauto.
+    - intros. red. intros. now eapply Normalisation.
+  Qed.
+
+  Theorem verified_lbox_eta_erasure_pipeline_readback pr :
+    let p := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr in
+    ∥ EWcbvEval.eval (wfl := EWcbvEvalNamed.extraction_wcbv_flags) p.1 p.2 v_t ∥ /\
+    pipeline_readback econf env T v_t = Some v.
+  Proof.
+    cbn zeta.
+    destruct (verified_lbox_eta_erasure_pipeline_unfold econf (Σ, t) pr)
+      as [pr1 [pr2 [pr3 ->]]].
+    have [v1 [ev1 e1]] := preservation
+      (PCUICTransform.pcuic_expand_lets_transform_noeta _) (Σ, t) v pr Heval.
+    cbn [transform obseq PCUICTransform.pcuic_expand_lets_transform_noeta]
+      in ev1, e1.
+    subst v1.
+    have [w [ev2 hw]] := preservation erase_transform_noeta _ _ pr1 ev1.
+    cbn [obseq erase_transform_noeta] in hw.
+    have hwf := correctness erase_transform_noeta _ pr1.
+    have hpres := erase_transform_noeta_preserves_inductives _ pr1.
+    pose proof (proj1 pr1) as [[wfe _]].
+    have fo' : fo_value_pars (PCUICExpandLets.expand_lets_program (Σ, t)).1
+      (PCUICExpandLets.trans v) :=
+      fo_value_pars_trans Σ v (PCUICTyping.wf_ext_wf _ HΣ) fov.
+    have ecv : compile_value_box
+      (PCUICExpandLets.expand_lets_program (Σ, t)).1
+      (PCUICExpandLets.trans v) [] = v_t :=
+      compile_value_box_trans Σ v (PCUICTyping.wf_ext_wf _ HΣ) fov.
+    move: pr2 pr3 ev2 hwf hpres.
+    generalize (transform erase_transform_noeta
+      (PCUICExpandLets.expand_lets_program (Σ, t)) pr1).
+    intros [Σer te] pr2 pr3 ev2 hwf hpres.
+    destruct hwf as [[wfg wft] _ _].
+    cbn [fst snd] in *.
+    have [ev2'] := ev2.
+    have hww := EWcbvEval.eval_wellformed (efl := EWellformed.all_env_flags)
+      Σer eq_refl wfg te w wft ev2'.
+    have [fow ecomp [foi]] :=
+      erases_fo_value_pars _ Σer _ wfe fo' hpres w hw hww.
+    rewrite ecv in ecomp foi.
+    (* [w3] differs from [w] only in constructor parameters. *)
+    have [w3 [ev3 [[rel _] [val3]]]] :=
+      preservation lambdabox_eta_expand_transform (Σer, te) w pr2 ev2.
+    have [v' [ev4 obs]] :=
+      preservation (verified_lambdabox_pipeline econf) _ _ pr3 ev3.
+    cbn [fst] in rel, val3.
+    have [fow3 ecomp3] := fo_eta_value_strip Σer _ w fow w3 rel val3.
+    set (P3 := transform lambdabox_eta_expand_transform (Σer, te) pr2) in *.
+    have fow3' : EFirstorder.firstorder_evalue P3.1 w3 :=
+      firstorder_evalue_eta_env_gen Σer Σer w3 fow3.
+    have e3 : EConstructorsAsBlocks.compile_evalue_box
+      (ERemoveParams.strip P3.1 w3) [] = v_t.
+    { rewrite compile_evalue_strip //.
+      rewrite (compile_evalue_box_strip_ext P3.1 Σer) ?ecomp3 //.
+      intros kn. exact (lookup_inductive_pars_eta_expand_env Σer _ kn). }
+    have [foi3] : ∥ EFirstorder.firstorder_ind_value P3.1
+      (EConstructorsAsBlocks.compile_evalue_box (ERemoveParams.strip P3.1 w3) []) ∥.
+    { rewrite e3. apply (EFirstorder.firstorder_ind_value_is_coind Σer); [|now constructor].
+      intros kn. exact (is_coind_eta_expand_env Σer kn). }
+    have [ev' hrb] := obseq_lambdabox_compile econf P3 pr3 _ w3 v' obs
+      fow3' foi3.
+    rewrite e3 in ev' hrb. subst v'.
+    split; [exact ev4|].
+    rewrite /pipeline_readback hrb /erase_readback e3.
+    now apply readback_at_compile.
+  Qed.
+End ReadbackTheoremLboxEta.

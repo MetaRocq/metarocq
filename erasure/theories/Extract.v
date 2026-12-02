@@ -6,7 +6,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICTy
      PCUICElimination PCUICWcbvEval PCUICFirstorder
      PCUICWellScopedCumulativity PCUICFirstorder PCUICNormalization PCUICReduction
      PCUICConversion PCUICPrincipality PCUICNormal.
-From MetaRocq.Erasure Require EPrimitive EAst EGlobalEnv.
+From MetaRocq.Erasure Require EPrimitive EAst EGlobalEnv ELiftSubst.
 Import EPrimitive.
 Module E := EAst.
 
@@ -85,6 +85,26 @@ Inductive erase_prim_val (erase : term -> E.term -> Prop) :
   erase_prim_val erase (t; m) (t; m').
 Derive Signature for erase_prim_val.
 
+(** [b'] is [b], possibly eta-wrapped up to [rarg]. *)
+Definition eta_cofix_body (n : nat) (b b' : E.term) : Prop :=
+  b' = b \/ b' = ELiftSubst.eta_wrap n b.
+
+Lemma eta_cofix_body_lift n k m b b' :
+  eta_cofix_body n b b' ->
+  eta_cofix_body n (ELiftSubst.lift k m b) (ELiftSubst.lift k m b').
+Proof.
+  intros [-> | ->]; [now left|right].
+  apply ELiftSubst.lift_eta_wrap.
+Qed.
+
+Lemma eta_cofix_body_subst n s k b b' :
+  eta_cofix_body n b b' ->
+  eta_cofix_body n (ELiftSubst.subst s k b) (ELiftSubst.subst s k b').
+Proof.
+  intros [-> | ->]; [now left|right].
+  apply ELiftSubst.subst_eta_wrap.
+Qed.
+
 Inductive erases (Σ : global_env_ext) (Γ : context) : term -> E.term -> Prop :=
     erases_tRel : forall i : nat, Σ;;; Γ |- tRel i ⇝ℇ E.tRel i
   | erases_tVar : forall n : ident, Σ;;; Γ |- tVar n ⇝ℇ E.tVar n
@@ -131,10 +151,9 @@ Inductive erases (Σ : global_env_ext) (Γ : context) : term -> E.term -> Prop :
                       (fun (d : def term) (d' : E.def E.term) =>
                       [× d.(dname).(binder_name) = E.dname d',
                        rarg d = E.rarg d',
-                       isLambdas (rarg d) (dbody d),
                        E.isLambdas (E.rarg d') (E.dbody d') &
-                       Σ;;; Γ ,,, fix_context mfix |-
-                           dbody d ⇝ℇ E.dbody d']) mfix mfix' ->
+                       exists b, Σ;;; Γ ,,, fix_context mfix |- dbody d ⇝ℇ b /\
+                         eta_cofix_body (rarg d) b (E.dbody d')]) mfix mfix' ->
                     Σ;;; Γ |- tCoFix mfix n ⇝ℇ E.tCoFix mfix' n
   | erases_tPrim : forall p p',
     erase_prim_val (erases Σ Γ) p p' ->
@@ -202,15 +221,13 @@ Lemma erases_forall_list_ind
             (fun d d' =>
                [× (dname d).(binder_name) = E.dname d',
                 rarg d = E.rarg d',
-                isLambdas (rarg d) (dbody d),
                 E.isLambdas (E.rarg d') (E.dbody d') &
-                Σ;;; app_context Γ (fix_context mfix) |-
-                  dbody d ⇝ℇ E.dbody d'])
+                exists b, Σ;;; app_context Γ (fix_context mfix) |-
+                  dbody d ⇝ℇ b /\ eta_cofix_body (rarg d) b (E.dbody d')])
             mfix mfix' ->
           Forall2 (fun d d' =>
-                     P (app_context Γ (fix_context mfix))
-                       (dbody d)
-                       (EAst.dbody d') ) mfix mfix' ->
+                     exists b, P (app_context Γ (fix_context mfix)) (dbody d) b /\
+                       eta_cofix_body (rarg d) b (EAst.dbody d')) mfix mfix' ->
           P Γ (tCoFix mfix n) (E.tCoFix mfix' n))
       (Hprim : forall Γ p p',
         erase_prim_val (erases Σ Γ) p p' ->
@@ -255,7 +272,8 @@ Proof.
     revert mfix mfix'.
     fix f' 3.
     intros mfix mfix' []; [now constructor|].
-    destruct a. constructor; [now apply f|now apply f'].
+    destruct a as [_ _ _ [b [eb hb]]].
+    constructor; [exists b; split; [now apply f|exact hb]|now apply f'].
   - eapply Hprim; tea.
     induction H. constructor.
     induction X; constructor.

@@ -71,8 +71,10 @@ ESpineView
 EPretty
 Extract
 EEtaExpanded
+EEtaExpand
 EInlining
 EBeta
+EBetaCorrect
 ERemoveParams
 ErasureFunction
 ErasureFunctionProperties

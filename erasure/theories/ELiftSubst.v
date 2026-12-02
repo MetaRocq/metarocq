@@ -669,3 +669,90 @@ Proof.
   rewrite Nat.add_0_r in H1.
   rewrite -H1 //. rewrite Nat.add_comm //.
 Qed.
+
+Fixpoint mk_lams (n : nat) (t : term) : term :=
+  match n with
+  | 0 => t
+  | S n => tLambda BasicAst.nAnon (mk_lams n t)
+  end.
+
+Fixpoint rels_down (n : nat) : list term :=
+  match n with
+  | 0 => []
+  | S n => tRel n :: rels_down n
+  end.
+
+(** [fun x1 .. xn => t x1 .. xn] *)
+Definition eta_wrap (n : nat) (t : term) : term :=
+  mk_lams n (mkApps (lift0 n t) (rels_down n)).
+
+Lemma isLambdas_mk_lams n t : isLambdas n (mk_lams n t).
+Proof. induction n; cbn; auto. Qed.
+
+Lemma isLambdas_eta_wrap n t : isLambdas n (eta_wrap n t).
+Proof. apply isLambdas_mk_lams. Qed.
+
+Lemma lift_mk_lams k m n t : lift k m (mk_lams n t) = mk_lams n (lift k (n + m) t).
+Proof.
+  induction n in m |- *; cbn; auto.
+  now rewrite IHn Nat.add_succ_r.
+Qed.
+
+Lemma subst_mk_lams s k n t : subst s k (mk_lams n t) = mk_lams n (subst s (n + k) t).
+Proof.
+  induction n in k |- *; cbn; auto.
+  now rewrite IHn Nat.add_succ_r.
+Qed.
+
+Lemma lift_rels_down k j n : n <= j -> map (lift k j) (rels_down n) = rels_down n.
+Proof.
+  induction n; cbn; auto. intros hn.
+  rewrite IHn; [lia|]. f_equal.
+  destruct (Nat.leb_spec j n); [lia|reflexivity].
+Qed.
+
+Lemma subst_rels_down s j n : n <= j -> map (subst s j) (rels_down n) = rels_down n.
+Proof.
+  induction n; cbn; auto. intros hn.
+  rewrite IHn; [lia|]. f_equal.
+  destruct (Nat.leb_spec j n); [lia|reflexivity].
+Qed.
+
+Lemma lift_eta_wrap k m n t : lift k m (eta_wrap n t) = eta_wrap n (lift k m t).
+Proof.
+  rewrite /eta_wrap lift_mk_lams lift_mkApps lift_rels_down; [lia|].
+  f_equal. f_equal.
+  rewrite (permute_lift t k m n 0); [lia|]. f_equal. lia.
+Qed.
+
+Lemma subst_eta_wrap s k n t : subst s k (eta_wrap n t) = eta_wrap n (subst s k t).
+Proof.
+  rewrite /eta_wrap subst_mk_lams subst_mkApps subst_rels_down; [lia|].
+  f_equal. f_equal.
+  rewrite (commut_lift_subst_rec t s n k 0); [lia|]. f_equal. lia.
+Qed.
+
+Lemma closedn_mk_lams k n t : closedn k (mk_lams n t) = closedn (n + k) t.
+Proof.
+  induction n in k |- *; cbn; auto.
+  now rewrite IHn Nat.add_succ_r.
+Qed.
+
+Lemma closedn_rels_down k n : n <= k -> forallb (closedn k) (rels_down n).
+Proof.
+  induction n; cbn; auto. intros hn.
+  rewrite IHn; [lia|]. rewrite andb_true_r. apply Nat.ltb_lt; lia.
+Qed.
+
+Lemma closedn_eta_wrap k n t : closedn k t -> closedn k (eta_wrap n t).
+Proof.
+  intros cl. rewrite /eta_wrap closedn_mk_lams.
+  have clapp : forall l u, closedn (n + k) u -> forallb (closedn (n + k)) l ->
+    closedn (n + k) (mkApps u l).
+  { induction l; cbn; auto. intros u clu h.
+    apply andb_and in h as [cla cll].
+    apply IHl; auto. cbn. now rewrite clu cla. }
+  apply clapp.
+  - rewrite Nat.add_comm. now apply closedn_lift.
+  - apply closedn_rels_down. lia.
+Qed.

@@ -1198,8 +1198,11 @@ Section Erase.
       erase_cofix Γ (d :: mfix) Hmfix :=
         let dbody' := erase Γ d.(dbody) _ in
         (* We ensure that all cofixpoint members start with [rarg] lambdas,
-           even dummy ones if (a suffix of) the definition is erased. *)
-        let dbody' := erase_lambdas d.(rarg) d.(dbody) dbody' in
+           even dummy ones if (a suffix of) the definition is erased.
+           If the body does not syntactically start with [rarg] lambdas,
+           we eta-expand its erasure. *)
+        let dbody' := if isLambdas d.(rarg) d.(dbody) then erase_lambdas d.(rarg) d.(dbody) dbody'
+          else ELiftSubst.eta_wrap d.(rarg) dbody' in
         let d' := {| E.dname := d.(dname).(binder_name); E.rarg := d.(rarg); E.dbody := dbody' |} in
         d' :: erase_cofix Γ mfix _ }
     .
@@ -1352,20 +1355,18 @@ Defined.
 Lemma erases_erase {X_type X} {normalization_in : forall Σ, wf_ext Σ -> Σ ∼_ext X -> NormalizationIn Σ} {Γ t}
 (wt : forall Σ : global_env_ext, abstract_env_ext_rel X Σ -> welltyped Σ Γ t) :
 forall Σ : global_env_ext, abstract_env_ext_rel X Σ ->
-cofix_lambdas t -> erases Σ Γ t (erase X_type X Γ t wt).
+erases Σ Γ t (erase X_type X Γ t wt).
 Proof.
   intros Σ H. revert Γ t wt.
   apply (erase_elim X_type X
-    (fun Γ t wt e => cofix_lambdas t -> Σ;;; Γ |- t ⇝ℇ e)
-    (fun Γ l awt e => forallb cofix_lambdas l -> All2 (erases Σ Γ) l e)
+    (fun Γ t wt e => Σ;;; Γ |- t ⇝ℇ e)
+    (fun Γ l awt e => All2 (erases Σ Γ) l e)
     (fun Γ p l awt e =>
-      forallb (fun br => cofix_lambdas (bbody br)) l ->
       All2 (fun (x : branch term) (x' : list name × E.term) =>
                        (Σ;;; Γ,,, inst_case_branch_context p x |-
                         bbody x ⇝ℇ x'.2) *
                        (erase_context (bcontext x) = x'.1)) l e)
     (fun Γ l awt e =>
-     forallb (fun d => cofix_lambdas (dbody d)) l ->
      All2
     (fun (d : def term) (d' : E.def E.term) =>
      [× binder_name (dname d) = E.dname d',
@@ -1373,25 +1374,12 @@ Proof.
         isLambda (dbody d), E.isLambda (E.dbody d') &
         Σ;;; Γ |- dbody d ⇝ℇ E.dbody d']) l e)
     (fun Γ l awt e =>
-      forallb (fun d => isLambdas (rarg d) (dbody d) &&
-        cofix_lambdas (dbody d)) l ->
       All2
       (fun (d : def term) (d' : E.def E.term) =>
        [× binder_name (dname d) = E.dname d',
           rarg d = E.rarg d',
-          isLambdas (rarg d) (dbody d),
           E.isLambdas (E.rarg d') (E.dbody d') &
-          Σ;;; Γ |- dbody d ⇝ℇ E.dbody d']) l e)) ; intros.
-    all:match goal with [ H : is_true _ |- _ ] => rename H into hcl end;
-      cbn in hcl;
-      repeat match goal with
-      | [ H : is_true (_ && _) |- _ ] =>
-        let h := fresh "hcl" in let h' := fresh "hcl" in
-        move/andP: H => [h h']
-      end;
-      repeat match goal with
-      | [ H : is_true ?b -> _, H' : is_true ?b |- _ ] => specialize (H H')
-      end.
+          exists b, Σ;;; Γ |- dbody d ⇝ℇ b /\ eta_cofix_body (rarg d) b (E.dbody d')]) l e)) ; intros.
     all:try discriminate.
     all:try bang.
     all:try match goal with
@@ -1441,8 +1429,12 @@ Proof.
     eapply Is_type_lambda in X2; tea. 2:pcuic. destruct X2.
     now constructor.
   - cbn. pose proof (abstract_env_ext_wf _ H) as [wf].
-    destruct (erases_erase_lambdas Σ Γ (rarg d) _ _ wf hcl H0).
-    split => //.
+    set (et := erase _ _ _ _ _) in *. clearbody et.
+    destruct (isLambdas (rarg d) (dbody d)) eqn:hl.
+    + destruct (erases_erase_lambdas Σ Γ (rarg d) _ _ wf hl H0).
+      split => //. eexists; split; tea. now left.
+    + split => //. apply ELiftSubst.isLambdas_eta_wrap.
+      eexists; split; tea. now right.
 Qed.
 
 Transparent wf_reduction.
@@ -2029,12 +2021,11 @@ Qed.
 (* TODO: Figure out if this (and [erases]) should use [strictly_extends_decls] or [extends] -Jason Gross *)
 Lemma erase_constant_body_correct X_type X {normalization_in : forall Σ, wf_ext Σ -> Σ ∼_ext X -> NormalizationIn Σ} cb
   (onc : forall Σ : global_env_ext, abstract_env_ext_rel X Σ -> ∥ on_constant_decl (lift_typing typing) Σ cb ∥) :
-  cofix_lambdas_constant_body cb ->
   forall Σ Σ', abstract_env_ext_rel X Σ ->
   wf Σ -> wf Σ' -> strictly_extends_decls Σ Σ' ->
   erases_constant_body (Σ', Σ.2) cb (fst (erase_constant_body X_type X cb onc)).
 Proof.
-  red. destruct cb as [name [bod|] univs]; simpl; eauto. intros hcl. intros.
+  red. destruct cb as [name [bod|] univs]; simpl; eauto. intros.
   set (ecbo := erase_constant_body_obligation_1 X_type X _ _ _ _). clearbody ecbo.
   cbn in *. specialize_Σ H. sq. apply unlift_TermTyp in onc.
   eapply (erases_weakening_env (Σ := Σ) (Σ' := (Σ', univs))); simpl; eauto.
@@ -2044,13 +2035,12 @@ Qed.
 Lemma erase_constant_body_correct' {X_type X} {normalization_in : forall Σ, wf_ext Σ -> Σ ∼_ext X -> NormalizationIn Σ} {cb}
   {onc : forall Σ : global_env_ext, abstract_env_ext_rel X Σ -> ∥ on_constant_decl (lift_typing typing) Σ cb ∥}
   {body} :
-  cofix_lambdas_constant_body cb ->
   EAst.cst_body (fst (erase_constant_body X_type X cb onc)) = Some body ->
   forall Σ : global_env_ext, abstract_env_ext_rel X Σ ->
   ∥ ∑ t T, (Σ ;;; [] |- t : T) * (Σ ;;; [] |- t ⇝ℇ body) *
     (term_global_deps body = snd (erase_constant_body X_type X cb onc)) ∥.
 Proof.
-  intros hcl. intros.
+  intros.
   destruct cb as [name [bod|] univs]; simpl; [| now simpl in H].
   simpl in H. noconf H.
   set (obl :=(erase_constant_body_obligation_1 X_type X

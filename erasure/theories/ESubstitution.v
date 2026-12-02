@@ -115,8 +115,8 @@ Proof.
   - econstructor.
     eapply All2_All_mix_left in X3; eauto.
     eapply All2_impl. exact X3.
-    intros ? ? [? [? []]]; tea.
-    repeat split; eauto. now eapply o.
+    intros ? ? [ob [? ? ? [b [eb hb]]]].
+    split => //. exists b; split => //. now eapply ob.
   - econstructor.
     induction H3; constructor.
     induction X2; constructor; depelim X1; eauto.
@@ -306,10 +306,10 @@ Proof.
     eapply All2_map.
     eapply All2_impl. eapply All2_All_mix_left.
     eapply X3. eassumption. simpl.
-    intros [] []. simpl. intros [IH [<- <- hl hl' IH']].
-    repeat split. unfold app_context in *.
-    now eapply isLambdas_lift.
-    now eapply ELiftSubst.isLambdas_lift.
+    intros [] []. simpl. intros [IH [<- <- hl' [b [eb hb]]]].
+    split => //. now eapply ELiftSubst.isLambdas_lift.
+    eexists; split; cycle 1. { eapply eta_cofix_body_lift, hb. }
+    unfold app_context in *.
     specialize (IH Γ (types ++ Γ') Γ'').
     subst types. rewrite length_app fix_context_length in IH.
     forward IH.
@@ -322,7 +322,7 @@ Proof.
     rewrite lift_context_app -plus_n_O in IH.
     unfold app_context in IH. rewrite <- !app_assoc in IH.
     rewrite (All2_length X5) in IH |- *.
-    apply IH. apply IH'.
+    apply IH. apply eb.
 
   - econstructor. depelim H4.
     depelim X3; repeat constructor.
@@ -580,10 +580,9 @@ Proof.
       eapply All2_map.
       eapply All2_impl_In.
       eassumption.
-      intros. destruct H4 as [? ? ? ? ?].
-      repeat split; eauto.
-      cbn. now eapply isLambdas_subst.
-      now eapply ELiftSubst.isLambdas_subst.
+      intros. destruct H4 as [? ? ? [b [e1 hb]]].
+      split; [eauto|eauto|now eapply ELiftSubst.isLambdas_subst|].
+      eexists; split; cycle 1. { eapply eta_cofix_body_subst, hb. }
       eapply In_nth_error in H2 as [].
       eapply nth_error_all in X3 as IH; eauto.
       eapply nth_error_all in X2 as Ht; eauto. apply unlift_TermTyp in Ht.

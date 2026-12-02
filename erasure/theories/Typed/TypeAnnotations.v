@@ -10,6 +10,7 @@ Local Set Warnings "-warn-library-file-stdlib-vector".
 From Stdlib Require Import VectorDef.
 From Equations Require Import Equations.
 From MetaRocq.Erasure Require Import Extract.
+From MetaRocq.Erasure Require EAst EAstUtils EReflect ELiftSubst.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils.
 From MetaRocq.PCUIC Require Import PCUICInversion.
 From MetaRocq.PCUIC Require Import PCUICLiftSubst.
@@ -26,6 +27,75 @@ Import VectorNotations.
 
 Open Scope list.
 Set Equations Transparent.
+
+(** Cofixpoint bodies eta-wrapped by [Extract.eta_cofix_body] get default annotations. *)
+Fixpoint default_annots {A} (a : A) (t : E.term) {struct t} : annots A t :=
+  match t return annots A t with
+  | E.tEvar _ l => (a, (fix g l : bigprod (annots A) l :=
+      match l with [] => tt | x :: xs => (default_annots a x, g xs) end) l)
+  | E.tLambda _ b => (a, default_annots a b)
+  | E.tLetIn _ b b' => (a, (default_annots a b, default_annots a b'))
+  | E.tApp f u => (a, (default_annots a f, default_annots a u))
+  | E.tCase _ d brs => (a, (default_annots a d,
+      (fix g (l : list (list name × E.term)) : bigprod (annots A ∘ snd) l :=
+        match l with [] => tt | x :: xs => (default_annots a x.2, g xs) end) brs))
+  | E.tProj _ b => (a, default_annots a b)
+  | E.tFix m _ | E.tCoFix m _ => (a,
+      (fix g (l : list (E.def E.term)) : bigprod (annots A ∘ E.dbody) l :=
+        match l with [] => tt | x :: xs => (default_annots a (E.dbody x), g xs) end) m)
+  | _ => a
+  end.
+
+Fixpoint strip_lams (n : nat) (t : E.term) : E.term :=
+  match n, t with
+  | S n, E.tLambda _ b => strip_lams n b
+  | _, _ => t
+  end.
+
+Fixpoint strip_apps (n : nat) (t : E.term) : E.term :=
+  match n, t with
+  | S n, E.tApp f _ => strip_apps n f
+  | _, _ => t
+  end.
+
+Definition uneta (n : nat) (t : E.term) : E.term :=
+  ELiftSubst.subst (repeat E.tBox n) 0 (strip_apps n (strip_lams n t)).
+
+Definition is_eta_wrap (n : nat) (t : E.term) : bool :=
+  @ReflectEq.eqb _ EReflect.ReflectEq_term t (ELiftSubst.eta_wrap n (uneta n t)).
+
+Lemma strip_lams_mk_lams n t : strip_lams n (ELiftSubst.mk_lams n t) = t.
+Proof. induction n; cbn; auto. Qed.
+
+Lemma strip_apps_mkApps n h l : #|l| = n -> strip_apps n (EAst.mkApps h l) = h.
+Proof.
+  revert n. induction l using rev_ind; intros n; cbn.
+  - now intros <-.
+  - rewrite length_app, EAstUtils.mkApps_app. cbn. intros <-.
+    rewrite Nat.add_1_r. cbn. now apply IHl.
+Qed.
+
+Lemma uneta_eta_wrap n b : uneta n (ELiftSubst.eta_wrap n b) = b.
+Proof.
+  unfold uneta, ELiftSubst.eta_wrap. rewrite strip_lams_mk_lams.
+  assert (hl : #|ELiftSubst.rels_down n| = n) by (clear; induction n; cbn; [reflexivity|now rewrite IHn]).
+  rewrite (strip_apps_mkApps n _ _ hl).
+  apply ELiftSubst.simpl_subst_k. now rewrite repeat_length.
+Qed.
+
+Lemma is_eta_wrap_eta_wrap n b : is_eta_wrap n (ELiftSubst.eta_wrap n b).
+Proof.
+  unfold is_eta_wrap. rewrite uneta_eta_wrap. now apply ReflectEq.eqb_refl.
+Qed.
+
+Lemma erases_not_eta_wrap {Σ Γ n t et} :
+  is_eta_wrap n et = false ->
+  (exists b, erases Σ Γ t b /\ eta_cofix_body n b et) ->
+  erases Σ Γ t et.
+Proof.
+  intros hne [b [er [<- | ->]]]; auto.
+  now rewrite is_eta_wrap_eta_wrap in hne.
+Qed.
 
 Section fix_env.
 Opaque flag_of_type erase_type.
@@ -156,6 +226,35 @@ Section annotate.
   Proof.
     all: now depelim wf.
   Qed.
+
+  Definition annotate_cofix_body Γ (erΓ : Vector.t tRel_kind #|Γ|) (dflt : A) d ed
+    (wf : welltyped Σ Γ (dbody d) /\
+      exists b, erases Σ Γ (dbody d) b /\ eta_cofix_body (rarg d) b (E.dbody ed)) :
+    annots A (E.dbody ed) :=
+    match is_eta_wrap (rarg d) (E.dbody ed) as b
+      return is_eta_wrap (rarg d) (E.dbody ed) = b -> annots A (E.dbody ed) with
+    | true => fun _ => default_annots dflt (E.dbody ed)
+    | false => fun hne =>
+      annotate_types Γ erΓ (dbody d) (proj1 wf) (E.dbody ed) (erases_not_eta_wrap hne (proj2 wf))
+    end eq_refl.
+
+  Equations? (noeqns) annotate_cofix_defs
+           Γ
+           (erΓ : Vector.t tRel_kind #|Γ|)
+           (dflt : A)
+           (defs : list (def term))
+           (edefs : list (E.def E.term))
+           (wf : Forall2 (fun d ed => welltyped Σ Γ (dbody d) /\
+              exists b, erases Σ Γ (dbody d) b /\ eta_cofix_body (rarg d) b (E.dbody ed))
+                         defs edefs)
+    : bigprod (annots A ∘ E.dbody) edefs by struct edefs :=
+    annotate_cofix_defs Γ _ _ _ [] _ := tt;
+    annotate_cofix_defs Γ erΓ dflt (d :: defs) (ed :: edefs) wf :=
+      (annotate_cofix_body Γ erΓ dflt d ed _, annotate_cofix_defs Γ erΓ dflt defs edefs _);
+    annotate_cofix_defs _ _ _ _ _ _ := !.
+  Proof.
+    all: now depelim wf.
+  Qed.
 End annotate.
 
 Fixpoint vec_repeat {A} (a : A) (n : nat) : Vector.t A n :=
@@ -281,7 +380,7 @@ annot bt (E.tFix edefs _) (tFix defs _) wt0 er0 =>
 annot bt (E.tCoFix edefs _) (tCoFix defs _) wt0 er0 =>
   let last_vl := get_last_type_var erΓ in
   let erΓ1 := Vector.append (context_to_erased Γ last_vl (List.rev defs) _) erΓ in
-  (bt, annotate_defs annotate_types (Γ,,, fix_context defs) (VectorEq.cast erΓ1 (rev_mapi_length_app _ _)) defs edefs _);
+  (bt, annotate_cofix_defs annotate_types (Γ,,, fix_context defs) (VectorEq.cast erΓ1 (rev_mapi_length_app _ _)) TAny defs edefs _);
 annot bt (E.tPrim _) _ _ _ => bt; (* TODO *)
 annot bt _ _ wt0 er0 => !
 }.
@@ -368,9 +467,9 @@ Proof.
     intros Γ1 a.
     induction a; [now constructor|].
     constructor; [|now eauto].
-    destruct r as (? & [? ? ? ? ?]).
+    destruct r as (? & [? ? ? hb]).
     apply unlift_TermTyp in l0.
-    split; [|now auto].
+    split; [|exact hb].
     econstructor; eauto.
 Qed.
 
@@ -396,7 +495,7 @@ Proof.
     destruct cst_body0; [|exact tt].
     cbn.
     apply (annotate_types [] []%vector t);
-      [|apply ErasureFunction.erases_erase; [|exact hcl]].
+      [|apply ErasureFunction.erases_erase].
     cbn in *.
     destruct wt. apply unlift_TermTyp in X0.
     econstructor; eauto.

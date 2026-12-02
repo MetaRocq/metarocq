@@ -91,6 +91,55 @@ Proof.
   - depelim er.
 Qed.
 
+Lemma erases_deps_mk_lams Σ Σ' n t :
+  erases_deps Σ Σ' t -> erases_deps Σ Σ' (mk_lams n t).
+Proof. induction n; cbn; auto. intros; now constructor. Qed.
+
+Lemma erases_deps_eta_wrap Σ Σ' n t :
+  erases_deps Σ Σ' t -> erases_deps Σ Σ' (eta_wrap n t).
+Proof.
+  intros er. apply erases_deps_mk_lams, erases_deps_mkApps.
+  - now apply erases_deps_lift.
+  - clear. induction n; cbn; constructor; auto. constructor.
+Qed.
+
+Lemma erases_deps_eta_cofix_body Σ Σ' n b b' :
+  erases_deps Σ Σ' b -> eta_cofix_body n b b' -> erases_deps Σ Σ' b'.
+Proof. intros er [-> | ->]; auto. now apply erases_deps_eta_wrap. Qed.
+
+Lemma erases_deps_lift_inv Σ Σ' n k t :
+  erases_deps Σ Σ' (lift n k t) ->
+  erases_deps Σ Σ' t.
+Proof.
+  induction t in k |- * using EInduction.term_forall_list_ind; cbn; intros er.
+  all:try solve [constructor].
+  all:try solve [depelim er; econstructor; eauto].
+  - depelim er. constructor. solve_all.
+  - destruct args; depelim er. econstructor; eauto.
+  - depelim er. econstructor; eauto. now rewrite H3; len. solve_all.
+  - depelim er. constructor. solve_all.
+  - depelim er. constructor. solve_all.
+  - depelim X; depelim er; constructor; cbn in *; destruct p as [hd hv].
+    + now eapply hd.
+    + eapply All_Forall. eapply Forall_All in H.
+      unfold EPrimitive.map_array_model in H; cbn in H.
+      eapply All_map_inv in H. eapply (All_mix hv) in H.
+      eapply All_impl; tea; cbn; intros ? [ih h]; eauto.
+Qed.
+
+Lemma erases_deps_mk_lams_inv Σ Σ' n t :
+  erases_deps Σ Σ' (mk_lams n t) -> erases_deps Σ Σ' t.
+Proof. induction n; cbn; auto. intros h; depelim h; eauto. Qed.
+
+Lemma erases_deps_eta_cofix_body_inv Σ Σ' n b b' :
+  erases_deps Σ Σ' b' -> eta_cofix_body n b b' -> erases_deps Σ Σ' b.
+Proof.
+  intros er [-> | ->]; auto.
+  unfold eta_wrap in er.
+  eapply erases_deps_mk_lams_inv, erases_deps_mkApps_inv in er as [er _].
+  now eapply erases_deps_lift_inv in er.
+Qed.
+
 Lemma erases_deps_subst Σ Σ' s k t :
   All (erases_deps Σ Σ') s ->
   erases_deps Σ Σ' t ->
@@ -725,9 +774,12 @@ Proof.
     depelim typ.
     depelim er.
     depelim all_deps.
-    destruct a0 as [? ? ? ? ?].
+    match goal with H : exists b, _ /\ eta_cofix_body _ _ _ |- _ =>
+      destruct H as [b' [IHb hb']] end.
+    destruct a0 as [? ? ? _].
     apply unlift_TermTyp in o.
-    now constructor; eauto.
+    constructor; eauto.
+    eapply erases_deps_eta_cofix_body; [|exact hb']. eauto.
   - eapply inversion_Prim in wt as [prim_ty [decl []]]; eauto.
     depelim H0; depelim p1; depelim X; cbn in *; try constructor; cbn; intuition eauto. solve_all.
 Qed.

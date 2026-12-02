@@ -2213,6 +2213,80 @@ Proof.
     + easy.
 Qed.
 
+Lemma eval_mkApps_mk_lams_partial {wfl : WcbvFlags} Σ L m body :
+  All (value Σ) L -> forallb (closedn 0) L ->
+  eval Σ (mkApps (mk_lams (S m + #|L|) body) L)
+    (mk_lams (S m) (subst (List.rev L) (S m) body)).
+Proof.
+  revert m; induction L using rev_ind; intros m hv hcl.
+  - cbn. rewrite subst_empty Nat.add_0_r. now eapply eval_atom.
+  - eapply All_app in hv as [hv hx]. depelim hx.
+    rewrite forallb_app /= andb_true_r in hcl. move/andP: hcl => [hcl hclx].
+    rewrite mkApps_app length_app /= Nat.add_1_r -plus_n_Sm.
+    specialize (IHL (S m) hv hcl). cbn in IHL |- *.
+    eapply eval_beta; [exact IHL|now eapply value_final|].
+    rewrite closed_subst //=.
+    rewrite subst_mk_lams rev_app_distr.
+    change (List.rev [x] ++ List.rev L) with ([x] ++ List.rev L).
+    rewrite subst_app_simpl !Nat.add_1_r.
+    now eapply eval_atom.
+Qed.
+
+Lemma eval_mkApps_mk_lams {wfl : WcbvFlags} Σ L body v :
+  All (value Σ) L -> forallb (closedn 0) L ->
+  eval Σ (subst0 (List.rev L) body) v ->
+  eval Σ (mkApps (mk_lams #|L| body) L) v.
+Proof.
+  destruct L as [|L x] using rev_case; intros hv hcl ev.
+  - cbn in *. now rewrite subst_empty in ev.
+  - eapply All_app in hv as [hv hx]. depelim hx.
+    rewrite forallb_app /= andb_true_r in hcl. move/andP: hcl => [hcl hclx].
+    rewrite mkApps_app length_app /= Nat.add_1_r.
+    have hpart := eval_mkApps_mk_lams_partial Σ L 0 body hv hcl.
+    cbn in hpart.
+    eapply eval_beta; [exact hpart|now eapply value_final|].
+    rewrite closed_subst //.
+    move: ev. rewrite rev_app_distr /=.
+    change (x :: List.rev L) with ([x] ++ List.rev L).
+    now rewrite subst_app_simpl /=.
+Qed.
+
+Lemma subst_rels_down_app n l l' :
+  n <= #|l| ->
+  map (subst (l ++ l') 0) (rels_down n) = map (subst l 0) (rels_down n).
+Proof.
+  induction n; cbn => // hn. f_equal; [|apply IHn; lia].
+  rewrite ?Nat.sub_0_r nth_error_app_lt; [lia|].
+  destruct (nth_error l n) eqn:e => //.
+  apply nth_error_None in e. lia.
+Qed.
+
+Lemma subst_rels_down_rev L :
+  map (subst (List.rev L) 0) (rels_down #|L|) = L.
+Proof.
+  induction L as [|x L IH] => //=.
+  rewrite subst_rels_down_app; [now len|]. rewrite IH. f_equal.
+  rewrite ?Nat.sub_0_r nth_error_app_ge; len => //.
+  rewrite Nat.sub_diag /=. now rewrite lift0_id.
+Qed.
+
+Lemma subst_eta_wrap_body L B :
+  subst0 (List.rev L) (mkApps (lift0 #|L| B) (rels_down #|L|)) = mkApps B L.
+Proof.
+  rewrite subst_mkApps simpl_subst_k; [now len|].
+  now rewrite subst_rels_down_rev.
+Qed.
+
+Lemma eval_mkApps_eta_wrap {wfl : WcbvFlags} Σ L B v :
+  All (value Σ) L -> forallb (closedn 0) L ->
+  eval Σ (mkApps B L) v ->
+  eval Σ (mkApps (eta_wrap #|L| B) L) v.
+Proof.
+  intros hv hcl ev. rewrite /eta_wrap.
+  eapply eval_mkApps_mk_lams => //.
+  now rewrite subst_eta_wrap_body.
+Qed.
+
 Lemma eval_tForce_inv {wfl : WcbvFlags} Σ t v :
   eval Σ (tForce t) v ->
   (∑ b, eval Σ t (tLazy b) × eval Σ b v) +

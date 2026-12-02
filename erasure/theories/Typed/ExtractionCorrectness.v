@@ -322,9 +322,8 @@ Proof.
       destruct EAst.cst_body eqn:heq => //.
       set (deps := KernameSet.union _ _).
       unshelve eapply (erase_constant_body_correct'' (X_type := X_type) (decls := decls) seeds) in heq as [[t0 [T [[] ?]]]].
-      shelve. 6:exact w. intros. eapply Erasure.fake_normalization; tea.
+      shelve. 4:exact w. intros. eapply Erasure.fake_normalization; tea.
       { intros. now rewrite (prf' _ H0). }
-      2:exact hcld. 2:exact hclg.
       intros ->. cbn.
       eapply EWellformed.extends_wellformed; tea.
       set (prf'' := fun _ => _). clearbody prf''. cbn in prf''.
@@ -420,9 +419,8 @@ Proof.
       destruct c as [ty [b|] cunivs rel]. 2:cbn in heq => //.
       intros eq []. cbn in expanded_body. move: eq.
       unshelve eapply (erase_constant_body_correct'' (X_type := X_type) (decls := decls) seeds) in heq as [[t0' [T [[] ?]]]].
-      shelve. 6:exact w. intros. eapply Erasure.fake_normalization; tea.
+      shelve. 4:exact w. intros. eapply Erasure.fake_normalization; tea.
       { intros. now rewrite (prf' _ H0). }
-      2:exact hcld. 2:{ now eapply expanded_cofix_lambdas. }
       intros ->. cbn. destruct p as [[eq ?] ?]. cbn in eq. noconf eq.
       eapply expanded_erases; tea. apply wfΣ. cbn. clear i. cbn.
       eapply (erase_global_erases_deps (Σ := (Σ, cunivs))); eauto. cbn.
@@ -711,7 +709,7 @@ Proof.
   pose proof (abstract_env_ext_exists e) as [[Σe he]].
   match goal with
   [H := context [ @erase ?X_type ?X ?nin ?Γ t ?wt ] |- _ ] =>
-   pose proof (@erases_erase X_type X nin Γ t wt _ he hclt)
+   pose proof (@erases_erase X_type X nin Γ t wt _ he)
   end.
   cbn in he. subst Σe. destruct Σ as [Σ univs]; cbn [fst snd] in *.
   assert (wv : welltyped (Σ, univs) [] v).
@@ -732,7 +730,6 @@ Proof.
       unshelve eapply (erase_wellformed_weaken (declarations Σ) _ _ _ (Γ:=[])).
       2:{ cbn; congruence. } 2:exact deps. intros.
       now eapply Erasure.fake_normalization.
-      exact hcl. exact hclt.
     + subst t'' t'.
       rewrite trans_env_remove_match_on_box_env.
       unshelve eapply (EOptimizePropDiscr.remove_match_on_box_correct (fl := default_wcbv_flags)) => //=.
@@ -742,7 +739,6 @@ Proof.
       eapply wellformed_closed.
       unshelve eapply (erase_wellformed_weaken (declarations Σ) _ _ _ (Γ := [])).
       2:{ cbn; congruence. } 2:exact deps. intros. eapply Erasure.fake_normalization; eauto.
-      exact hcl. exact hclt.
   * eapply erase_global_erases_deps; tea.
     subst er. unfold erase_env.
     set (obl := fun (Σ' : global_env) => _).

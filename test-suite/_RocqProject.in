@@ -19,6 +19,7 @@ cofix.v
 cofix_to_lazy.v
 erasure_live_test.v
 erasure_test.v
+erasure_untyped_eta.v
 evars.v
 extractable.v
 hnf_ctor.v

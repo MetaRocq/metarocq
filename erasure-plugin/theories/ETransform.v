@@ -570,7 +570,7 @@ Proof.
   unshelve edestruct erase_pcuic_program_normalization_helper; cbn in *; eauto.
   apply: (ErasureFunctionProperties.expanded_erase_fast (X_type:=optimized_abstract_env_impl)).
   unshelve edestruct erase_pcuic_program_normalization_helper; cbn in *; eauto.
-  reflexivity. exact etaenv. exact etat.
+  reflexivity. exact etat.
 Qed.
 
 Lemma expanded_eprogram_env_expanded_eprogram_cstrs p :
@@ -608,8 +608,6 @@ Next Obligation.
     set (egf := erase_global_fast _ _ _ _ _) in e.
     set (ef := erase _ _ _ _ _) in e.
     cbn -[egf ef] in e. injection e. intros <- <-.
-    have hcld := expanded_global_env_cofix_lambdas _ (proj1 etap).
-    have hclt := expanded_cofix_lambdas _ _ _ (proj2 etap).
     split.
     eapply erase_global_fast_wf_glob; eauto;
       try match goal with H : _ |- _ => eapply H end.
@@ -634,9 +632,7 @@ Next Obligation.
   assert (ev' :forall Σ0 : PCUICAst.PCUICEnvironment.global_env, Σ0 = Σ' -> PCUICWcbvEval.eval Σ0 t v).
   { intros; now subst. }
   eapply (erase_correct optimized_abstract_env_impl Σ' Σ.2 _ _ _ _ _ (EAstUtils.term_global_deps _)) in ev'.
-  6:{ erewrite <- erase_global_deps_fast_spec. reflexivity. }
-  2:{ exact (expanded_global_env_cofix_lambdas _ (proj1 T)). }
-  2:{ exact (expanded_cofix_lambdas _ _ _ (proj2 T)). }
+  4:{ erewrite <- erase_global_deps_fast_spec. reflexivity. }
   all:trea.
   2:eapply Kernames.KernameSet.subset_spec; reflexivity.
   destruct ev' as [v' [he [hev]]]. exists v'; split => //.
@@ -652,6 +648,90 @@ Next Obligation.
     assumption. }
   cbn; intros. sq. now subst.
 Qed.
+
+Program Definition erase_transform_noeta {guard : abstract_guard_impl} : Transform.t _ _ PCUICAst.term EAst.term PCUICAst.term EAst.term
+  eval_pcuic_program (eval_eprogram_env EWcbvEval.default_wcbv_flags) :=
+ {| name := "erasure";
+    pre p :=
+     ∥ wt_pcuic_program (cf := config.extraction_checker_flags) p ∥
+     /\ NormalizationIn_erase_pcuic_program_1 p.1
+     /\ NormalizationIn_erase_pcuic_program_2 p.1 ;
+   transform p hp := let nhs := proj2 hp in
+                     @erase_program guard p (proj1 nhs) (proj2 nhs) (proj1 hp) ;
+   post p := [/\ wf_eprogram_env all_env_flags p, lazy_free_env p.1 & lazy_free p.2];
+   obseq p hp p' v v' := let Σ := p.1 in Σ ;;; [] |- v ⇝ℇ v' |}.
+
+Next Obligation.
+  cbn -[erase_program].
+  intros ? p (wtp&?&?).
+  destruct erase_program eqn:e.
+  unfold erase_program, erase_pcuic_program in e.
+  set (egf := erase_global_fast _ _ _ _ _) in e.
+  set (ef := erase _ _ _ _ _) in e.
+  cbn -[egf ef] in e. injection e. intros <- <-.
+  split; [split|..].
+  - eapply erase_global_fast_wf_glob; eauto;
+      try match goal with H : _ |- _ => eapply H end.
+    unshelve edestruct erase_pcuic_program_normalization_helper; cbn in *; eauto.
+  - apply: (erase_wellformed_fast (X_type:=optimized_abstract_env_impl)); eauto;
+      try match goal with H : _ |- _ => eapply H end.
+    unshelve edestruct erase_pcuic_program_normalization_helper; cbn in *; eauto.
+  - eapply erase_global_fast_lazy_free; eauto;
+      try match goal with H : _ |- _ => eapply H end.
+    unshelve edestruct erase_pcuic_program_normalization_helper; cbn in *; eauto.
+  - subst ef.
+    match goal with
+    | |- context [ @erase ?X_type ?X ?nin ?Γ ?t ?wt ] =>
+      epose proof (abstract_env_ext_exists X) as [[Σe he]];
+      exact (erases_lazy_free _ _ _ _ (@erases_erase X_type X nin Γ t wt _ he))
+    end.
+Unshelve. all: exact _.
+Qed.
+
+Next Obligation.
+  red. move=> guard p v [[wf [HT1 HT2]]]. unfold eval_pcuic_program, eval_eprogram.
+  unshelve edestruct erase_pcuic_program_normalization_helper; cbn in *; try now destruct wf; eauto.
+  destruct p as [Σ t].
+  intros [ev].
+  destruct erase_program eqn:e.
+  unfold erase_program, erase_pcuic_program in e. simpl in e. injection e; intros <- <-.
+  simpl. clear e. cbn in *.
+  destruct wf; cbn in *.
+  set (Σ' := build_wf_env_from_env _ _).
+  assert (ev' :forall Σ0 : PCUICAst.PCUICEnvironment.global_env, Σ0 = Σ' -> PCUICWcbvEval.eval Σ0 t v).
+  { intros; now subst. }
+  eapply (erase_correct optimized_abstract_env_impl Σ' Σ.2 _ _ _ _ _ (EAstUtils.term_global_deps _)) in ev'.
+  4:{ erewrite <- erase_global_deps_fast_spec. reflexivity. }
+  all:trea.
+  2:eapply Kernames.KernameSet.subset_spec; reflexivity.
+  destruct ev' as [v' [he [hev]]]. exists v'; split => //.
+  red. cbn.
+  sq. exact hev. Unshelve.
+  { intros; cbn in *.
+    subst Σ'.
+    multimatch goal with
+    | [ H : _ |- _ ] => eapply H
+    end; try eassumption;
+    rewrite reference_impl_env_iter_pop_eq;
+    repeat match goal with H : _ |- _ => rewrite reference_impl_env_iter_pop_eq in H end;
+    assumption. }
+  cbn; intros. sq. now subst.
+Qed.
+
+Lemma erase_transform_noeta_transform {guard : abstract_guard_impl} p pr pr' :
+  transform (@erase_transform_noeta guard) p pr = transform (@erase_transform guard) p pr'.
+Proof.
+  cbn. unfold erase_program. f_equal; apply proof_irrelevance.
+Qed.
+
+Definition erase_transform_pre_noeta {guard : abstract_guard_impl} p
+  (pr : pre (@erase_transform guard) p) : pre (@erase_transform_noeta guard) p :=
+  conj (proj1 pr) (proj2 (proj2 pr)).
+
+Lemma erase_transform_noeta_pre {guard : abstract_guard_impl} p pr :
+  transform (@erase_transform guard) p pr =
+  transform (@erase_transform_noeta guard) p (erase_transform_pre_noeta p pr).
+Proof. symmetry. apply erase_transform_noeta_transform. Qed.
 
 (** Typed erasure variant, using erasure but also keeping type information useful for later optimizations,
     e.g., de-arging. *)
@@ -767,7 +847,7 @@ Next Obligation.
   pose proof (abstract_env_ext_exists e) as [[Σe he]].
   match goal with
   [H := context [ @erase ?X_type ?X ?nin ?Γ t ?wt ] |- _ ] =>
-   pose proof (@erases_erase X_type X nin Γ t wt _ he hclt)
+   pose proof (@erases_erase X_type X nin Γ t wt _ he)
   end.
   cbn in he. subst Σe. destruct Σ as [Σ univs]; cbn [fst snd] in *.
   assert (wv : welltyped (Σ, univs) [] v).
@@ -1172,3 +1252,172 @@ Next Obligation.
   intros p pr p' v v' e. now subst v'.
 Qed.
 End OptionalETransform.
+
+From MetaRocq.Erasure Require EEtaExpand EEtaExpandSim.
+
+Lemma eta_expand_env_fresh_globals Σ0 (Σ : EAst.global_declarations) :
+  EnvMap.EnvMap.fresh_globals Σ ->
+  EnvMap.EnvMap.fresh_globals (map (on_snd (EEtaExpand.eta_decl Σ0)) Σ).
+Proof.
+  induction 1; cbn; constructor; auto.
+  unfold EnvMap.EnvMap.fresh_global in *.
+  eapply Forall_map, Forall_impl; tea. now intros [].
+Qed.
+
+Definition lambdabox_eta_expand_program (p : eprogram_env) : eprogram_env :=
+  (GlobalContextMap.make (EEtaExpand.eta_expand_env p.1)
+     (eta_expand_env_fresh_globals _ _ p.1.(GlobalContextMap.wf)),
+   EEtaExpand.eta p.1 [] 0 p.2).
+
+Program Definition lambdabox_eta_expand_transform :
+  Transform.t _ _ EAst.term EAst.term _ _
+    (eval_eprogram_env EWcbvEval.default_wcbv_flags)
+    (eval_eprogram_env EWcbvEval.default_wcbv_flags) :=
+ {| name := "eta-expansion of λ□ programs";
+    pre p := [/\ wf_eprogram_env all_env_flags p, lazy_free_env p.1 & lazy_free p.2];
+    transform p _ := lambdabox_eta_expand_program p;
+    post p := wf_eprogram_env all_env_flags p /\ EEtaExpandedFix.expanded_eprogram_env p;
+    obseq p _ p' v v' :=
+      EEtaExpandSim.eta_value_rel p.1 v v' /\
+      ∥ EWcbvEval.value (wfl := EWcbvEval.default_wcbv_flags) (EEtaExpand.eta_expand_env p.1) v' ∥ |}.
+Next Obligation.
+  intros [Σ t] [wfp lfe lft]. cbn in *. split.
+  - exact (EEtaExpand.eta_expand_program_wf (efl := all_env_flags)
+      eq_refl eq_refl eq_refl eq_refl (Σ.(GlobalContextMap.global_decls), t) wfp).
+  - exact (EEtaExpand.eta_expand_program_expanded_lazy_free (efl := all_env_flags)
+      (Σ.(GlobalContextMap.global_decls), t) eq_refl wfp lfe lft).
+Qed.
+Next Obligation.
+  red. intros [Σ t] v [[wfΣ wft] _ _] [ev]. cbn in *.
+  destruct (EEtaExpandSim.eta_expand_eval (efl := all_env_flags) Σ t v wfΣ
+    (wellformed_closed wft) ev) as [v' [ev' rel]].
+  exists v'. split; [exact ev'|split; [exact rel|]].
+  destruct ev' as [ev']. sq. exact (EWcbvEval.eval_to_value _ _ ev').
+Qed.
+
+Lemma firstorder_evalue_eta_env_gen Σ0 (Σ : EAst.global_declarations) t :
+  firstorder_evalue Σ t -> firstorder_evalue (EEtaExpand.eta_env_gen Σ0 Σ) t.
+Proof.
+  intros h. apply (firstorder_evalue_elim Σ (firstorder_evalue (EEtaExpand.eta_env_gen Σ0 Σ))); tea.
+  intros i n args npars nargs hl _ hf hlen. econstructor; tea.
+  rewrite /EGlobalEnv.lookup_constructor_pars_args EEtaExpand.lookup_constructor_eta_env_gen //.
+Qed.
+
+Definition fo_ctor_tree_map (p : Transform.program GlobalContextMap.t EAst.term) : Prop :=
+  firstorder_evalue p.1 p.2 /\ EEtaExpandSim.ctor_tree p.1 p.2.
+
+Lemma fo_ctor_tree_eta (Σ : GlobalContextMap.t) fr t :
+  firstorder_evalue Σ t -> EEtaExpandSim.ctor_tree Σ t ->
+  fo_ctor_tree_map (GlobalContextMap.make (EEtaExpand.eta_expand_env Σ) fr, t).
+Proof.
+  intros fo ct. split; cbn.
+  - now apply firstorder_evalue_eta_env_gen.
+  - now apply EEtaExpandSim.ctor_tree_eta_env_gen.
+Qed.
+
+Lemma cofix_unsaturated_isFixApp t : EAstUtils.isFixApp t -> cofix_unsaturated t.
+Proof.
+  rewrite /EAstUtils.isFixApp /EAstUtils.head /cofix_unsaturated.
+  destruct (EAstUtils.decompose_app t) as [[] args]; cbn; congruence.
+Qed.
+
+Lemma fun_shape_isFunctionS v w :
+  EEtaExpandSim.fun_shape v w -> isFunctionS v -> isFunctionS w.
+Proof.
+  intros [hl hf hc]. rewrite /isFunctionS /isFunction. move/andP => [hfun hcu].
+  case/orP: hfun => [/orP [hlam|hfix]|hco].
+  - have := hl hlam. destruct w; try discriminate. reflexivity.
+  - destruct (hf hfix) as [hl'|hf'].
+    + destruct w; try discriminate. reflexivity.
+    + apply/andP; split; [by rewrite hf' orbT|]. now apply cofix_unsaturated_isFixApp.
+  - destruct (EAstUtils.decompose_app v) as [h args] eqn:Hd.
+    have Hv := EAstUtils.decompose_app_inv Hd.
+    move: hco hcu. rewrite /EAstUtils.head /cofix_unsaturated Hd /=.
+    destruct h; try discriminate. intros _.
+    case hn: nth_error => [d|] //= hcu.
+    destruct (hc _ _ _ _ Hv hn) as (mfix' & ws & d' & [-> hlen hn' hr]).
+    rewrite EAstUtils.decompose_app_mkApps // /= hn' hlen hr /=.
+    now rewrite orbT.
+Qed.
+
+Section EtaETransform.
+Local Obligation Tactic := idtac.
+
+Lemma eta_expanded_app (Σ : EAst.global_declarations) t u :
+  EEtaExpandedFix.isEtaExp Σ [] t ->
+  EEtaExpand.eta Σ [] 0 (EAst.tApp t u) = EAst.tApp (EEtaExpand.eta Σ [] 0 t) (EEtaExpand.eta Σ [] 0 u).
+Proof.
+  intros h. apply EEtaExpandedFix.isEtaExp_expanded in h.
+  have hc : forall ind c mdecl idecl cdecl,
+    EGlobalEnv.declared_constructor Σ (ind, c) mdecl idecl cdecl ->
+    EGlobalEnv.lookup_constructor Σ ind c = Some (mdecl, idecl, cdecl).
+  { intros ind c mdecl idecl cdecl hd. exact (EGlobalEnv.declared_constructor_lookup (id := (ind, c)) hd). }
+  destruct (EEtaExpand.eta_expanded_id_gen Σ Σ hc [] t h) as [hs hid].
+  rewrite EEtaExpand.eta_tApp /= hs /= !hid //.
+Qed.
+
+Program Definition lambdabox_eta_expand_etransform :
+  ETransform.t extends_map extends_map fo_ctor_tree_map fo_ctor_tree_map
+    is_eta_fix_app_map is_eta_fix_app_map :=
+  {| ETransform.tr := lambdabox_eta_expand_transform;
+     ETransform.compile_fo p pr fo := lambdabox_eta_expand_program p;
+     ETransform.readback := Some |}.
+Next Obligation.
+  intros [Σ t] [Σ' t'] pr pr' ext. cbn in *.
+  have [[wf _] _ _] := pr. have [[wf' _] _ _] := pr'.
+  now apply (EEtaExpand.eta_expand_env_extends (efl := all_env_flags)).
+Qed.
+Next Obligation.
+  intros [Σ t] [Σ' t'] pr pr' ext; cbn in *. intros <-.
+  have [[wf wft] _ _] := pr. have [[wf' _] _ _] := pr'.
+  now apply (EEtaExpand.eta_ext_extends (efl := all_env_flags) Σ Σ' 0).
+Qed.
+Next Obligation.
+  intros [Σ t] pr [fo ct]. cbn in *. have [[wf wft] _ _] := pr.
+  rewrite /lambdabox_eta_expand_program /=.
+  rewrite (EEtaExpandSim.ctor_tree_eta_id (efl := all_env_flags) Σ t) //.
+  now apply fo_ctor_tree_eta.
+Qed.
+Next Obligation.
+  now intros.
+Qed.
+Next Obligation.
+  intros [Σ t] pr v v' [fo ct] [rel [val]]. cbn in *.
+  rewrite (EEtaExpandSim.eta_value_rel_ctor_tree Σ v v') //.
+  now apply fo_ctor_tree_eta.
+Qed.
+Next Obligation.
+  intros [Σ t] pr p' v v' [fo ct] [rel [val]]. cbn in *.
+  now rewrite (EEtaExpandSim.eta_value_rel_ctor_tree Σ v v').
+Qed.
+Next Obligation.
+  intros. congruence.
+Qed.
+Next Obligation.
+  intros [Σ t] pr [fo ct]. cbn in *. have [[wf wft] _ _] := pr.
+  rewrite /lambdabox_eta_expand_program /=. f_equal.
+  now apply (EEtaExpandSim.ctor_tree_eta_id (efl := all_env_flags) Σ t).
+Qed.
+Next Obligation.
+  intros. reflexivity.
+Qed.
+Next Obligation.
+  intros [Σ t] [Σ' t'] pr pr'; cbn. intros ->. apply GlobalContextMap.make_irrel.
+Qed.
+Next Obligation.
+  intros Σ t pr _. destruct (Transform.correctness lambdabox_eta_expand_transform (Σ, t) pr) as [_ [_ exp]].
+  now apply EEtaExpandedFix.expanded_isEtaExp.
+Qed.
+Next Obligation.
+  intros Σ t u pr eta. have [[wf wft] lfe lft] := pr. cbn in wft, lft. rtoProp.
+  unshelve eexists. { split; [split|..]; cbn; auto. }
+  unshelve eexists. { split; [split|..]; cbn; auto. }
+  cbn. rewrite /lambdabox_eta_expand_program /=. f_equal. now apply eta_expanded_app.
+Qed.
+Next Obligation.
+  intros [Σ t] pr; cbn. apply EEtaExpand.eta_function.
+Qed.
+Next Obligation.
+  intros [Σ t] pr p' v v' [[_ shape] _]. now apply fun_shape_isFunctionS.
+Qed.
+End EtaETransform.

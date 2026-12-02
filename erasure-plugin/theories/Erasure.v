@@ -7,6 +7,7 @@ From MetaRocq.PCUIC Require PCUICAst PCUICAstUtils PCUICProgram.
 From MetaRocq.SafeChecker Require Import PCUICErrors PCUICWfEnvImpl.
 From MetaRocq.Erasure Require EAstUtils ErasureFunction ErasureCorrectness EPretty Extract.
 From MetaRocq.Erasure Require Import EProgram EBeta ERemapInductives.
+From MetaRocq.Erasure.Optimizations Require EBetaCorrect.
 From MetaRocq.ErasurePlugin Require Import ETransform.
 From MetaRocq.ErasurePlugin.transforms Require Import GuardedToUnguardedFix
   RebuildWfEnv RemoveParams RemoveMatchOnBox InlineProjections
@@ -14,7 +15,8 @@ From MetaRocq.ErasurePlugin.transforms Require Import GuardedToUnguardedFix
   ConstsToValues Inlining ImplementBox ImplementLazyForce.
 
 Import PCUICProgram.
-Import PCUICTransform (template_to_pcuic_transform, pcuic_expand_lets_transform).
+Import PCUICTransform (template_to_pcuic_transform, pcuic_expand_lets_transform,
+  template_to_pcuic_transform_noeta, pcuic_expand_lets_transform_noeta).
 
 Import bytestring.
 Local Open Scope bs.
@@ -144,8 +146,8 @@ Program Definition optional_unsafe_transforms econf :=
        forget_inductive_extraction_info_transformation efl' final_wcbv_flags) ▷
   (* Heuristically do it twice for more beta-normal terms *)
   ETransform.optional_self_transform passes.(betared)
-    (betared_transformation efl' final_wcbv_flags ▷
-     betared_transformation efl' final_wcbv_flags).
+    (EBetaCorrect.betared_transformation efl' (hasapp := eq_refl) ▷
+     EBetaCorrect.betared_transformation efl' (hasapp := eq_refl)).
 
 Next Obligation.
   destruct (enable_unsafe econf) as [[] [] []] eqn:heq; cbn in * => //; intuition auto.
@@ -485,8 +487,7 @@ Next Obligation.
   |- context [@erase_global ?X_type ?X ?decls ?SN ?eq] =>
   have erg := @erases_global_erase_global X_type X _ _ SN eq
   end.
-  have hcl := expanded_global_env_cofix_lambdas _ (proj1 (proj1 (proj2 p))).
-  cbn in erg. specialize (erg _ hcl eq_refl).
+  cbn in erg. specialize (erg _ eq_refl).
   cbn in p. destruct p as [[wt] ?].
   set (eg := erase_global _ _ _) in erg |- *. clearbody eg.
   have := erases_wf_inductives_mapping (Σ' := eg) (fst wt) erg i.
@@ -518,6 +519,92 @@ Next Obligation.
 Qed.
 Next Obligation.
   intros cf K p v pr ev. now eapply (preservation (pcuic_expand_lets_transform K)).
+Qed.
+
+Program Definition pcuic_expand_lets_transform_noeta_mapping {cf : checker_flags} K : Transform.t _ _ _ _ PCUICAst.term PCUICAst.term
+  eval_pcuic_program_mapping eval_pcuic_program_mapping :=
+ {| name := "let expansion in constructors";
+    pre p := wf_pcuic_inductives_mapping p.2.1 p.1 /\ pre (pcuic_expand_lets_transform_noeta K) p.2 ;
+    transform p hp := let nhs := proj2 hp in
+      (p.1, transform (pcuic_expand_lets_transform_noeta K) p.2 nhs) ;
+   post p := wf_pcuic_inductives_mapping p.2.1 p.1 /\ post (pcuic_expand_lets_transform_noeta K) p.2;
+   obseq p hp p' := obseq (pcuic_expand_lets_transform_noeta K) p.2 (proj2 hp) p'.2 |}.
+Next Obligation.
+  cbn. intros cf K input []. split => //.
+  - move: H; rewrite /wf_pcuic_inductives_mapping.
+    solve_all. move: H; rewrite /wf_pcuic_inductive_mapping.
+    destruct x as [ind [na tags]].
+    rewrite /PCUICAst.PCUICLookup.lookup_inductive /PCUICAst.PCUICLookup.lookup_inductive_gen /PCUICAst.PCUICLookup.lookup_minductive_gen.
+    rewrite PCUICExpandLetsCorrectness.trans_lookup. destruct PCUICAst.PCUICEnvironment.lookup_env => //. destruct g => //=.
+    rewrite nth_error_mapi. destruct nth_error => //=. now len.
+  - unshelve eapply (correctness (pcuic_expand_lets_transform_noeta K)). apply H0.
+Qed.
+Next Obligation.
+  intros cf K p v pr ev. now eapply (preservation (pcuic_expand_lets_transform_noeta K)).
+Qed.
+
+Program Definition erase_transform_noeta_mapping {guard : abstract_guard_impl} : Transform.t _ _ _ _ PCUICAst.term EAst.term
+  eval_pcuic_program_mapping (eval_eprogram_env_mapping EWcbvEval.default_wcbv_flags) :=
+ {| name := "erasure";
+    pre p := wf_pcuic_inductives_mapping p.2.1 p.1 /\ pre erase_transform_noeta p.2 ;
+    transform p hp := let nhs := proj2 hp in
+      (p.1, transform erase_transform_noeta p.2 nhs) ;
+   post p := EReorderCstrs.wf_inductives_mapping p.2.1.(EEnvMap.GlobalContextMap.global_decls) p.1 /\ post erase_transform_noeta p.2;
+   obseq p hp p' := obseq erase_transform_noeta p.2 (proj2 hp) p'.2 |}.
+
+Local Obligation Tactic := idtac.
+Next Obligation.
+  cbn -[erase_transform_noeta]. intros.
+  split. 2:eapply (correctness erase_transform_noeta).
+  destruct input as [m prog]; cbn [fst snd] in *.
+  destruct p.
+  unfold erase_transform_noeta; cbn [transform].
+  unfold erase_program, erase_pcuic_program;
+  set (egf := erase_global_fast _ _ _ _ _);
+  set (ef := ErasureFunction.erase _ _ _ _ _);
+  cbn -[egf ef]; unfold erase_global_fast in egf; rewrite /egf; clear egf ef;
+  set (deps := EAstUtils.term_global_deps _); clearbody deps;
+  match goal with
+  |- context [erase_global_deps_fast ?deps ?X_type ?X ?decls (normalization_in:=?normalization_in) ?hprefix ] =>
+    have heq := @erase_global_deps_fast_erase_global_deps deps X_type X decls normalization_in hprefix
+  end; cbn in heq; specialize (heq (fun Σ eq => f_equal declarations eq));
+  destruct heq as [nin' eq]; rewrite eq; clear eq.
+  rewrite erase_global_deps_erase_global.
+  cbn -[ErasureFunction.erase_global].
+  match goal with
+  |- context [@erase_global ?X_type ?X ?decls ?SN ?eq] =>
+  have erg := @erases_global_erase_global X_type X _ _ SN eq
+  end.
+  cbn in erg. specialize (erg _ eq_refl).
+  cbn in p. destruct p as [[wt] ?].
+  set (eg := erase_global _ _ _) in erg |- *. clearbody eg.
+  have := erases_wf_inductives_mapping (Σ' := eg) (fst wt) erg i.
+  intros h. eauto.
+Qed.
+
+Next Obligation.
+  intros g p v pr ev. cbn.
+  now apply (preservation erase_transform_noeta).
+Qed.
+
+Program Definition lambdabox_eta_expand_transform_mapping : Transform.t _ _ _ _ EAst.term EAst.term
+  (eval_eprogram_env_mapping EWcbvEval.default_wcbv_flags) (eval_eprogram_env_mapping EWcbvEval.default_wcbv_flags) :=
+ {| name := name lambdabox_eta_expand_transform;
+    pre p := EReorderCstrs.wf_inductives_mapping p.2.1.(EEnvMap.GlobalContextMap.global_decls) p.1 /\
+      pre lambdabox_eta_expand_transform p.2 ;
+    transform p hp := let nhs := proj2 hp in
+      (p.1, transform lambdabox_eta_expand_transform p.2 nhs) ;
+   post p := EReorderCstrs.wf_inductives_mapping p.2.1.(EEnvMap.GlobalContextMap.global_decls) p.1 /\
+      post lambdabox_eta_expand_transform p.2;
+   obseq p hp p' := obseq lambdabox_eta_expand_transform p.2 (proj2 hp) p'.2 |}.
+Next Obligation.
+  cbn -[lambdabox_eta_expand_transform]. intros [m p] [hm hp]; cbn [fst snd] in *.
+  split. 2:exact (correctness lambdabox_eta_expand_transform p hp).
+  now apply EEtaExpand.wf_inductives_mapping_eta_expand_env.
+Qed.
+Next Obligation.
+  intros p v pr ev.
+  exact (preservation lambdabox_eta_expand_transform p.2 v (proj2 pr) ev).
 Qed.
 
 Program Definition verified_erasure_pipeline {guard : abstract_guard_impl} (efl := EWellformed.all_env_flags) econf :
@@ -775,25 +862,124 @@ Next Obligation.
   intros efl K T1 T2 T3 T4 p. cbn. intuition eauto.
 Qed.
 
+Program Definition template_to_pcuic_noeta_mapping K :
+  Transform.t _ _ _ _ _ _ eval_template_program_mapping eval_pcuic_program_mapping :=
+ {| name := name (template_to_pcuic_transform_noeta K);
+    pre p := wf_template_inductives_mapping p.2.1 p.1 /\ pre (template_to_pcuic_transform_noeta K) p.2 ;
+    transform p hp := let nhs := proj2 hp in
+      (p.1, transform (template_to_pcuic_transform_noeta K) p.2 nhs) ;
+   post p := wf_pcuic_inductives_mapping p.2.1 p.1 /\ post (template_to_pcuic_transform_noeta K) p.2;
+   obseq p hp p' := obseq (template_to_pcuic_transform_noeta K) p.2 (proj2 hp) p'.2 |}.
+Next Obligation.
+  cbn; intros K input [wfm pre].
+  pose proof (correctness (template_to_pcuic_transform_noeta K) _ pre) as post.
+  split. 2:now unshelve eapply (correctness (template_to_pcuic_transform_noeta K)).
+  move: wfm. rewrite /wf_template_inductives_mapping.
+  solve_all. move: H.
+  rewrite /wf_template_inductive_mapping /wf_pcuic_inductive_mapping.
+  unfold Ast.lookup_inductive, PCUICAst.PCUICLookup.lookup_inductive, Ast.lookup_inductive_gen,
+    PCUICAst.PCUICLookup.lookup_inductive_gen,
+    PCUICAst.PCUICLookup.lookup_minductive_gen,
+    Ast.lookup_minductive_gen, lookup_minductive_gen.
+  cbn. destruct post as [[wtr] _]. cbn in wtr.
+  destruct x as [ind [na tags]].
+  destruct pre as [[wta] _].
+  have trl := TemplateToPCUICCorrectness.trans_lookup input.2.1 (inductive_mind ind) wta.1 wtr.1.1.
+  destruct Env.lookup_env; cbn in *; rewrite trl //.
+  destruct g => //=. rewrite nth_error_map. destruct nth_error => //=. len.
+Qed.
+Next Obligation.
+  cbn; intros K ? ? [? []] ev. cbn.
+  now unshelve eapply (preservation (template_to_pcuic_transform_noeta K)).
+Qed.
+
+Definition untyped_normalization_pre (p : global_env_ext_map) :=
+  let p : global_env_ext_map := (build_global_env_map (PCUICExpandLets.trans_global_env p.1), p.2) in
+  (PCUICTyping.wf_ext p -> PCUICSN.NormalizationIn p) /\
+  (PCUICTyping.wf_ext p -> PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn p).
+
+Definition untyped_pre_erasure_pipeline :
+ Transform.t _ _ _ _ _ _ eval_template_program PCUICTransform.eval_pcuic_program :=
+  (* Casts are removed, application is binary, case annotations are inferred from the global environment *)
+  template_to_pcuic_transform_noeta untyped_normalization_pre.
+
+Definition untyped_pre_erasure_pipeline_mapping :
+ Transform.t _ _ _ _ _ _ eval_template_program_mapping eval_pcuic_program_mapping :=
+  template_to_pcuic_noeta_mapping untyped_normalization_pre.
+
+Program Definition verified_lbox_eta_erasure_pipeline {guard : abstract_guard_impl} (efl := EWellformed.all_env_flags) econf :
+ Transform.t _ _ _ EAst.term _ _
+  PCUICTransform.eval_pcuic_program
+  (EProgram.eval_eprogram final_wcbv_flags) :=
+  let K ty (T : ty -> _) p
+    := let p := T p in
+       (PCUICTyping.wf_ext p -> PCUICSN.NormalizationIn p) /\
+         (PCUICTyping.wf_ext p -> PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn p) in
+  let T1 (p:global_env_ext_map) := p in
+  (* Branches of cases are expanded to bind only variables, constructor types are expanded accordingly *)
+  pcuic_expand_lets_transform_noeta (K _ T1) ▷
+  (* Erasure of proofs terms in Prop and types *)
+  erase_transform_noeta ▷
+  (* Eta-expansion of constructors and fixpoints *)
+  lambdabox_eta_expand_transform ▷
+  verified_lambdabox_pipeline econf.
+Next Obligation.
+  intros guard efl K T1 p.
+  cbn. intuition eauto. now eapply H1. now eapply H1.
+Qed.
+Next Obligation.
+  intros guard efl K T1 p. cbn. intuition auto.
+Qed.
+
+Program Definition verified_lbox_eta_erasure_pipeline_mapping {guard : abstract_guard_impl} (efl := EWellformed.all_env_flags) econf :
+ Transform.t _ _ _ EAst.term _ _
+  eval_pcuic_program_mapping
+  (EProgram.eval_eprogram final_wcbv_flags) :=
+  let K ty (T : ty -> _) p
+    := let p := T p in
+       (PCUICTyping.wf_ext p -> PCUICSN.NormalizationIn p) /\
+         (PCUICTyping.wf_ext p -> PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn p) in
+  let T1 (p:global_env_ext_map) := p in
+  pcuic_expand_lets_transform_noeta_mapping (K _ T1) ▷
+  erase_transform_noeta_mapping ▷
+  lambdabox_eta_expand_transform_mapping ▷
+  verified_lambdabox_pipeline_mapping econf.
+Next Obligation.
+  intros guard efl K T1 p.
+  cbn. intuition auto.
+Qed.
+Next Obligation.
+  intros guard efl K T1 p. cbn. intuition eauto; try (now eapply H1); try (now eapply H2); try (now eapply H3).
+Qed.
+Next Obligation.
+  intros guard efl K T1 p. cbn. intuition auto.
+  all: try (split; eauto).
+Qed.
+
+Next Obligation.
+  intros guard efl K T1 p. cbn. intuition eauto; try (now eapply H1); try (now eapply H2); try (now eapply H3).
+  all: try (split; eauto).
+Qed.
+
 Program Definition erasure_pipeline {guard : abstract_guard_impl}
  (efl := EWellformed.all_env_flags) econf : Transform.t _ _ _ _ _ _
   eval_template_program
   (EProgram.eval_eprogram final_wcbv_flags) :=
-  pre_erasure_pipeline ▷
-  verified_erasure_pipeline econf.
+  untyped_pre_erasure_pipeline ▷
+  verified_lbox_eta_erasure_pipeline econf.
 
 Next Obligation.
-  intros guard efl p; cbn. intuition auto.
+  intros guard efl p; cbn. unfold untyped_normalization_pre. intuition auto.
 Qed.
 
 Program Definition erasure_pipeline_mapping {guard : abstract_guard_impl} (efl := EWellformed.all_env_flags) econf : Transform.t _ _ _ _ _ _
   eval_template_program_mapping
   (EProgram.eval_eprogram final_wcbv_flags) :=
-  pre_erasure_pipeline_mapping ▷
-  verified_erasure_pipeline_mapping econf.
+  untyped_pre_erasure_pipeline_mapping ▷
+  verified_lbox_eta_erasure_pipeline_mapping econf.
 
 Next Obligation.
-  intros guard efl p; cbn. intuition auto.
+  intros guard efl p; cbn. unfold untyped_normalization_pre. intuition auto.
 Qed.
 
 Local Obligation Tactic := program_simpl.
@@ -1150,36 +1336,49 @@ Axiom assume_that_we_only_erase_on_wellformed_inductive_mappings : forall {cf : 
 Axiom assume_that_we_only_erase_on_welltyped_programs : forall {cf : checker_flags},
   forall (p : Ast.Env.program), squash (TemplateProgram.wt_template_program p).
 
-(* This also optionally runs the unverified passes *)
-Program Definition run_erase_program {guard : abstract_guard_impl} (econf : erasure_configuration)
-  (p : Transform.program inductives_mapping template_program) : pre pre_erasure_pipeline_mapping p -> Transform.program E.global_context EAst.term :=
- if econf.(enable_typed_erasure) as _ return pre pre_erasure_pipeline_mapping p -> Transform.program E.global_context EAst.term then
-    run (typed_erasure_pipeline econf ▷ optional_unsafe_transforms econf) p
-  else
-   run (erasure_pipeline_mapping econf ▷ optional_unsafe_transforms econf) p.
+Program Definition run_erase_program_untyped {guard : abstract_guard_impl} (econf : erasure_configuration)
+  (p : Transform.program inductives_mapping template_program) :
+  pre untyped_pre_erasure_pipeline_mapping p -> Transform.program E.global_context EAst.term :=
+  run (erasure_pipeline_mapping econf ▷ optional_unsafe_transforms econf) p.
 Next Obligation.
 Proof.
   unfold optional_unsafe_transforms; cbn.
   destruct econf as [[[] ? ?] ? ? [] ? ?]=> //; cbn in *; intuition eauto.
 Qed.
 
+Definition run_erase_program_pre (econf : erasure_configuration)
+  (p : Transform.program inductives_mapping template_program) : Prop :=
+  if econf.(enable_typed_erasure) then pre pre_erasure_pipeline_mapping p
+  else pre untyped_pre_erasure_pipeline_mapping p.
+
+(* This also optionally runs the unverified passes *)
+Program Definition run_erase_program {guard : abstract_guard_impl} (econf : erasure_configuration)
+  (p : Transform.program inductives_mapping template_program) : run_erase_program_pre econf p -> Transform.program E.global_context EAst.term :=
+ if econf.(enable_typed_erasure) as b return
+   (if b then pre pre_erasure_pipeline_mapping p else pre untyped_pre_erasure_pipeline_mapping p) ->
+   Transform.program E.global_context EAst.term then
+    run (typed_erasure_pipeline econf ▷ optional_unsafe_transforms econf) p
+  else
+   run_erase_program_untyped econf p.
 Next Obligation.
 Proof.
   unfold optional_unsafe_transforms; cbn.
-  destruct econf as [[[] ? ?] ? ? [] ? []]=> //; cbn in *; intuition eauto.
+  destruct econf as [[[] ? ?] ? ? [] ? ?]=> //; cbn in *; intuition eauto.
 Qed.
 
 Program Definition erase_and_print_template_program econf (m : inductives_mapping) (p : Ast.Env.program) : string :=
   let p' := run_erase_program econf (m, p) _ in
   time "Pretty printing" EPretty.print_program p'.
 Next Obligation.
-  split.
-  now eapply assume_that_we_only_erase_on_wellformed_inductive_mappings.
-  split.
-  now eapply assume_that_we_only_erase_on_welltyped_programs.
-  cbv [PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn].
-  pose proof @PCUICSN.normalization.
-  split; typeclasses eauto.
+  unfold run_erase_program_pre.
+  destruct enable_typed_erasure;
+  (split;
+  [now eapply assume_that_we_only_erase_on_wellformed_inductive_mappings|];
+  split;
+  [now eapply assume_that_we_only_erase_on_welltyped_programs|];
+  cbv [PCUICWeakeningEnvSN.normalizationInAdjustUniversesIn untyped_normalization_pre];
+  pose proof @PCUICSN.normalization;
+  split; typeclasses eauto).
 Qed.
 
 Definition typed_econf :=
