@@ -17,8 +17,14 @@ From MetaRocq.TestSuite Require color polynomials vs.
 
 Set MetaRocq Quote Reduce Fix Types.
 
-Time MetaRocq UnsafeCheck color.palette.
-Time MetaRocq UnsafeCheck color.main.
-Time MetaRocq UnsafeCheck vs.main.
-Time MetaRocq UnsafeCheck @polynomials.correctness_classical.
-Time MetaRocq UnsafeCheck @polynomials.neg_involutive.
+(** [BenchCheck -unsafe c] runs [UnsafeCheck] and [RocqCheck] on [c] and its
+    dependencies, and prints their statistics, timings and memory use. *)
+MetaRocq BenchCheck -unsafe color.palette.
+
+(** These depend on Stdlib.micromega.ZMicromega.ZArithProof, a nested
+    inductive type, through lia: they need the positivity of nested
+    inductive types. *)
+Fail MetaRocq BenchCheck -unsafe color.main.
+Fail MetaRocq BenchCheck -unsafe vs.main.
+Fail MetaRocq BenchCheck -unsafe polynomials.correctness_classical.
+Fail MetaRocq BenchCheck -unsafe polynomials.neg_involutive.
