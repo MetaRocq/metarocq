@@ -403,3 +403,8 @@ let globalize_unif_levels evm t =
   else
     let evm, subst = Evd.globalize_levels evm ls in
     evm, Vars.subst_univs_level_constr (Sorts.QVar.Map.empty, subst) t
+
+let poly_of_mind_entry (mie : Entries.mutual_inductive_entry) =
+  match mie.Entries.mind_entry_universes with
+  | Entries.Polymorphic_ind_entry _ -> PolyFlags.of_univ_poly true
+  | Entries.Monomorphic_ind_entry | Entries.Template_ind_entry _ -> PolyFlags.default
