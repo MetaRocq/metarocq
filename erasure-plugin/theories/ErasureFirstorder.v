@@ -324,7 +324,7 @@ Section pipeline_obseq_lbox_eta.
   Variable axfree : PCUICClassification.axiom_free Σ.
   Variable v : PCUICAst.term.
   Variable i : Kernames.inductive.
-  Variable u : Universes.Instance.t.
+  Variable u : Levels.Instance.t.
   Variable args : list PCUICAst.term.
   Variable Normalisation : (forall Σ, PCUICTyping.wf_ext Σ -> PCUICSN.NormalizationIn Σ).
   Variable typing : ∥PCUICTyping.typing Σ [] t (PCUICAst.mkApps (PCUICAst.tInd i u) args)∥.
