@@ -128,10 +128,13 @@ let
           # Like `opam install --with-test rocq-metarocq-test-suite`: build and
           # run the test-suite and the examples (`dune test`) against the
           # MetaRocq packages, which are dependencies of this one.
+          # rocq-metarocq stays in the packages of the build: otherwise dune
+          # deletes its META, dune-package and opam files, built by the build
+          # phase, as stale, and the install phase fails.
           doCheck = true;
           checkPhase = ''
             runHook preCheck
-            dune build -p rocq-metarocq-test-suite @runtest ''${enableParallelBuilding:+-j $NIX_BUILD_CORES}
+            dune build -p rocq-metarocq,rocq-metarocq-test-suite @runtest ''${enableParallelBuilding:+-j $NIX_BUILD_CORES}
             runHook postCheck
           '';
         }
