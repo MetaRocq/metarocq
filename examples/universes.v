@@ -3,29 +3,29 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import UnivConstraintType Universes UnivLoopChecking uGraph.
 Declare Scope univ_scope.
 Delimit Scope univ_scope with univ.
-Bind Scope univ_scope with Universe.t.
+Bind Scope univ_scope with UnivLvl.t.
 
 Declare Scope cstr_scope.
 Delimit Scope cstr_scope with cstr.
 Bind Scope cstr_scope with UnivConstraint.t.
 Import ConstraintType.
 
-Notation " x ≤ y " := (@pair (Universe.t * UnivConstraintType.ConstraintType.t) Universe.t
-  (@pair Universe.t _ x%univ Le) y%univ) (at level 70) : cstr_scope.
-Notation " x = y " := (@pair (Universe.t * UnivConstraintType.ConstraintType.t) Universe.t
-  (@pair Universe.t _ x%univ Eq) y%univ) (at level 70) : cstr_scope.
+Notation " x ≤ y " := (@pair (UnivLvl.t * UnivConstraintType.ConstraintType.t) UnivLvl.t
+  (@pair UnivLvl.t _ x%univ Le) y%univ) (at level 70) : cstr_scope.
+Notation " x = y " := (@pair (UnivLvl.t * UnivConstraintType.ConstraintType.t) UnivLvl.t
+  (@pair UnivLvl.t _ x%univ Eq) y%univ) (at level 70) : cstr_scope.
 
-Definition of_level (l : Level.t_) : Universe.t := Universe.of_level l.
-Coercion of_level : Level.t_ >-> Universe.t.
-(* Coercion Universe.of_level : Level.t >-> Universe.t. *)
+Definition of_level (l : Level.t_) : UnivLvl.t := UnivLvl.of_level l.
+Coercion of_level : Level.t_ >-> UnivLvl.t.
+(* Coercion UnivLvl.of_level : Level.t >-> UnivLvl.t. *)
 
 Coercion Level.level : string >-> Level.t_.
 
-Definition makel (l : Level.t) (n : nat) : Universe.t := Universe.make (l, n).
+Definition makel (l : Level.t) (n : nat) : UnivLvl.t := UnivLvl.make (l, n).
 
-Notation " l + k " := (Universe.make (Level.level l, k)).
+Notation " l + k " := (UnivLvl.make (Level.level l, k)).
 
-Notation "x ⊔ y" := (Universe.union x y) (at level 60) : univ_scope.
+Notation "x ⊔ y" := (UnivLvl.union x y) (at level 60) : univ_scope.
 
 
 Definition test_model : option universe_model :=

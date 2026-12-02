@@ -491,8 +491,8 @@ Definition erase_and_print_ind_prog (p : Ast.Env.program) : string :=
       match List.find (fun '(kn, _) => eq_kername kn (inductive_mind ind)) decls with
     | Some (kn, InductiveDecl mib) =>
         let inder := erase_ind_impl
-                       (PCUICProgram.trans_env_env Σ, ind_universes mib) assume_wellformed
-                       (PCUICProgram.trans_env_env Σ, ind_universes mib) eq_refl
+                       (PCUICProgram.trans_env_env Σ, ind_ulvls mib) assume_wellformed
+                       (PCUICProgram.trans_env_env Σ, ind_ulvls mib) eq_refl
                        (inductive_mind ind) mib assume_wellformed in
       print_inductive (empty_ext (PCUICProgram.trans_env_env Σ)) assume_wellformed inder
     | _ => cannot_happen
@@ -680,7 +680,7 @@ Definition erase_and_print_type_scheme (p : Ast.Env.program) : string * string :
   | P.tConst kn _ =>
     match lookup_env (PCUICProgram.trans_env_env Σ) kn with
     | Some (ConstantDecl cst) =>
-      let Σext := (PCUICProgram.trans_env_env Σ, cst_universes cst) in
+      let Σext := (PCUICProgram.trans_env_env Σ, cst_ulvls cst) in
       let r := erase_constant_decl_impl
                  Σext assume_wellformed Σext eq_refl
                  cst assume_wellformed in

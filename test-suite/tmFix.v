@@ -71,22 +71,22 @@ Module Unquote.
   Local Unset Universe Minimization ToSet.
   (* idk why this is needed... *)
   #[local] Hint Extern 1 (Monad _) => refine TemplateMonad_Monad : typeclass_instances.
-  Definition tmQuoteSort@{U t u} : TemplateMonad@{t u} sort
+  Definition tmQuoteSort@{U t u} : TemplateMonad@{t u} Universe.t
     := bind@{t u} (@tmQuote@{t u} Prop (Type@{U} -> True)) (fun p =>
       match p with
-      | tProd _ (tSort s) _ => ret@{t u} s
-      | _ => tmFail "Anomaly: tmQuote (Type -> True) should be (tProd _ (tSort _) _)!"%bs
+      | tProd _ (tUniv s) _ => ret@{t u} s
+      | _ => tmFail "Anomaly: tmQuote (Type -> True) should be (tProd _ (tUniv _) _)!"%bs
       end).
-  Definition tmQuoteUniverse@{U t u} : TemplateMonad@{t u} Universe.t
+  Definition tmQuoteUniverse@{U t u} : TemplateMonad@{t u} UnivLvl.t
     := bind@{t u} (@tmQuoteSort@{U t u}) (fun s =>
-      match s with
-      | sType u => ret u
+      match usort s with
+      | sType => ret (ulvl s)
       | _ => tmFail "Sort does not carry a universe (is not Type)"%bs
       end).
   Definition tmQuoteLevel@{U t u} : TemplateMonad@{t u} Level.t
     := bind@{t u} tmQuoteUniverse@{U t u}
        (fun u =>
-       match Universe.get_is_level u with
+       match UnivLvl.get_is_level u with
        | Some l => ret l
        | None => tmFail "Universe is not a level"%bs
        end).

@@ -48,7 +48,7 @@ Defined.
 
 #[export] Instance quote_cumulSpec0 {cf Σ Γ pb t u} : ground_quotable (@cumulSpec0 cf Σ Γ pb t u).
 Proof.
-  pose proof (compare_universe_subrel Σ : forall pb, RelationClasses.subrelation (compare_universe Σ Conv) (compare_universe Σ pb)).
+  pose proof (compare_ulvl_subrel Σ : forall pb, RelationClasses.subrelation (compare_ulvl Σ Conv) (compare_ulvl Σ pb)).
   induction 1.
   all: unfold cumul_branches, cumul_branch, cumul_mfixpoint in *.
   all: lazymatch goal with

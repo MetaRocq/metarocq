@@ -108,6 +108,8 @@ UnivConstraintType
 SemiLattice
 BasicAst
 NonEmptyLevelExprSet
+Levels
+Sorts0
 Universes0
 Environment
 EnvironmentTyping

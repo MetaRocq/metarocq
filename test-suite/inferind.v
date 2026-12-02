@@ -12,7 +12,7 @@ Definition qlist := Eval compute in match <% list %> with
 
 Definition refresh_sort t :=
   match t with
-  | tSort s => tSort (Sort.map (fun _ => fresh_universe) s)
+  | tUniv s => tUniv (Universe.on_sort (fun _ => uType fresh_universe) s s)
   | _ => t
   end.
 
@@ -47,7 +47,7 @@ Definition refresh_arity s :=
           | {|
               ind_name := ind_name;
               ind_indices := ind_indices;
-              ind_sort := ind_sort;
+              ind_univ := ind_univ;
               ind_type := ind_type;
               ind_kelim := ind_kelim;
               ind_ctors := ind_ctors;
@@ -65,7 +65,7 @@ Definition refresh_arity s :=
                       remove_arity (ind_npars decl) (cstr_type x)) ind_ctors
               |}
           end) (ind_bodies decl);
-  mind_entry_universes := universes_entry_of_decl (ind_universes decl);
+  mind_entry_ulvls := ulvls_entry_of_decl (ind_ulvls decl);
   mind_entry_template := false;
   mind_entry_variance := option_map (map Some) (ind_variance decl);
   mind_entry_private := None

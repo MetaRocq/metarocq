@@ -77,13 +77,13 @@ Definition lookup_tsl_table' E gr :=
     entries are abstracted over them, and get the instance of each
     occurrence. *)
 Definition ind_abstract_instance (mind : mutual_inductive_body) : Instance.t :=
-  abstract_instance mind.(ind_universes).
+  abstract_instance mind.(ind_ulvls).
 
 (* Instances of universe polymorphic definitions are made of levels in Rocq,
    while the instances of template polymorphic ones can contain algebraic
    universes: those are replaced by fresh levels. *)
 Definition level_instance (u : Instance.t) : Instance.t :=
-  map (fun l => if Universe.is_level l then l else fresh_universe) u.
+  map (fun l => if UnivLvl.is_level l then l else fresh_universe) u.
 
 Definition lookup_tsl_table_inst E gr (u : Instance.t) :=
   option_map (subst_instance (level_instance u)) (lookup_tsl_table E gr).
@@ -94,7 +94,7 @@ Definition lookup_tsl_table_inst' E gr (u : Instance.t) :=
 
 (** Fresh universes for the universes of a declaration, to declare a
     monomorphic term from its types. *)
-Definition fresh_instance (u : universes_decl) : Instance.t :=
+Definition fresh_instance (u : ulvls_decl) : Instance.t :=
   map (fun _ => fresh_universe) (abstract_instance u).
 
 
@@ -182,7 +182,7 @@ Definition Translate {tsl : Translation} (ΣE : tsl_context) (id : ident)
       fail_nf (id ^ " is an axiom, not a definition. Use Implement Existing.")
     | Some t =>
       let A := e.(cst_type) in
-      let univs := e.(cst_universes) in
+      let univs := e.(cst_ulvls) in
       tmDebug t ;;
       t' <- tmEval lazy (tsl_tm ΣE t) ;;
       tmDebug t' ;;
@@ -198,7 +198,7 @@ Definition Translate {tsl : Translation} (ΣE : tsl_context) (id : ident)
         tmMkDefinition id' t' ;;
         tmDebug "doneu" ;;
         gr' <- tmLocate1 id' ;;
-        let decl := {| cst_universes := univs;
+        let decl := {| cst_ulvls := univs;
                        cst_type := A; cst_body := Some t;
                        cst_relevance := e.(cst_relevance) |} in
         let Σ' := add_global_decl (kn, ConstantDecl decl) (fst ΣE) in
@@ -232,7 +232,7 @@ Definition Implement {tsl : Translation} (ΣE : tsl_context)
       tmAxiom id A ;;
       kn <- tmLocateCst id ;;
       gr' <- tmLocate1 id' ;;
-      let decl := {| cst_universes := Monomorphic_ctx;
+      let decl := {| cst_ulvls := Monomorphic_ctx;
                      cst_type := tA; cst_body := None;
                      cst_relevance := Relevant |} in
       let Σ' := add_global_decl (kn, ConstantDecl decl) (fst ΣE) in
@@ -271,7 +271,7 @@ Definition ImplementExisting {tsl : Translation} (ΣE : tsl_context) (id : ident
       tmDebug "plop3" ;;
       tmLemma id' A' ;;
       gr' <- tmLocate1 id' ;;
-      let decl := {| cst_universes := Monomorphic_ctx;
+      let decl := {| cst_ulvls := Monomorphic_ctx;
                      cst_type := A; cst_body := e.(cst_body);
                      cst_relevance := e.(cst_relevance) |} in
       let Σ' := add_global_decl (kn, ConstantDecl decl) (fst ΣE) in
@@ -285,7 +285,7 @@ Definition ImplementExisting {tsl : Translation} (ΣE : tsl_context) (id : ident
       | None => fail_nf ("The declaration of "
                           ^ id ^ " has not enough bodies. This is a bug.")
       | Some {| ind_type := A |} =>
-      let A := subst_instance (fresh_instance d.(ind_universes)) A in
+      let A := subst_instance (fresh_instance d.(ind_ulvls)) A in
       tA' <- tmEval lazy (tsl_ty ΣE A) ;;
       match tA' with
       | Error e =>
@@ -318,7 +318,7 @@ Definition ImplementExisting {tsl : Translation} (ΣE : tsl_context) (id : ident
         tmDebug "plop3" ;;
         let A := subst0 (inds kn (ind_abstract_instance d) (ind_bodies d))
                         cstr.(cstr_type) in
-        let A := subst_instance (fresh_instance d.(ind_universes)) A in
+        let A := subst_instance (fresh_instance d.(ind_ulvls)) A in
         tmDebug "plop4" ;;
         tA' <- tmEval lazy (tsl_ty ΣE A) ;;
         tmDebug "plop5" ;;
@@ -356,7 +356,7 @@ Definition TranslateRec {tsl : Translation} (ΣE : tsl_context) {A} (t : A) :=
         | {| cst_body := None |} =>
           fail_nf (string_of_kername kn ^ " is an axiom. Use Implement Existing.")
 
-        | {| cst_type := A; cst_body := Some t; cst_universes := univs |} =>
+        | {| cst_type := A; cst_body := Some t; cst_ulvls := univs |} =>
           tmDebug "go";;
           t' <- tmEval lazy (tsl_tm ΣE t) ;;
           tmDebug "done";;

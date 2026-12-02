@@ -50,7 +50,7 @@ Fixpoint tsl_rec (fuel : nat) (Σ : global_env_ext) (E : tsl_table) (Γ : contex
   | S fuel =>
   match t with
   | tRel  n => ret (tRel n)
-  | tSort s => ret (tSort s)
+  | tUniv s => ret (tUniv s)
 
   | tCast t c A => t' <- tsl_rec fuel Σ E Γ t ;;
                   A' <- tsl_rec fuel Σ E Γ A ;;
@@ -159,14 +159,14 @@ Definition tsl_mind_body (ΣE : tsl_context) (mp : modpath) (kn : kername)
                [{| ind_npars := mind.(ind_npars);
                    ind_params := _;
                    ind_bodies := snd LI;
-                   ind_universes := mind.(ind_universes);
+                   ind_ulvls := mind.(ind_ulvls);
                    ind_variance := mind.(ind_variance)|}])). (* FIXME always ok? *)
   intros i ind.
   simple refine (let ind_type' := _ in
                  let ctors' := List.split (mapi _ ind.(ind_ctors)) in
                  (_ :: fst ctors',
                   {| ind_name := tsl_ident ind.(ind_name);
-                     ind_sort := ind.(ind_sort);
+                     ind_univ := ind.(ind_univ);
                      ind_indices := ind.(ind_indices);
                      ind_type := ind_type';
                      ind_kelim := ind.(ind_kelim);
@@ -208,13 +208,14 @@ Definition tsl_mind_body (ΣE : tsl_context) (mp : modpath) (kn : kername)
 Defined.
 
 Definition refresh_universe u :=
-  if Universe.is_level u then u else fresh_universe.
+  if UnivLvl.is_level u then u else fresh_universe.
 
-Definition refresh_sort_universe := Sort.map refresh_universe.
+Definition refresh_sort_universe : Universe.t -> Universe.t :=
+  Universe.mapl refresh_universe.
 
 Fixpoint refresh_universes (t : term) {struct t} :=
   match t with
-  | tSort s => tSort (refresh_sort_universe s)
+  | tUniv s => tUniv (refresh_sort_universe s)
   | tProd na b t => tProd na b (refresh_universes t)
   | tLetIn na b t' t => tLetIn na b t' (refresh_universes t)
   | tCast x x0 x1 => tCast (refresh_universes x) x0 (refresh_universes x1)

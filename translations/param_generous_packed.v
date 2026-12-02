@@ -29,13 +29,14 @@ Definition proj (b : bool) (t : term) : term
   := tProj (mkProjection sigma_ind 2 (if b then 0 else S 0)) t.
 
 Definition refresh_universe u :=
-  if Universe.is_level u then u else fresh_universe.
+  if UnivLvl.is_level u then u else fresh_universe.
 
-Definition refresh_sort_universe := Sort.map refresh_universe.
+Definition refresh_sort_universe : Universe.t -> Universe.t :=
+  Universe.mapl refresh_universe.
 
 Fixpoint refresh_universes (t : term) {struct t} :=
   match t with
-  | tSort s => tSort (refresh_sort_universe s)
+  | tUniv s => tUniv (refresh_sort_universe s)
   | tProd na b t => tProd na b (refresh_universes t)
   | tLetIn na b t' t => tLetIn na b t' (refresh_universes t)
   | _ => t
@@ -54,9 +55,9 @@ Fixpoint tsl_rec (fuel : nat) (Σ : global_env_ext) (E : tsl_table) (Γ : contex
   match t with
   | tRel n => ret (proj b (tRel n))
 
-  | tSort s =>
-    if b then ret (tSort s)
-    else ret (tLambda (nNamed "A") (tSort s) (tProd nAnon (tRel 0) (tSort s)))
+  | tUniv s =>
+    if b then ret (tUniv s)
+    else ret (tLambda (nNamed "A") (tUniv s) (tProd nAnon (tRel 0) (tUniv s)))
 
   | tCast t c A => if b then
                     t1 <- tsl_rec fuel Σ E Γ true t ;;
@@ -111,11 +112,11 @@ with tsl_term  (fuel : nat) (Σ : global_env_ext) (E : tsl_table) (Γ : context)
   match t with
   | tRel n => ret (tRel n)
 
-  | tSort s =>
-    ret (pair (tSort (sType fresh_universe))
-              (tLambda (nNamed "A") (tSort (sType fresh_universe)) (tProd nAnon (tRel 0) (tSort (sType fresh_universe))))
-              (tSort s)
-              (tLambda (nNamed "A") (tSort s) (tProd nAnon (tRel 0) (tSort s))))
+  | tUniv s =>
+    ret (pair (tUniv (uType fresh_universe))
+              (tLambda (nNamed "A") (tUniv (uType fresh_universe)) (tProd nAnon (tRel 0) (tUniv (uType fresh_universe))))
+              (tUniv s)
+              (tLambda (nNamed "A") (tUniv s) (tProd nAnon (tRel 0) (tUniv s))))
 
   | tCast t c A => t' <- tsl_term fuel Σ E Γ t ;;
                   A' <- tsl_ty_param fuel Σ E Γ A ;;

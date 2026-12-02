@@ -81,8 +81,8 @@ let unquote_constraint_type trm (* of type constraint_type *) : constraint_type 
 let unquote_univ_constraint evm c (* of type univ_constraint *) : _ * univ_constraint =
   let c, u2 = unquote_pair c in
   let u1, c = unquote_pair c in
-  let evm, v1 = unquote_universe evm u1 in
-  let evm, v2 = unquote_universe evm u2 in
+  let evm, v1 = unquote_ulvl evm u1 in
+  let evm, v2 = unquote_ulvl evm u2 in
   let c = unquote_constraint_type c in
   let level u v = match Universe.level v with
     | Some l -> l
@@ -172,7 +172,7 @@ let _to_entry_inductive_universes = function
   | Monomorphic_uctx ctx -> UState.Monomorphic_entry ctx
   | Polymorphic_uctx ctx -> UState.Polymorphic_entry (AbstractContext.repr ctx)
 
-let _denote_universes_decl env evm trm (* of type universes_decl *) : _ * universe_context_type =
+let _denote_ulvls_decl env evm trm (* of type ulvls_decl *) : _ * universe_context_type =
   let (h, args) = app_full trm [] in
   match args with
   | ctx :: [] -> if constr_equall h cMonomorphic_ctx then
@@ -182,10 +182,10 @@ let _denote_universes_decl env evm trm (* of type universes_decl *) : _ * univer
                    let evm, ctx = denote_aucontext env evm ctx in
                    evm, Polymorphic_uctx ctx
                  else
-                   not_supported_verb trm "denote_universes_decl"
-  | _ -> bad_term_verb trm "denote_universes_decl"
+                   not_supported_verb trm "denote_ulvls_decl"
+  | _ -> bad_term_verb trm "denote_ulvls_decl"
 
-let denote_universes_entry env evm trm (* of type universes_entry *) : _ * UState.universes_entry =
+let denote_ulvls_entry env evm trm (* of type ulvls_entry *) : _ * UState.universes_entry =
   let (h, args) = app_full trm [] in
   match args with
   | ctx :: [] -> if constr_equall h cMonomorphic_entry then
@@ -195,8 +195,8 @@ let denote_universes_entry env evm trm (* of type universes_entry *) : _ * UStat
                    let evm, ctx = denote_ucontext env evm ctx in
                    evm, UState.Polymorphic_entry ctx
                  else
-                   not_supported_verb trm "denote_universes_entry"
-  | _ -> bad_term_verb trm "denote_universes_entry"
+                   not_supported_verb trm "denote_ulvls_entry"
+  | _ -> bad_term_verb trm "denote_ulvls_entry"
 
 
 let unquote_one_inductive_entry env evm trm (* of type one_inductive_entry *) : _ * Entries.one_inductive_entry =
@@ -248,7 +248,7 @@ let unquote_mutual_inductive_entry env evm trm (* of type mutual_inductive_entry
        let finite = denote_mind_entry_finite finite in
        let envpars, evm, params = denote_context env evm params in
        let evm, inds = map_evm (unquote_one_inductive_entry env) evm (unquote_list inds) in
-       let evm, univs = denote_universes_entry env evm univs in
+       let evm, univs = denote_ulvls_entry env evm univs in
        let template = unquote_bool template in
        let variance = unquote_map_option
            (fun v -> CArray.map_of_list (unquote_map_option unquote_variance) (unquote_list v))
