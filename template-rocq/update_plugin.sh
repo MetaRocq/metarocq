@@ -23,5 +23,19 @@ then
     patch -N -p0 < specFloat.patch
     exit 0
 else
-    echo "Extracted code is up-to-date"
+    # The extracted code is up-to-date, but the copies of the sources of src/
+    # are refreshed when those change (e.g. after a checkout touching only
+    # src/), so that the plugin is not built from outdated copies.
+    updated=""
+    for x in ${TOCOPY}; do
+        if [ "src/$x" -nt "gen-src/$x" ]; then
+            tr -d '\r' < "src/$x" > "gen-src/$x"
+            updated="$updated $x"
+        fi
+    done
+    if [ -n "$updated" ]; then
+        echo "Extracted code is up-to-date; updated from src:$updated"
+    else
+        echo "Extracted code is up-to-date"
+    fi
 fi
