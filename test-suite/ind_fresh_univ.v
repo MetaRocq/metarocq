@@ -20,21 +20,21 @@ Definition AST_Ind := {|
   ind_params := [{|
     decl_name := {| binder_name := nNamed "T"; binder_relevance := Relevant |};
     decl_body := None;
-    decl_type := tSort (sType fresh_universe)
+    decl_type := tUniv (uType fresh_universe)
   |}];
   ind_bodies := [{|
       ind_name := "Ind";
       ind_indices := [];
-      ind_sort := sProp;
+      ind_univ := uProp;
       ind_type :=
         tProd {| binder_name := nNamed "T"; binder_relevance := Relevant |}
-          (tSort (sType fresh_universe)) (tSort sProp);
+          (tUniv (uType fresh_universe)) (tUniv uProp);
       ind_kelim := IntoPropSProp;
       ind_ctors :=[];
       ind_projs := [];
       ind_relevance := Relevant
     |}];
-  ind_universes := Monomorphic_ctx;
+  ind_ulvls := Monomorphic_ctx;
   ind_variance := None
 |}.
 
@@ -42,7 +42,7 @@ Definition AST_Ind := {|
 Definition AST_fun :=
   tLambda
     {| binder_name := nNamed "T"; binder_relevance := Relevant |}
-    (tSort (sType fresh_universe))
+    (tUniv (uType fresh_universe))
     (tApp ind [tRel 0]).
 
 Definition define_ind : TemplateMonad unit :=

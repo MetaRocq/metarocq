@@ -26,9 +26,12 @@ Definition inst_of (t : term) : option Instance.t :=
 
 MetaRocq Quote Definition q_big := Type@{big}.
 Definition big_univ :=
-  match q_big with tSort (sType u) => u | _ => Universe.zero end.
+  match q_big with
+  | tUniv {| Universe.s := sType; Universe.l := u |} => u
+  | _ => UnivLvl.zero
+  end.
 
-Definition set := Universe.of_level Level.lzero.
+Definition set := UnivLvl.of_level Level.lzero.
 
 (** Occurrences of template polymorphic inductive types. *)
 
@@ -36,10 +39,10 @@ MetaRocq Quote Definition q_list_nat := (list nat).
 Check eq_refl : (inst_of q_list_nat == Some [set]) = true.
 
 MetaRocq Quote Definition q_list_big := (list Type@{big}).
-Check eq_refl : (inst_of q_list_big == Some [Universe.succ big_univ]) = true.
+Check eq_refl : (inst_of q_list_big == Some [UnivLvl.succ big_univ]) = true.
 
 MetaRocq Quote Definition q_prod := (prod nat Type@{big}).
-Check eq_refl : (inst_of q_prod == Some [set; Universe.succ big_univ]) = true.
+Check eq_refl : (inst_of q_prod == Some [set; UnivLvl.succ big_univ]) = true.
 
 (* Without arguments, the default universes. *)
 MetaRocq Quote Definition q_list := list.
@@ -49,14 +52,14 @@ Check eq_refl : (inst_of q_list == Some [set]) = false.
 (** Constructors and pattern matchings. *)
 
 MetaRocq Quote Definition q_nil_big := (@nil Type@{big}).
-Check eq_refl : (inst_of q_nil_big == Some [Universe.succ big_univ]) = true.
+Check eq_refl : (inst_of q_nil_big == Some [UnivLvl.succ big_univ]) = true.
 
 MetaRocq Quote Definition q_cons_nat := (cons 0 nil).
 Check eq_refl : (inst_of q_cons_nat == Some [set]) = true.
 
 MetaRocq Quote Definition q_match :=
   (fun x : list Type@{big} => match x with nil => 0 | cons _ _ => 1 end).
-Check eq_refl : (inst_of q_match == Some [Universe.succ big_univ]) = true.
+Check eq_refl : (inst_of q_match == Some [UnivLvl.succ big_univ]) = true.
 
 (** Applications to all the template parameters, but not to all the
     parameters and indices or constructor arguments, are eta-expanded to full
@@ -123,7 +126,7 @@ Definition list_decl :=
   end.
 
 Check eq_refl :
-  option_map (fun m => match m.(ind_universes) with
+  option_map (fun m => match m.(ind_ulvls) with
     | Polymorphic_ctx (names, _) => #|names|
     | Monomorphic_ctx => 0
     end) list_decl = Some 1.
@@ -134,7 +137,8 @@ Check eq_refl :
 (* The parameter is a type in the bound template universe. *)
 Check eq_refl :
   option_map (fun m => List.map (fun d => match d.(decl_type) with
-    | tSort (sType u) => u == Universe.of_level (Level.lvar 0)
+    | tUniv {| Universe.s := sType; Universe.l := u |} =>
+      u == UnivLvl.of_level (Level.lvar 0)
     | _ => false
     end) m.(ind_params)) list_decl = Some [true].
 

@@ -1036,7 +1036,7 @@ Section Plugin.
 
   Fixpoint extract_form (P:term) (n : nat) : term * nat :=
     match P with
-    | tProd _ (tSort _) P' =>
+    | tProd _ (tUniv _) P' =>
       extract_form P' (S n)
     | _ => (P,n)
     end.

@@ -14,17 +14,17 @@ Definition universe_model := UnivLoopChecking.univ_model.
 Definition init_model : universe_model := UnivLoopChecking.init_model.
 
 Definition uctx_invariants (uctx : ContextSet.t)
-  := declared_univ_cstrs_levels (LevelSet.add Level.lzero uctx.1) uctx.2.
+  := declared_ulvl_cstrs_levels (LevelSet.add Level.lzero uctx.1) uctx.2.
 
 Definition global_uctx_invariants (uctx : ContextSet.t)
   := ~ LevelSet.In Level.lzero uctx.1 /\ uctx_invariants uctx.
 
-Instance declared_univ_cstrs_levels_proper : Proper (LevelSet.Equal ==> UnivConstraintSet.Equal ==> iff)
-  declared_univ_cstrs_levels.
+Instance declared_ulvl_cstrs_levels_proper : Proper (LevelSet.Equal ==> UnivConstraintSet.Equal ==> iff)
+  declared_ulvl_cstrs_levels.
 Proof.
   move=> ?? e ?? e'.
-  rewrite /declared_univ_cstrs_levels.
-  rewrite e'. rewrite /UnivConstraintSet.For_all /declared_univ_cstr_levels.
+  rewrite /declared_ulvl_cstrs_levels.
+  rewrite e'. rewrite /UnivConstraintSet.For_all /declared_ulvl_cstr_levels.
   split; move=> ha [[l d] r] /ha. now rewrite -e. now rewrite e.
 Qed.
 
@@ -38,7 +38,7 @@ push_uctx g uctx with UnivLoopChecking.declare_levels g uctx.1 :=
 Definition push_uctx_precond g uctx :=
   let allcstrs := UnivConstraintSet.union uctx.2 (UnivConstraintSet.union (init_constraints_of_levels uctx.1) (constraints g)) in
   ~ (exists l, LevelSet.In l uctx.1 /\ LevelSet.In l (UnivLoopChecking.levels g)) /\
-  declared_univ_cstrs_levels (LevelSet.union (levels g) uctx.1) uctx.2.
+  declared_ulvl_cstrs_levels (LevelSet.union (levels g) uctx.1) uctx.2.
 
 Lemma push_uctx_spec g uctx :
   let allcstrs := UnivConstraintSet.union uctx.2 (UnivConstraintSet.union (init_constraints_of_levels uctx.1) (constraints g)) in
@@ -47,7 +47,7 @@ Lemma push_uctx_spec g uctx :
     (* Either a universe was already declared *)
     (exists l, LevelSet.In l uctx.1 /\ LevelSet.In l (UnivLoopChecking.levels g)) \/
     (* Or a universe from the constraints is unbound *)
-    ~ (declared_univ_cstrs_levels (LevelSet.union (levels g) uctx.1) uctx.2) \/
+    ~ (declared_ulvl_cstrs_levels (LevelSet.union (levels g) uctx.1) uctx.2) \/
     (* Or the constraints are not satisfiable *)
     (~ exists v, satisfies v allcstrs)
   | Some g' =>
@@ -130,12 +130,12 @@ Section CheckLeqProcedure.
   Context {cf:checker_flags}.
   Context (check_cstr : UnivConstraint.t -> bool).
 
-  Definition check_leqb_universe_gen (u1 u2 : Universe.t) :=
+  Definition check_leqb_ulvl_gen (u1 u2 : UnivLvl.t) :=
     ~~ check_univs
     || (u1 == u2)
     || check_cstr (u1, Le, u2).
 
-  Definition check_eqb_universe_gen (u1 u2 : Universe.t) :=
+  Definition check_eqb_ulvl_gen (u1 u2 : UnivLvl.t) :=
     ~~ check_univs
     || (u1 == u2)
     || check_cstr (u1, Eq, u2).
@@ -146,37 +146,37 @@ Section CheckLeqProcedure.
   Definition check_constraints_gen (c : UnivConstraintSet.t) :=
     ~~ check_univs || UnivConstraintSet.for_all check_cstr c.
 
-  Definition eqb_univ_instance_gen (u1 u2 : Instance.t) : bool :=
-    forallb2 check_eqb_universe_gen u1 u2.
+  Definition eqb_ulvl_instance_gen (u1 u2 : Instance.t) : bool :=
+    forallb2 check_eqb_ulvl_gen u1 u2.
 
-  Definition leqb_sort_gen (s1 s2 : Sort.t) :=
-    leqb_sort_ (fun _ => check_leqb_universe_gen) false s1 s2.
+  Definition leqb_univ_gen (s1 s2 : Universe.t) :=
+    leqb_univ_ (fun _ => check_leqb_ulvl_gen) false s1 s2.
 
-  Definition check_leqb_sort_gen (s1 s2 : Sort.t) :=
+  Definition check_leqb_univ_gen (s1 s2 : Universe.t) :=
     (s1 == s2)
-    || leqb_sort_gen s1 s2.
+    || leqb_univ_gen s1 s2.
 
-  Definition check_eqb_sort_gen (s1 s2 : Sort.t) :=
+  Definition check_eqb_univ_gen (s1 s2 : Universe.t) :=
     (s1 == s2)
-    || (leqb_sort_gen s1 s2 && leqb_sort_gen s2 s1).
+    || (leqb_univ_gen s1 s2 && leqb_univ_gen s2 s1).
 
 End CheckLeqProcedure.
 
 Definition model_of_uctx m uctx :=
-  levels m =_lset LevelSet.union uctx.1 (LevelSet.singleton Universes.Level.lzero) /\
+  levels m =_lset LevelSet.union uctx.1 (LevelSet.singleton Levels.Level.lzero) /\
   constraints m =_ucset UnivConstraintSet.union uctx.2 (init_constraints_of_levels uctx.1).
 
-Definition leq0_universe ctrs (u u' : Universe.t) :=
+Definition leq0_ulvl ctrs (u u' : UnivLvl.t) :=
   forall v, satisfies v ctrs -> val v u <= val v u'.
 
-Definition leq_universe {cf : checker_flags} ctrs (u u' : Universe.t) :=
-  if check_univs then leq0_universe ctrs u u' else True.
+Definition leq_ulvl {cf : checker_flags} ctrs (u u' : UnivLvl.t) :=
+  if check_univs then leq0_ulvl ctrs u u' else True.
 
-Definition eq0_universe φ (u u' : Universe.t) :=
+Definition eq0_ulvl φ (u u' : UnivLvl.t) :=
   forall v, satisfies v φ -> val v u = val v u'.
 
-Definition eq_universe {cf : checker_flags} φ (u u' : Universe.t) :=
-  if check_univs then eq0_universe φ u u' else True.
+Definition eq_ulvl {cf : checker_flags} φ (u u' : UnivLvl.t) :=
+  if check_univs then eq0_ulvl φ u u' else True.
 
 Definition valid0_cstr φ (c : UnivConstraint.t) :=
   forall v, satisfies v φ -> satisfies0 v c.
@@ -213,26 +213,26 @@ Section CheckLeq.
   Definition expr_declared (e : LevelExpr.t)
     := LevelSet.In e.1 (LevelSet.add Level.lzero uctx.1).
 
-  Definition levels_declared (u : Universe.t)
+  Definition levels_declared (u : UnivLvl.t)
     := LevelExprSet.For_all expr_declared u.
 
-  Definition levels_declared_sort (s : Sort.t)
-    := Sort.on_sort levels_declared True s.
+  Definition levels_declared_univ (s : Universe.t)
+    := levels_declared (ulvl s).
 
-  Definition leqb_universe u u' := check m (u, Le, u').
-  Definition eqb_universe u u' := check m (u, Eq, u').
+  Definition leqb_ulvl u u' := check m (u, Le, u').
+  Definition eqb_ulvl u u' := check m (u, Eq, u').
 
   Definition checkb := check m.
 
   Definition check_spec (check: UnivConstraint.t -> bool) :=
-    forall c, declared_univ_cstr_levels (LevelSet.add Level.lzero uctx.1) c ->
+    forall c, declared_ulvl_cstr_levels (LevelSet.add Level.lzero uctx.1) c ->
     check c <-> valid0_cstr uctx.2 c.
 
   Import C (clauses_sem).
 
   Lemma declared_incl c :
-    declared_univ_cstr_levels (LevelSet.add Level.lzero uctx.1) c ->
-    declared_univ_cstr_levels (levels m) c.
+    declared_ulvl_cstr_levels (LevelSet.add Level.lzero uctx.1) c ->
+    declared_ulvl_cstr_levels (levels m) c.
   Proof.
     destruct c as [[l d] r].
     move=> [hl hr]; cbn; split.
@@ -251,10 +251,10 @@ Section CheckLeq.
     firstorder.
   Qed.
 
-  Lemma interp_nes_val (v : valuation) (u : Universe.t) :
-    Universe.interp_nes (val v) u = Universes.val v u.
+  Lemma interp_nes_val (v : valuation) (u : UnivLvl.t) :
+    UnivLvl.interp_nes (val v) u = Levels.val v u.
   Proof.
-    move: u. refine (Universe.interp_nes_elim (val v) (fun u i => i = val v u) _ _ _).
+    move: u. refine (UnivLvl.interp_nes_elim (val v) (fun u i => i = val v u) _ _ _).
     - intros [l k]; rewrite val_singleton //= /val; cbn in *.
     - move=>[l k] u k' ih hnin.
       cbn. rewrite val_add //=. cbn. subst k'. cbn.
@@ -345,14 +345,14 @@ Section CheckLeq.
     change (l == Level.lzero) with (eqb l Level.lzero).
     destruct (eqb_spec l Level.lzero) => //.
     destruct LS.Level.is_global eqn:isg.
-    - specialize (hi (U1, Le, Universe.singleton (l,0))).
+    - specialize (hi (U1, Le, UnivLvl.singleton (l,0))).
       forward hi.
       eapply init_constraints_of_levels_spec. tea.
       rewrite /init_constraint_of_level. destruct l => //.
       destruct l as [|g|i]=> //.
       cbn -[Pos.to_nat] in hi.
       destruct (v (Level.level g)) eqn:hv => //. noconf hi. lia.
-    - specialize (hi (U0, Le, Universe.singleton (l,0))).
+    - specialize (hi (U0, Le, UnivLvl.singleton (l,0))).
       forward hi.
       eapply init_constraints_of_levels_spec. tea.
       rewrite /init_constraint_of_level. destruct l => //.
@@ -388,16 +388,16 @@ Section CheckLeq.
     destruct l; cbn; try congruence; lia.
   Qed.
 
-  Lemma interp_nes_shift {V} {v : Level.t -> nat} {u : Universe.t} :
+  Lemma interp_nes_shift {V} {v : Level.t -> nat} {u : UnivLvl.t} :
     wf_zero_valuation V v ->
-    LevelSet.Subset (Universe.levels u) V ->
-    Universe.interp_nes (shift_valuation v) u =
-    Universe.interp_nes v u - v Level.lzero /\ Universe.interp_nes v u >= v Level.lzero.
+    LevelSet.Subset (UnivLvl.levels u) V ->
+    UnivLvl.interp_nes (shift_valuation v) u =
+    UnivLvl.interp_nes v u - v Level.lzero /\ UnivLvl.interp_nes v u >= v Level.lzero.
   Proof.
-    move: u. refine (Universe.interp_nes_elim v (fun u i => _ -> _ ->
-      Universe.interp_nes (shift_valuation v) u = i - v Level.lzero /\ i >= v Level.lzero) _ _ _).
-    - intros [l k] wf hsub. rewrite /Universe.interp_expr //=
-        Universe.interp_nes_singleton /val; cbn in *.
+    move: u. refine (UnivLvl.interp_nes_elim v (fun u i => _ -> _ ->
+      UnivLvl.interp_nes (shift_valuation v) u = i - v Level.lzero /\ i >= v Level.lzero) _ _ _).
+    - intros [l k] wf hsub. rewrite /UnivLvl.interp_expr //=
+        UnivLvl.interp_nes_singleton /val; cbn in *.
       specialize (wf l). forward wf.
       { apply hsub. unfold flip; cbn. lsets. }
       rewrite /shift_valuation in wf |- *.
@@ -407,19 +407,19 @@ Section CheckLeq.
       destruct l; cbn. congruence. lia.
       cbn. intros. lia.
     - move=>[l k] u k' ih hnin wfv hsub.
-      specialize (ih wfv). cbn. erewrite Universe.interp_nes_add.
+      specialize (ih wfv). cbn. erewrite UnivLvl.interp_nes_add.
       forward ih. setoid_rewrite <- hsub.
-      rewrite Universe.levels_add. lsets.
+      rewrite UnivLvl.levels_add. lsets.
       destruct ih as [ih ih']. rewrite ih.
       move: (wf_valuation_neq _ _ wfv l) => /fwd.
-      apply hsub. rewrite Universe.levels_add //=. lsets.
-      rewrite /Universe.interp_expr //= /shift_valuation //=.
+      apply hsub. rewrite UnivLvl.levels_add //=. lsets.
+      rewrite /UnivLvl.interp_expr //= /shift_valuation //=.
       unfold LS.Level.zero; split; [lia|]. lia.
   Qed.
 
   Lemma interp_cstr_shift {V v c} :
     wf_zero_valuation V v ->
-    declared_univ_cstr_levels V c ->
+    declared_ulvl_cstr_levels V c ->
     interp_nat_cstr v c <-> interp_nat_cstr (shift_valuation v) c.
   Proof.
     intros hfw hdecl.
@@ -432,16 +432,16 @@ Section CheckLeq.
   Qed.
 
   Lemma declared_univ_cstr_levels_incl V c cls :
-    declared_univ_cstrs_levels V cls ->
+    declared_ulvl_cstrs_levels V cls ->
     UnivConstraintSet.In c cls ->
-    declared_univ_cstr_levels V c.
+    declared_ulvl_cstr_levels V c.
   Proof.
     now move=> hdecl /hdecl.
   Qed.
 
   Lemma interp_cstrs_shift V v c :
     wf_zero_valuation V v ->
-    declared_univ_cstrs_levels V c ->
+    declared_ulvl_cstrs_levels V c ->
     interp_cstrs v c <-> interp_cstrs (shift_valuation v) c.
   Proof.
     intros hfw hdecl.
@@ -497,38 +497,38 @@ Section CheckLeq.
   Section CheckerFlags.
   Context {cf : checker_flags}.
 
-  Definition check_leqb_universe := (check_leqb_universe_gen checkb).
-  Definition check_eqb_universe := (check_eqb_universe_gen checkb).
+  Definition check_leqb_ulvl := (check_leqb_ulvl_gen checkb).
+  Definition check_eqb_ulvl := (check_eqb_ulvl_gen checkb).
 
-  Lemma check_leqb_universe_spec_gen check
+  Lemma check_leqb_ulvl_spec_gen check
      (check_correct : check_spec check)
-     (l l' : Universe.t)
-     (Hu1  : declared_univ_cstr_levels (LevelSet.add Level.lzero uctx.1) (l, Le, l'))
-    : check_leqb_universe_gen check l l' <-> valid_cstr uctx.2 (l, Le, l').
+     (l l' : UnivLvl.t)
+     (Hu1  : declared_ulvl_cstr_levels (LevelSet.add Level.lzero uctx.1) (l, Le, l'))
+    : check_leqb_ulvl_gen check l l' <-> valid_cstr uctx.2 (l, Le, l').
   Proof using HG Huctx.
     specialize (check_correct _ Hu1).
-    rewrite /check_leqb_universe_gen /valid_cstr. destruct check_univs => //=.
+    rewrite /check_leqb_ulvl_gen /valid_cstr. destruct check_univs => //=.
     destruct (eqb_spec l l').
     - subst l' => //=. split => // _. red. intros. constructor. lia.
     - cbn. apply check_correct.
   Qed.
 
-  Definition check_leqb_universe_spec := check_leqb_universe_spec_gen _ checkb_spec.
+  Definition check_leqb_ulvl_spec := check_leqb_ulvl_spec_gen _ checkb_spec.
 
-  Lemma check_eqb_universe_spec_gen check
+  Lemma check_eqb_ulvl_spec_gen check
      (check_correct : check_spec check)
-     (l l' : Universe.t)
-     (Hu1  : declared_univ_cstr_levels (LevelSet.add Level.lzero uctx.1) (l, Eq, l'))
-    : check_eqb_universe_gen check l l' <-> valid_cstr uctx.2 (l, Eq, l').
+     (l l' : UnivLvl.t)
+     (Hu1  : declared_ulvl_cstr_levels (LevelSet.add Level.lzero uctx.1) (l, Eq, l'))
+    : check_eqb_ulvl_gen check l l' <-> valid_cstr uctx.2 (l, Eq, l').
   Proof using HG Huctx.
     specialize (check_correct _ Hu1).
-    rewrite /check_eqb_universe_gen /valid_cstr. destruct check_univs => //=.
+    rewrite /check_eqb_ulvl_gen /valid_cstr. destruct check_univs => //=.
     destruct (eqb_spec l l').
     - subst l' => //=. split => // _. red. intros. constructor. lia.
     - cbn. apply check_correct.
   Qed.
 
-  Definition check_eqb_universe_spec := check_eqb_universe_spec_gen _ checkb_spec.
+  Definition check_eqb_ulvl_spec := check_eqb_ulvl_spec_gen _ checkb_spec.
 
   Lemma fold_left_false {A} l : fold_left (B:=A) (fun _ : bool => xpred0) l false = false.
   Proof using Type.
@@ -536,97 +536,103 @@ Section CheckLeq.
   Qed.
 
   Definition check_constraints := (check_constraints_gen checkb).
-  Definition eqb_univ_instance := (eqb_univ_instance_gen checkb).
+  Definition eqb_ulvl_instance := (eqb_ulvl_instance_gen checkb).
 
-  Definition leqb_sort := (leqb_sort_gen checkb).
+  Definition leqb_univ := (leqb_univ_gen checkb).
 
-  Definition check_leqb_sort := (check_leqb_sort_gen checkb).
+  Definition check_leqb_univ := (check_leqb_univ_gen checkb).
 
-  Definition check_eqb_sort := (check_eqb_sort_gen checkb).
+  Definition check_eqb_univ := (check_eqb_univ_gen checkb).
 
-  Lemma check_eqb_sort_refl_gen check
+  Lemma check_eqb_univ_refl_gen check
     (leqb_correct : check_spec check) u :
-    check_eqb_sort_gen check u u.
+    check_eqb_univ_gen check u u.
   Proof using Type.
-    unfold check_eqb_sort_gen; toProp; left.
+    unfold check_eqb_univ_gen; toProp; left.
     apply eqb_refl.
   Qed.
 
-  Definition check_eqb_sort_refl := check_eqb_sort_refl_gen _ checkb_spec.
+  Definition check_eqb_univ_refl := check_eqb_univ_refl_gen _ checkb_spec.
 
   (* Let levels_declared_sort (s : Sort.t) :=
     Sort.on_sort gc_levels_declared True s. *)
 
-  Lemma levels_declared_uctx u : levels_declared u -> LevelSet.Subset (Universe.levels u) (LevelSet.add Level.lzero uctx.1).
+  Lemma levels_declared_uctx u : levels_declared u -> LevelSet.Subset (UnivLvl.levels u) (LevelSet.add Level.lzero uctx.1).
   Proof.
     move=> hu l. hnf in hu.
-    rewrite Universe.levels_spec.
+    rewrite UnivLvl.levels_spec.
     move=> -[k /hu hin]. apply hin.
   Qed.
 
-  Lemma check_eqb_sort_spec_gen check
+  Lemma check_eqb_univ_spec_gen check
       (leqb_correct : check_spec check)
-      (u1 u2 : Sort.t)
-      (Hu1 : levels_declared_sort u1)
-      (Hu2 : levels_declared_sort u2)
-    : check_eqb_sort_gen check u1 u2 <-> eq_sort uctx.2 u1 u2.
+      (u1 u2 : Universe.t)
+      (Hu1 : levels_declared_univ u1)
+      (Hu2 : levels_declared_univ u2)
+    : check_eqb_univ_gen check u1 u2 <-> eq_univ uctx.2 u1 u2.
   Proof.
-    unfold check_eqb_sort_gen, eq_sort.
-    destruct u1, u2; cbnr; split; intuition auto.
+    unfold check_eqb_univ_gen, eq_univ.
+    destructu u1; destructu u2; cbnr; split; intuition auto;
+      try (unfold is_true; rewrite orb_true_iff; easy).
     - now destruct prop_sub_type.
-    - toProp. destruct H.
-      apply (@elimP _ _ (eqb_spec _ _)) in H. noconf H.
+    - unfold levels_declared_univ in Hu1, Hu2; cbn in *.
+      toProp. destruct H.
+      apply (@elimP _ _ (eqb_spec _ _)) in H.
+      injection H => e; noconf e.
       reflexivity.
       toProp. destruct H as [hle hle'].
-      apply (check_leqb_universe_spec_gen _ leqb_correct) in hle'.
-      apply (check_leqb_universe_spec_gen _ leqb_correct) in hle.
+      apply (check_leqb_ulvl_spec_gen _ leqb_correct) in hle'.
+      apply (check_leqb_ulvl_spec_gen _ leqb_correct) in hle.
       unfold valid_cstr, valid0_cstr in hle, hle'.
-      apply antisymmetry; unfold Universes.leq_universe, Universes.leq0_universe;
+      apply antisymmetry; unfold Levels.leq_ulvl, Levels.leq0_ulvl;
       destruct check_univs => //.
       now move=> v /hle; intros s; depelim s.
       now move=> v /hle'; intros s; depelim s.
       all:split; now apply levels_declared_uctx.
     - toProp; right.
       apply partial_order_equivalence in H as [H H'].
-      toProp; apply/(check_leqb_universe_spec_gen _ leqb_correct).
+      toProp; apply/(check_leqb_ulvl_spec_gen _ leqb_correct).
       * split; now apply levels_declared_uctx.
-      * move: H; rewrite /Universes.leq_universe /Universes.leq0_universe.
+      * move: H; rewrite /Levels.leq_ulvl /Levels.leq0_ulvl.
         unfold valid_cstr, valid0_cstr. destruct check_univs => //.
         move=> hv v /hv. now constructor.
       * split; now apply levels_declared_uctx.
-      * move: H'; rewrite /Universes.leq_universe /Universes.leq0_universe.
+      * move: H'; rewrite /Levels.leq_ulvl /Levels.leq0_ulvl.
         unfold valid_cstr, valid0_cstr. destruct check_univs => //.
         move=> hv v /hv. now constructor.
   Qed.
 
 
-  Lemma check_leqb_sort_spec_gen check
+  Lemma check_leqb_univ_spec_gen check
       (leqb_correct : check_spec check)
-      (u1 u2 : Sort.t)
-      (Hu1 : levels_declared_sort u1)
-      (Hu2 : levels_declared_sort u2)
-    : check_leqb_sort_gen check u1 u2 <-> leq_sort uctx.2 u1 u2.
+      (u1 u2 : Universe.t)
+      (Hu1 : levels_declared_univ u1)
+      (Hu2 : levels_declared_univ u2)
+    : check_leqb_univ_gen check u1 u2 <-> leq_univ uctx.2 u1 u2.
   Proof.
-    unfold check_leqb_sort_gen, leq_sort.
+    unfold check_leqb_univ_gen, leq_univ.
     destruct u1, u2; cbnr; split; intuition auto.
     - toProp. destruct H.
-      apply (@elimP _ _ (eqb_spec _ _)) in H. noconf H.
+      apply (@elimP _ _ (eqb_spec _ _)) in H.
+      injection H => e e'; noconf e; noconf e'.
       reflexivity.
-      apply (check_leqb_universe_spec_gen _ leqb_correct) in H.
+      destruct s, s0; cbn in *; try easy.
+      apply (check_leqb_ulvl_spec_gen _ leqb_correct) in H.
       unfold valid_cstr, valid0_cstr in H.
-      unfold Universes.leq_universe, Universes.leq0_universe;
+      unfold Levels.leq_ulvl, Levels.leq0_ulvl;
       destruct check_univs => //.
       now move=> v /H; intros s; depelim s.
       all:split; now apply levels_declared_uctx.
     - toProp; right.
-      apply/(check_leqb_universe_spec_gen _ leqb_correct).
+      destruct s, s0; cbn in *; try easy.
+      apply/(check_leqb_ulvl_spec_gen _ leqb_correct).
       * split; now apply levels_declared_uctx.
-      * move: H; rewrite /Universes.leq_universe /Universes.leq0_universe.
+      * move: H; rewrite /Levels.leq_ulvl /Levels.leq0_ulvl.
         unfold valid_cstr, valid0_cstr. destruct check_univs => //.
         move=> hv v /hv. now constructor.
   Qed.
 
-  Definition check_eqb_sort_spec := check_eqb_sort_spec_gen _ checkb_spec.
+  Definition check_eqb_univ_spec := check_eqb_univ_spec_gen _ checkb_spec.
 
   Lemma check_constraints_spec_gen checkb
     (checkb_correct : check_spec checkb) ctrs
@@ -815,7 +821,7 @@ Qed.
 
 Definition wf_uctx_ext (ctx : LevelSet.t) (uctx : ContextSet.t) :=
   (forall l, LevelSet.In l uctx.1 -> ~ LevelSet.In l ctx) /\
-  declared_univ_cstrs_levels (LevelSet.union uctx.1 ctx) uctx.2.
+  declared_ulvl_cstrs_levels (LevelSet.union uctx.1 ctx) uctx.2.
 
 (* Instance declared_univ_cstrs_levels_proper *)
 
@@ -872,15 +878,15 @@ Qed.
 Instance levelset_sub : RewriteRelation LevelSet.Subset := {}.
 
 Instance declared_univ_cstr_levels_subset :
-  Morphisms.Proper (LevelSet.Subset ==> Logic.eq ==> Basics.impl) declared_univ_cstr_levels.
+  Morphisms.Proper (LevelSet.Subset ==> Logic.eq ==> Basics.impl) declared_ulvl_cstr_levels.
 Proof.
   intros ?? eq ? [[l d] r] -> hd.
-  unfold declared_univ_cstr_levels in *.
+  unfold declared_ulvl_cstr_levels in *.
   destruct hd as [h h']. now rewrite -eq.
 Qed.
 
 Instance declared_univ_cstrs_levels_subset :
-  Morphisms.Proper (LevelSet.Subset ==> UnivConstraintSet.Equal ==> Basics.impl) declared_univ_cstrs_levels.
+  Morphisms.Proper (LevelSet.Subset ==> UnivConstraintSet.Equal ==> Basics.impl) declared_ulvl_cstrs_levels.
 Proof.
   move=> ?? eq ?? eq' hi cl.
   rewrite -eq' => /hi.
@@ -930,8 +936,8 @@ Import Clauses.FLS.
 Open Scope levels_scope.
 
 Lemma global_uctx_invariants_union_or lvls1 lvls2 cs
-  : declared_univ_cstrs_levels lvls1 cs \/ declared_univ_cstrs_levels lvls2 cs
-    -> declared_univ_cstrs_levels (LevelSet.union lvls1 lvls2) cs.
+  : declared_ulvl_cstrs_levels lvls1 cs \/ declared_ulvl_cstrs_levels lvls2 cs
+    -> declared_ulvl_cstrs_levels (LevelSet.union lvls1 lvls2) cs.
 Proof.
   have hl : lvls1 ⊂_lset LevelSet.union lvls1 lvls2 by lsets.
   have hr : lvls2 ⊂_lset LevelSet.union lvls1 lvls2 by lsets.

@@ -266,7 +266,7 @@ Qed.
 
 From Stdlib Require Import ProofIrrelevance.
 
-Lemma lt_universe_irrel {x y : Universe.t} (l l' : LevelExprSet.lt x y) : l = l'.
+Lemma lt_ulvl_irrel {x y : UnivLvl.t} (l l' : LevelExprSet.lt x y) : l = l'.
 Proof.
   apply ProofIrrelevance.proof_irrelevance.
 Qed.
@@ -291,7 +291,7 @@ Lemma constraint_lt_irrel (x y : UnivConstraint.t) (l l' : UnivConstraint.lt_ x 
 Proof.
   revert l'. induction l using constraint_lt_ind_dep.
   - intros l'. depelim l'. f_equal.
-    apply lt_universe_irrel.
+    apply lt_ulvl_irrel.
     now elim (irreflexivity (R:=ConstraintType.lt) l4).
     now elim (irreflexivity l4).
   - intros l'; depelim l'.
@@ -301,7 +301,7 @@ Proof.
   - intros l'; depelim l'.
     now elim (irreflexivity l).
     now elim (irreflexivity l).
-    now rewrite (lt_universe_irrel l l4).
+    now rewrite (lt_ulvl_irrel l l4).
 Qed.
 
 Module LevelSetsUIP.
@@ -429,7 +429,7 @@ Definition eqb_sorts_decl x y :=
   | _, _ => false
   end.
 
-#[global,program] Instance reflect_universes_decl : ReflectEq universes_decl :=
+#[global,program] Instance reflect_universes_decl : ReflectEq ulvls_decl :=
  {| eqb := eqb_sorts_decl |}.
  Next Obligation.
    unfold eqb_sorts_decl.

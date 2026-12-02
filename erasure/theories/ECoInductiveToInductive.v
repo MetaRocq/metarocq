@@ -234,7 +234,6 @@ Import EWcbvEval.
 
 Notation "Σ ⊢ s ⇓ t" := (eval Σ s t) (at level 50, s, t at next level) : type_scope.
 
-
 Definition trans_constant_decl Σ cb :=
   {| cst_body := option_map (trans Σ) cb.(cst_body) |}.
 

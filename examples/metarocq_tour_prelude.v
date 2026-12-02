@@ -25,8 +25,8 @@ Definition univ := Level.level "s".
 (* TODO move to SafeChecker *)
 
 Definition gctx : global_env_ext :=
-  ({| universes := (LevelSet.singleton univ,
-    UnivConstraintSet.singleton (Universe.zero, UnivConstraintType.ConstraintType.Le, Universe.of_level univ));
+  ({| ulvls := (LevelSet.singleton univ,
+    UnivConstraintSet.singleton (UnivLvl.zero, UnivConstraintType.ConstraintType.Le, UnivLvl.of_level univ));
       declarations := []; retroknowledge := Retroknowledge.empty |}, Monomorphic_ctx).
 
 (** We use the environment checker to produce the proof that gctx, which is a singleton with only

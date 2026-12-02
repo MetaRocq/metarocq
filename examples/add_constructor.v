@@ -56,13 +56,13 @@ Polymorphic Definition add_ctor (mind : mutual_inductive_body) (ind0 : inductive
   := let i0 := inductive_ind ind0 in
      {| ind_finite := mind.(ind_finite);
         ind_npars := mind.(ind_npars) ;
-        ind_universes := mind.(ind_universes) ;
+        ind_ulvls := mind.(ind_ulvls) ;
         ind_variance := mind.(ind_variance);
         ind_params := mind.(ind_params);
         ind_bodies := mapi (fun (i : nat) (ind : one_inductive_body) =>
           {| ind_name := tsl_ident ind.(ind_name) ;
             ind_indices := ind.(ind_indices);
-            ind_sort := ind.(ind_sort);
+            ind_univ := ind.(ind_univ);
             ind_type  := ind.(ind_type) ;
             ind_kelim := ind.(ind_kelim) ;
             ind_ctors := let ctors := map tsl_constructor_body ind.(ind_ctors) in

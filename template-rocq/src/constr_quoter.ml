@@ -34,7 +34,7 @@ struct
   let mkRel i = constr_mkApp (tRel, [| i |])
   let mkVar id = constr_mkApp (tVar, [| id |])
   let mkEvar n args = constr_mkApp (tEvar, [| n; to_coq_listl tTerm (Array.to_list args) |])
-  let mkSort s = constr_mkApp (tSort, [| s |])
+  let mkUniv s = constr_mkApp (tUniv, [| s |])
   let mkCast c k t = constr_mkApp (tCast, [| c ; k ; t |])
   let mkConst kn u = constr_mkApp (tConst, [| kn ; u |])
   let mkProd na t b =
@@ -206,11 +206,11 @@ struct
          | Some x -> constr_mkApp (tLevelVar, [| quote_int x |])
          | None -> constr_mkApp (tLevel, [| string_of_level l |])
 
-  let universe_of_level l = constr_mkApp (tof_level, [| l |])
+  let ulvl_of_level l = constr_mkApp (tof_level, [| l |])
 
-  let quote_universe s =
+  let quote_ulvl s =
     match Univ.Universe.level s with
-      Some l -> universe_of_level (quote_level l)
+      Some l -> ulvl_of_level (quote_level l)
     | _ -> let levels = List.map (fun (l,i) -> pairl tlevel tnat (quote_level l) (quote_int i)) (Universe.repr s) in
            let hd = List.hd levels in
            let tl = to_coq_list (prodl tlevel tnat) (List.tl levels) in
@@ -230,14 +230,14 @@ struct
   let quote_univ_constraint ((l1, ct, l2) : Univ.univ_constraint) =
     let l1 = quote_level l1 in
     let l2 = quote_level l2 in
-    let u1 = if ct == Lt then constr_mkApp (tsucc, [| universe_of_level l1 |]) else universe_of_level l1 in
+    let u1 = if ct == Lt then constr_mkApp (tsucc, [| ulvl_of_level l1 |]) else ulvl_of_level l1 in
     let ct = quote_constraint_type ct in
-    constr_mkApp (tmake_univ_constraint, [| u1; ct; universe_of_level l2 |])
+    constr_mkApp (tmake_univ_constraint, [| u1; ct; ulvl_of_level l2 |])
 
   let quote_univ_level u = quote_level u
   (* todo : can be deduced from quote_level, hence shoud be in the Reify module *)
   let quote_universe_instance us =
-    to_coq_listl tuniverse (List.map quote_universe us)
+    to_coq_listl tulvl (List.map quote_ulvl us)
 
   let quote_univ_instance u =
     let qarr, uarr = UVars.Instance.to_array u in
@@ -245,7 +245,7 @@ struct
         CErrors.user_err Pp.(str "Quoting sort polymorphic instances not yet supported.")
     in
     (* we assume that valid instances do not contain [Prop] or [SProp] *)
-    to_coq_listl tuniverse (CArray.map_to_list quote_universe (Array.map Universe.make uarr))
+    to_coq_listl tulvl (CArray.map_to_list quote_ulvl (Array.map Universe.make uarr))
 
   let is_Lt = function
     | Univ.Lt -> true
@@ -343,17 +343,24 @@ struct
     constr_mkApp (tadd_global_constraints, [|Lazy.force tinit_graph; constr_mkApp (cMonomorphic_ctx, [| uctx |])|])
 
 
-  let sprop =
-    lazy (constr_mkApp (sSProp, [|Lazy.force tuniverse |]))
-  let prop =
-    lazy (constr_mkApp (sProp, [|Lazy.force tuniverse |]))
+  (* A sort is quoted as [@Universe.mk Sort.t UnivLvl.t s l]: a sort
+     ([sSProp], [sProp] or [sType]) paired with a universe level. The
+     impredicative sorts are given the level of [Set]. *)
+  let mk_univ s l =
+    constr_mkApp (tUniverse_mk,
+      [| Lazy.force tsort; Lazy.force tulvl; Lazy.force s; l |])
 
-  let quote_sort s = match s with
-  | Sorts.Set -> constr_mkApp (sType, [| Lazy.force tuniverse; quote_universe Universe.type0 |])
+  let sprop =
+    lazy (mk_univ sSProp (quote_ulvl Universe.type0))
+  let prop =
+    lazy (mk_univ sProp (quote_ulvl Universe.type0))
+
+  let quote_univ s = match s with
+  | Sorts.Set -> mk_univ sType (quote_ulvl Universe.type0)
   | Sorts.Prop -> Lazy.force prop
   | Sorts.SProp -> Lazy.force sprop
-  | Sorts.Type u -> constr_mkApp (sType, [| Lazy.force tuniverse; quote_universe u |])
-  | Sorts.QSort (_, u) -> constr_mkApp (sType, [| Lazy.force tuniverse; quote_universe u |]) (* FIXME *)
+  | Sorts.Type u -> mk_univ sType (quote_ulvl u)
+  | Sorts.QSort (_, u) -> mk_univ sType (quote_ulvl u) (* FIXME *)
 
   let quote_sort_quality_or_set = function
     | UnivGen.QualityOrSet.(Qual (QConstant QProp)) -> Lazy.force sfProp
