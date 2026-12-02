@@ -9,7 +9,12 @@ Model
 Models
 PartialLoopChecking
 Deciders
+UnivLevelSets
+Rename
+IntLevels
+Interned
 UnivLoopChecking
 UGraph0
 LoopCheckingPlugin
+ColorWorkload
 G_metarocq_loop_checking_plugin

@@ -1,0 +1,15 @@
+-generate-meta-for-package rocq-metarocq-loop-checking-int
+
+-I src-int
+-I gen-src-int
+-R theories MetaRocq.LoopChecking
+
+src-int/g_metarocq_loop_checking_int_plugin.mlg
+src-int/metarocq_loop_checking_int_plugin.mlpack
+
+theories/LoaderInt.v
+test/test_int.v
+test/color_workload_int.v
+
+# The extracted modules (gen-src-int/plugin-files, written by
+# clean_extraction.sh) follow.

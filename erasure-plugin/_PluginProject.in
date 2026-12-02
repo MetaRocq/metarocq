@@ -29,6 +29,14 @@ src/univLoopChecking.mli
 src/univLoopChecking.ml
 src/deciders.mli
 src/deciders.ml
+src/univLevelSets.mli
+src/univLevelSets.ml
+src/rename.mli
+src/rename.ml
+src/intLevels.mli
+src/intLevels.ml
+src/interned.mli
+src/interned.ml
 src/uGraph0.mli
 src/uGraph0.ml
 src/etaExpand.mli

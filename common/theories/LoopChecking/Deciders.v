@@ -32,12 +32,13 @@ Qed.
 Definition init_w (levels : LevelSet.t) : LevelSet.t := LevelSet.empty.
 Definition infer_result V cls := result V LevelSet.empty cls (init_model cls).
 
-Equations? infer (cls : clauses) : infer_result (clauses_levels cls) cls :=
-  infer cls := loop (clauses_levels cls) LevelSet.empty cls (init_model cls) (init_model cls) (And3 _ _ _).
-Proof.
-  - now rewrite -init_model_levels.
-  - apply is_update_of_empty.
-Qed.
+Lemma init_model_only_model_of cls :
+  only_model_of (clauses_levels cls) (init_model cls).
+Proof. move=> l. now rewrite -init_model_levels. Qed.
+
+Definition infer (cls : clauses) : infer_result (clauses_levels cls) cls :=
+  loop_from (clauses_levels cls) cls (init_model cls)
+    (conj (fun l h => h) (init_model_only_model_of cls)).
 
 Local Open Scope string_scope2.
 
@@ -78,15 +79,10 @@ Definition print_clauses (cls : clauses) :=
 Definition valuation := LevelMap.t nat.
 
 Equations? infer_model (cls : clauses) : model + premises :=
-infer_model cls with loop (clauses_levels cls) LevelSet.empty cls (init_model cls) (init_model cls) _ :=
+infer_model cls with loop_from (clauses_levels cls) cls (init_model cls) _ :=
   | Loop v _ _ => inr v
   | Model w vm heq => inl vm.(model_model).
-Proof.
-  split.
-  - reflexivity.
-  - apply infer_obligation_2.
-  - apply is_update_of_empty.
-Qed.
+Proof. exact (conj (fun l h => h) (init_model_only_model_of cls)). Qed.
 
 Definition correct_model (cls : clauses) (m : model) :=
   enabled_clauses m cls /\ is_model m cls.
@@ -262,14 +258,14 @@ Definition min_clause_q cl :=
 Program Definition loop_check cls (cl : clause) : result (premises_model (clauses_levels cls) None cl).1 LevelSet.empty cls (premises_model (clauses_levels cls) None cl).2 :=
   let V := clauses_levels cls in
   let i := None in
-  loop (premises_model V i cl).1 LevelSet.empty cls (premises_model V i cl).2 (premises_model V i cl).2 _.
+  let pm := premises_model V i cl in
+  loop_from pm.1 cls pm.2 _.
 Next Obligation.
   split => //.
   - lsets.
   - intros l. rewrite LevelSet.union_spec.
     rewrite -/(LevelMap.In l (premises_model (clauses_levels cls) None cl).2).
     rewrite in_premises_model. intuition auto.
-  - apply is_update_of_empty.
 Qed.
 
 Variant check_result {cls} :=
@@ -801,8 +797,13 @@ Qed.
 
 
 Equations? infer_model_extension (V : LevelSet.t) (m : model) (cls cls' : clauses)
+  (cands : LevelSet.t -> list bucket)
+  (hc : cands_spec (Clauses.union cls cls') m cands)
   (prf : clauses_levels cls ⊂_lset V /\ clauses_levels cls' ⊂_lset V /\ only_model_of V m) : result V LevelSet.empty (Clauses.union cls cls') m :=
-  | V, m, cls, cls', prf := loop V LevelSet.empty (Clauses.union cls cls') m m _.
+  | V, m, cls, cls', cands, hc, prf :=
+    (* The union only appears in the specification of the result. *)
+    loop V LevelSet.empty (clauses × clauses)
+      (fun p => Clauses.union p.1 p.2) (cls, cls') cands m m hc _.
 Proof.
   split.
   - intros x. rewrite clauses_levels_spec.
@@ -829,14 +830,44 @@ Proof.
     now rewrite he in om'.
 Qed.
 
+(** Whether the levels of clauses are in [V], without building the set of
+    these levels. *)
+Definition clause_declaredb (V : LevelSet.t) (cl : clause) : bool :=
+  LevelExprSet.for_all (fun e => LevelSet.mem e.1 V) (premise cl) &&
+  LevelSet.mem (concl cl).1 V.
+
+Definition clauses_declaredb (V : LevelSet.t) (cls : clauses) : bool :=
+  Clauses.for_all (clause_declaredb V) cls.
+
+Lemma clauses_declaredb_spec V cls :
+  clauses_declaredb V cls <-> clauses_levels cls ⊂_lset V.
+Proof.
+  rewrite /clauses_declaredb [is_true _]Clauses.for_all_spec.
+  split.
+  - move=> hall l /clauses_levels_spec [cl [hin /clause_levels_spec hl]].
+    move: (hall cl hin); rewrite /clause_declaredb => /andP [hp hc].
+    destruct hl as [hl| ->]; [|now apply LevelSet.mem_spec].
+    move: hp; rewrite [is_true _]LevelExprSet.for_all_spec => hp.
+    apply levels_spec in hl as [k hk]. apply LevelSet.mem_spec. exact (hp _ hk).
+  - move=> h cl hin. rewrite /clause_declaredb. apply/andP; split.
+    + rewrite [is_true _]LevelExprSet.for_all_spec. move=> [l k] hk.
+      apply LevelSet.mem_spec, h, clauses_levels_spec. exists cl.
+      split => //. apply clause_levels_spec. left.
+      apply levels_spec. now exists k.
+    + apply LevelSet.mem_spec, h, clauses_levels_spec. exists cl.
+      split => //. apply clause_levels_spec. now right.
+Qed.
+
 Equations? infer_extension {V W init cls} (m : valid_model V W init cls)
   (hincl : only_model_of V init)
   (hs : clauses_levels cls ⊂_lset V)
   (cls' : clauses)
-  (hs' : clauses_levels cls' ⊂_lset V) :
+  (hs' : clauses_levels cls' ⊂_lset V)
+  (cands : LevelSet.t -> list bucket)
+  (hc : cands_spec (Clauses.union cls cls') m.(model_model) cands) :
   result V LevelSet.empty (Clauses.union cls cls') m.(model_model) :=
-  infer_extension m hincl hs cls' hs' :=
-    infer_model_extension V m.(model_model) cls cls' _.
+  infer_extension m hincl hs cls' hs' cands hc :=
+    infer_model_extension V m.(model_model) cls cls' cands hc _.
 Proof.
   split; [|split].
   - lsets.
@@ -1093,6 +1124,7 @@ Module CorrectModel.
     - cbn in H. lsets.
   Qed.
 
+  #[projections(primitive)]
   Record loop {cls} :=
     { loop_univ : premises;
       loop_incl : NES.levels loop_univ ⊂_lset clauses_levels cls;
@@ -1112,8 +1144,11 @@ Module CorrectModel.
     (hdeclz : zero_declared init)
     (hdecla : above_zero_declared V (Clauses.union cls cls'))
     (declp : declared_pos V init)
+    (cands : LevelSet.t -> list bucket)
+    (hc : cands_spec (Clauses.union cls cls') m.(model_model) cands)
     : result V (Clauses.union cls cls') :=
-  infer_extension_correct m enabled hincl hs cls' hs' hdeclz hdecla hdeclp with infer_extension m hincl hs cls' hs' :=
+  infer_extension_correct m enabled hincl hs cls' hs' hdeclz hdecla hdeclp
+    cands hc with infer_extension m hincl hs cls' hs' cands hc :=
     | Loop u vcls isl => inr {| loop_univ := u; loop_on_univ := isl |}
     | Model w m' _ =>
       inl {|
@@ -1143,29 +1178,36 @@ Module CorrectModel.
     - apply m'.
   Qed.
 
-  Equations? infer_extension_valid {V cls} (m : t V cls) cls' : option (result V (Clauses.union cls cls')) :=
-  infer_extension_valid m cls' with inspect (LevelSet.subset (clauses_levels cls') V) :=
+  Equations? infer_extension_valid {V cls} (m : t V cls) cls'
+    (cands : LevelSet.t -> list bucket)
+    (hc : cands_spec (Clauses.union cls cls') (model_of m) cands) :
+    option (result V (Clauses.union cls cls')) :=
+  infer_extension_valid m cls' cands hc
+    with inspect (clauses_declaredb V cls') :=
     | exist false heq => None
-    | exist true heq => Some (infer_extension_correct (model_valid m) _ _ _ cls' _ _ _ _).
+    | exist true heq =>
+      Some (infer_extension_correct (model_valid m) _ _ _ cls' _ _ _ _
+        cands hc).
   Proof.
     - apply enabled_model.
     - apply only_model_of_V.
     - now apply (clauses_declared m).
-    - now apply LevelSet.subset_spec in heq.
+    - now apply clauses_declaredb_spec in heq.
     - now apply m.
-    - apply LevelSet.subset_spec in heq.
+    - apply clauses_declaredb_spec in heq.
       eapply above_zero_declared_ext. now apply m. clsets.
     - now apply m.
   Qed.
 
-  Lemma infer_extension_valid_None {V cls} (m : t V cls) cls' :
-    infer_extension_valid m cls' = None <-> ~ LevelSet.Subset (clauses_levels cls') V.
+  Lemma infer_extension_valid_None {V cls} (m : t V cls) cls' cands hc :
+    infer_extension_valid m cls' cands hc = None <->
+    ~ LevelSet.Subset (clauses_levels cls') V.
   Proof.
-    funelim (infer_extension_valid m cls') => //=.
+    funelim (infer_extension_valid m cls' cands hc) => //=.
     - split=> // eq. clear Heqcall H. exfalso.
-      apply LevelSet.subset_spec in heq. contradiction.
+      apply clauses_declaredb_spec in heq. contradiction.
     - split=> // _ hsub. clear H.
-      move/negP: heq => /LevelSet.subset_spec. contradiction.
+      move/negP: heq => /clauses_declaredb_spec. contradiction.
   Qed.
 
   Lemma initial_model_levels {V cls} (m : t V cls) : forall l, (exists k, LevelMap.MapsTo l (Some k) (initial_model m)) <-> LevelSet.In l V.
@@ -1388,15 +1430,21 @@ End CorrectModel.
 
 Module Abstract.
   Import CorrectModel.
+  (** Models, with the index of their clauses by the levels of their
+      premises, to check new clauses incrementally. *)
   Record t :=
     { levels : LevelSet.t;
       clauses : Clauses.t;
-      correct_model :> CorrectModel.t levels clauses }.
+      correct_model :> CorrectModel.t levels clauses;
+      premise_idx : premise_index;
+      premise_idx_ok : index_spec premise_idx clauses }.
 
   Program Definition init_model : t :=
     {| levels := LevelSet.singleton Level.zero;
        clauses := Clauses.empty;
-       correct_model := CorrectModel.init_model |}.
+       correct_model := CorrectModel.init_model;
+       premise_idx := LevelMap.empty _;
+       premise_idx_ok := index_spec_empty |}.
 
   Lemma clauses_levels_declared m : clauses_levels (clauses m) ⊂_lset levels m.
   Proof.
@@ -1633,7 +1681,9 @@ Module Abstract.
              only_model_of_V := _;
              model_updates := m.(model_updates);
              model_valid := declare_valid_model m.(model_valid) l hneq _ _ _
-          |}
+          |};
+        premise_idx := index_add (init_clause_of_level l) m.(premise_idx);
+        premise_idx_ok := index_add_clause_spec _ m.(premise_idx_ok)
       |}.
   Proof.
     - have hv := only_model_of_V m.
@@ -1702,9 +1752,17 @@ Module Abstract.
   Qed.
 
   Equations enforce_clauses (m : t) (cls : Clauses.t) : option (t + loop (Clauses.union (clauses m) cls)) :=
-  enforce_clauses m cls with infer_extension_valid m.(correct_model) cls :=
+  enforce_clauses m cls
+    with infer_extension_valid m.(correct_model) cls
+      (index_cands m.(premise_idx) cls)
+      (cands_spec_index m.(premise_idx_ok)
+        (CorrectModel.is_model_of m.(correct_model))) :=
     | None => None
-    | Some (inl m') => Some (inl {| correct_model := m' |})
+    | Some (inl m') =>
+      Some (inl {| correct_model := m';
+                   premise_idx := index_add_clauses cls m.(premise_idx);
+                   premise_idx_ok :=
+                     index_add_clauses_spec cls m.(premise_idx_ok) |})
     | Some (inr u) => Some (inr u).
 
   Lemma enforce_clauses_None m cls :
@@ -1712,7 +1770,10 @@ Module Abstract.
     ~ LevelSet.Subset (clauses_levels cls) (levels m).
   Proof.
     simp enforce_clauses.
-    have:= @infer_extension_valid_None _ _ (correct_model m) cls.
+    have:= @infer_extension_valid_None _ _ (correct_model m) cls
+      (index_cands m.(premise_idx) cls)
+      (cands_spec_index m.(premise_idx_ok)
+        (CorrectModel.is_model_of m.(correct_model))).
     destruct infer_extension_valid as [[]|]; simp enforce_clauses; split => //.
     1-2:move/H => //. intuition.
   Qed.
@@ -3463,7 +3524,7 @@ Module Type LoopCheckingSig (LS : LevelSets).
   Parameter init_model : t.
   Parameter init_model_levels :
     levels init_model = LevelSet.singleton Level.zero.
-  Parameter init_model_clauses : clauses init_model = Clauses.empty.
+  Parameter init_model_clauses : clauses init_model =_clset Clauses.empty.
 
   (** Declaring a level: [None] if it is already declared. *)
   Parameter declare_level : t -> Level.t -> option t.
@@ -3474,58 +3535,39 @@ Module Type LoopCheckingSig (LS : LevelSets).
     declare_level m l = None <-> LevelSet.In l (levels m).
   Parameter declare_level_clauses : forall l m m',
     declare_level m l = Some m' ->
-    clauses m' = Clauses.add (init_clause_of_level l) (clauses m).
+    clauses m' =_clset Clauses.add (init_clause_of_level l) (clauses m).
 
-  (** Enforcing clauses: [None] if they mention undeclared levels, otherwise
-      the extended model or a loop, i.e. a universe [u] such that
-      [u ≥ u + 1] is implied. *)
+  (** The clauses of a list of constraints. *)
+  Definition cstrs_clauses (cs : list constraint) : Clauses.t :=
+    List.fold_right (fun c cls => Clauses.union (to_clauses c) cls)
+      Clauses.empty cs.
+
+  (** Enforcing a list of constraints at once: [None] if they mention
+      undeclared levels, otherwise the extended model or a loop, i.e. a
+      universe [u] such that [u ≥ u + 1] is implied. *)
   Parameter loop : t -> Clauses.t -> Type.
   Parameter loop_univ : forall {m cls}, loop m cls -> univ.
-  Parameter enforce_clauses : forall m cls, option (t + loop m cls).
+  Parameter enforce_list : forall m cs, option (t + loop m (cstrs_clauses cs)).
 
-  Parameter enforce_clauses_None : forall m cls,
-    enforce_clauses m cls = None <->
-    ~ LevelSet.Subset (clauses_levels cls) (levels m).
-  Parameter enforce_clauses_not_None : forall m cls,
-    enforce_clauses m cls <> None <->
-    LevelSet.Subset (clauses_levels cls) (levels m).
-  Parameter enforce_clauses_levels : forall m cls m',
-    enforce_clauses m cls = Some (inl m') -> levels m' = levels m.
-  Parameter enforce_clauses_clauses : forall m cls m',
-    enforce_clauses m cls = Some (inl m') ->
-    clauses m' = Clauses.union (clauses m) cls.
-  Parameter enforce_clauses_inconsistent_semilattice : forall {m cls u},
-    enforce_clauses m cls = Some (inr u) ->
+  Parameter enforce_list_None : forall m cs,
+    enforce_list m cs = None <->
+    ~ LevelSet.Subset (clauses_levels (cstrs_clauses cs)) (levels m).
+  Parameter enforce_list_not_None : forall m cs,
+    enforce_list m cs <> None <->
+    LevelSet.Subset (clauses_levels (cstrs_clauses cs)) (levels m).
+  Parameter enforce_list_levels : forall m cs m',
+    enforce_list m cs = Some (inl m') -> levels m' = levels m.
+  Parameter enforce_list_clauses : forall m cs m',
+    enforce_list m cs = Some (inl m') ->
+    clauses m' =_clset Clauses.union (clauses m) (cstrs_clauses cs).
+  Parameter enforce_list_inconsistent_semilattice : forall {m cs u},
+    enforce_list m cs = Some (inr u) ->
     forall S (SL : Semilattice S Q.t) (V : Level.t -> S),
-    clauses_sem V (Clauses.union (clauses m) cls) ->
+    clauses_sem V (Clauses.union (clauses m) (cstrs_clauses cs)) ->
     clauses_sem V (loop_univ u ≡ succ (loop_univ u)).
-  Parameter enforce_clauses_inconsistent : forall {m cls u},
-    enforce_clauses m cls = Some (inr u) ->
-    inconsistent (Clauses.union (clauses m) cls).
-
-  Definition enforce (m : t) c : option (t + loop m (to_clauses c)) :=
-    enforce_clauses m (to_clauses c).
-
-  Parameter enforce_None : forall {m c},
-    enforce m c = None <->
-    ~ LevelSet.Subset (clauses_levels (to_clauses c)) (levels m).
-  Parameter enforce_not_None : forall {m c},
-    enforce m c <> None <->
-    LevelSet.Subset (clauses_levels (to_clauses c)) (levels m).
-  Parameter enforce_inconsistent_semilattice : forall {m c u},
-    enforce m c = Some (inr u) ->
-    forall S (SL : Semilattice S Q.t) (V : Level.t -> S),
-    clauses_sem V (Clauses.union (clauses m) (to_clauses c)) ->
-    clauses_sem V (loop_univ u ≡ succ (loop_univ u)).
-  Parameter enforce_inconsistent : forall {m c u},
-    enforce m c = Some (inr u) ->
-    forall v : Level.t -> Z, positive_valuation v ->
-    clauses_sem v (clauses m) -> ~ clauses_sem v (to_clauses c).
-  Parameter enforce_union : forall {m c m'},
-    enforce m c = Some (inl m') ->
-    clauses m' = Clauses.union (clauses m) (to_clauses c).
-  Parameter enforce_levels : forall m c m',
-    enforce m c = Some (inl m') -> levels m' = levels m.
+  Parameter enforce_list_inconsistent : forall {m cs u},
+    enforce_list m cs = Some (inr u) ->
+    inconsistent (Clauses.union (clauses m) (cstrs_clauses cs)).
 
   (** Checking validity in [Z], for clauses on declared levels. *)
   Parameter check : t -> Clauses.t -> bool.
@@ -3533,23 +3575,21 @@ Module Type LoopCheckingSig (LS : LevelSets).
     clauses_levels cls ⊂_lset levels m ->
     check m cls <-> valid_clauses_Z (clauses m) cls.
 
-  Definition check_constraint m c := check m (to_clauses c).
-
-  Parameter check_constraintS : forall m c,
-    clauses_levels (to_clauses c) ⊂_lset levels m ->
-    check_constraint m c <-> valid_clauses_Z (clauses m) (to_clauses c).
-
   (** Checking entailment, i.e. validity in [Z^∞] and in all
       semilattices. *)
   Parameter check_entails : t -> constraint -> bool.
   Parameter check_entails_spec : forall {m c},
+    clauses_levels (to_clauses c) ⊂_lset levels m ->
     check_entails m c <-> entails_clauses (clauses m) (to_clauses c).
   Parameter check_entails_complete : forall m c,
+    clauses_levels (to_clauses c) ⊂_lset levels m ->
     check_entails m c <-> valid_entailments (clauses m) (to_clauses c).
   Parameter check_entails_Z_complete : forall m c,
+    clauses_levels (to_clauses c) ⊂_lset levels m ->
     check_entails m c <->
     valid_semilattice_entailments Zopt_semi (clauses m) (to_clauses c).
   Parameter check_Z_complete_positive : forall m c,
+    clauses_levels (to_clauses c) ⊂_lset levels m ->
     check_entails m c <-> valid_clauses_inf (clauses m) (to_clauses c).
 
   (** The valuations of a model. *)
@@ -3569,6 +3609,112 @@ Module Type LoopCheckingSig (LS : LevelSets).
   Parameter model_opt_Z_valuation : forall m,
     clauses_sem (SL := Zopt_semi) (opt_valuation m) (clauses m).
 End LoopCheckingSig.
+
+(** Constraints are enforced and checked through their clauses: these
+    operations and their specifications hold for any loop checker. *)
+Module LoopCheckingFacts (LS : LevelSets) (LC : LoopCheckingSig LS).
+  Import LS LC.Th LC.
+  Import Semilattice.
+
+  Lemma cstrs_clauses_spec cs cl :
+    Clauses.In cl (cstrs_clauses cs) <->
+    exists c, List.In c cs /\ Clauses.In cl (to_clauses c).
+  Proof.
+    elim: cs => [|c cs ih] /=.
+    - split; [by move/Clauses.empty_spec|by move=> [? []]].
+    - rewrite Clauses.union_spec ih. split.
+      + move=> [h|[c' [hin h]]]; [exists c|exists c']; by intuition auto.
+      + move=> [c' [[<-|hin] h]]; [left|right; exists c'] => //.
+  Qed.
+
+  Lemma cstrs_clauses_singleton c : cstrs_clauses [c] =_clset to_clauses c.
+  Proof.
+    move=> cl. rewrite cstrs_clauses_spec. split.
+    - by move=> [c' [[<-|[]] h]].
+    - move=> h. exists c. split => //. now left.
+  Qed.
+
+  Lemma union_cstrs_clauses_singleton m c :
+    Clauses.union (clauses m) (cstrs_clauses [c]) =_clset
+    Clauses.union (clauses m) (to_clauses c).
+  Proof.
+    move=> cl. rewrite [X in X <-> _]Clauses.union_spec
+      (cstrs_clauses_singleton c cl) Clauses.union_spec. reflexivity.
+  Qed.
+
+  Lemma clauses_levels_subset_equal {cls cls'} ls : cls =_clset cls' ->
+    clauses_levels cls ⊂_lset ls <-> clauses_levels cls' ⊂_lset ls.
+  Proof.
+    move=> e. split => h l hl; apply h.
+    - exact (proj2 (clauses_levels_proper _ _ e l) hl).
+    - exact (proj1 (clauses_levels_proper _ _ e l) hl).
+  Qed.
+
+  (** Either a model or a looping universe, i.e. [u] such that [u ≥ u + 1]
+      is implied by the constraint. *)
+  Definition enforce (m : t) c : option (t + loop m (cstrs_clauses [c])) :=
+    enforce_list m [c].
+
+  Lemma enforce_None {m c} :
+    enforce m c = None <->
+    ~ LevelSet.Subset (clauses_levels (to_clauses c)) (levels m).
+  Proof.
+    rewrite enforce_list_None.
+    now rewrite (clauses_levels_subset_equal _ (cstrs_clauses_singleton c)).
+  Qed.
+
+  Lemma enforce_not_None {m c} :
+    enforce m c <> None <->
+    LevelSet.Subset (clauses_levels (to_clauses c)) (levels m).
+  Proof.
+    rewrite enforce_list_not_None.
+    now rewrite (clauses_levels_subset_equal _ (cstrs_clauses_singleton c)).
+  Qed.
+
+  Lemma enforce_inconsistent_semilattice {m c u} :
+    enforce m c = Some (inr u) ->
+    forall S (SL : Semilattice S Q.t) (V : Level.t -> S),
+    clauses_sem V (Clauses.union (clauses m) (to_clauses c)) ->
+    clauses_sem V (loop_univ u ≡ succ (loop_univ u)).
+  Proof.
+    move=> h S SL V hsem.
+    apply (enforce_list_inconsistent_semilattice h).
+    exact (proj2 (clauses_sem_proper V V eq_refl _ _
+      (union_cstrs_clauses_singleton m c)) hsem).
+  Qed.
+
+  Lemma enforce_inconsistent {m c u} :
+    enforce m c = Some (inr u) ->
+    forall v : Level.t -> Z, positive_valuation v ->
+    clauses_sem v (clauses m) -> ~ clauses_sem v (to_clauses c).
+  Proof.
+    move/enforce_list_inconsistent.
+    intros incon v vpos clssem csem.
+    apply incon. red. exists v. split => //.
+    apply (clauses_sem_proper v v eq_refl _ _
+      (union_cstrs_clauses_singleton m c)).
+    apply clauses_sem_union. split => //.
+  Qed.
+
+  Lemma enforce_union {m c m'} :
+    enforce m c = Some (inl m') ->
+    clauses m' =_clset Clauses.union (clauses m) (to_clauses c).
+  Proof.
+    move/enforce_list_clauses => h cl.
+    now rewrite (h cl) (union_cstrs_clauses_singleton m c cl).
+  Qed.
+
+  Lemma enforce_levels m c m' :
+    enforce m c = Some (inl m') -> levels m' = levels m.
+  Proof. apply enforce_list_levels. Qed.
+
+  Definition check_constraint m c := check m (to_clauses c).
+
+  Lemma check_constraintS m c :
+    clauses_levels (to_clauses c) ⊂_lset levels m ->
+    check_constraint m c <-> valid_clauses_Z (clauses m) (to_clauses c).
+  Proof. apply check_spec. Qed.
+End LoopCheckingFacts.
 
 Module LoopChecking (LS : LevelSets) <: LoopCheckingSig LS.
   Module Impl := Deciders(LS).
@@ -3652,7 +3798,7 @@ Module LoopChecking (LS : LevelSets) <: LoopCheckingSig LS.
     levels init_model = LevelSet.singleton Level.zero.
   Proof. reflexivity. Qed.
 
-  Lemma init_model_clauses : clauses init_model = Clauses.empty.
+  Lemma init_model_clauses : clauses init_model =_clset Clauses.empty.
   Proof. reflexivity. Qed.
 
   (* Returns None if already declared *)
@@ -3667,8 +3813,8 @@ Module LoopChecking (LS : LevelSets) <: LoopCheckingSig LS.
   Proof. apply declare_level_None. Qed.
 
   Lemma declare_level_clauses l m m' : declare_level m l = Some m' ->
-    Impl.Abstract.clauses m' = Clauses.add (init_clause_of_level l) (Impl.Abstract.clauses m).
-  Proof. apply declare_level_clauses. Qed.
+    clauses m' =_clset Clauses.add (init_clause_of_level l) (clauses m).
+  Proof. move/declare_level_clauses => h. now rewrite /clauses h. Qed.
 
   Definition loop (m : t) cls :=
     Impl.CorrectModel.loop (Clauses.union (clauses m) cls).
@@ -3678,6 +3824,14 @@ Module LoopChecking (LS : LevelSets) <: LoopCheckingSig LS.
 
   Definition enforce_clauses (m : t) cls : option (t + loop m cls) :=
     enforce_clauses m cls.
+
+  Definition cstrs_clauses (cs : list constraint) : Clauses.t :=
+    List.fold_right (fun c cls => Clauses.union (to_clauses c) cls)
+      Clauses.empty cs.
+
+  Definition enforce_list (m : t) cs :
+    option (t + loop m (cstrs_clauses cs)) :=
+    enforce_clauses m (cstrs_clauses cs).
 
   Lemma enforce_clauses_None m cls :
     enforce_clauses m cls = None <->
@@ -3695,8 +3849,8 @@ Module LoopChecking (LS : LevelSets) <: LoopCheckingSig LS.
 
   Lemma enforce_clauses_clauses m cls m' :
     enforce_clauses m cls = Some (inl m') ->
-    clauses m' = Clauses.union (clauses m) cls.
-  Proof. apply enforce_clauses_clauses. Qed.
+    clauses m' =_clset Clauses.union (clauses m) cls.
+  Proof. move/enforce_clauses_clauses => h. now rewrite /clauses h. Qed.
 
   Lemma enforce_clauses_inconsistent_semilattice {m cls u} :
     enforce_clauses m cls = Some (inr u) ->
@@ -3710,49 +3864,38 @@ Module LoopChecking (LS : LevelSets) <: LoopCheckingSig LS.
     inconsistent (Clauses.union (clauses m) cls).
   Proof. apply enforce_clauses_inconsistent. Qed.
 
-  (* Returns either a model or a looping universe, i.e. such that u >= u + 1
-     is implied by the constraint *)
-  Definition enforce (m : t) c : option (t + loop m (to_clauses c)) :=
-    enforce_clauses m (to_clauses c).
-
-  Lemma enforce_None {m c} :
-    enforce m c = None <->
-    ~ LevelSet.Subset (clauses_levels (to_clauses c)) (levels m).
+  Lemma enforce_list_None m cs :
+    enforce_list m cs = None <->
+    ~ LevelSet.Subset (clauses_levels (cstrs_clauses cs)) (levels m).
   Proof. apply enforce_clauses_None. Qed.
 
-  Lemma enforce_not_None {m c} :
-    enforce m c <> None <->
-    LevelSet.Subset (clauses_levels (to_clauses c)) (levels m).
+  Lemma enforce_list_not_None m cs :
+    enforce_list m cs <> None <->
+    LevelSet.Subset (clauses_levels (cstrs_clauses cs)) (levels m).
   Proof. apply enforce_clauses_not_None. Qed.
 
-  Import Semilattice.
-  Lemma enforce_inconsistent_semilattice {m c u} :
-    enforce m c = Some (inr u) ->
+  Lemma enforce_list_levels m cs m' :
+    enforce_list m cs = Some (inl m') -> levels m' = levels m.
+  Proof. apply enforce_clauses_levels. Qed.
+
+  Lemma enforce_list_clauses m cs m' :
+    enforce_list m cs = Some (inl m') ->
+    clauses m' =_clset Clauses.union (clauses m) (cstrs_clauses cs).
+  Proof. apply enforce_clauses_clauses. Qed.
+
+  Lemma enforce_list_inconsistent_semilattice {m cs u} :
+    enforce_list m cs = Some (inr u) ->
     forall S (SL : Semilattice.Semilattice S Q.t) (V : Level.t -> S),
-    clauses_sem V (Clauses.union (clauses m) (to_clauses c)) ->
+    clauses_sem V (Clauses.union (clauses m) (cstrs_clauses cs)) ->
     clauses_sem V (loop_univ u ≡ succ (loop_univ u)).
   Proof. apply enforce_clauses_inconsistent_semilattice. Qed.
 
-  Lemma enforce_inconsistent {m c u} :
-    enforce m c = Some (inr u) ->
-    forall v : Level.t -> Z, positive_valuation v ->
-    clauses_sem v (clauses m) -> ~ clauses_sem v (to_clauses c).
-  Proof.
-    move/enforce_clauses_inconsistent.
-    intros incon v vpos clssem csem.
-    apply incon. red. exists v. split => //.
-    apply clauses_sem_union. split => //.
-  Qed.
+  Lemma enforce_list_inconsistent {m cs u} :
+    enforce_list m cs = Some (inr u) ->
+    inconsistent (Clauses.union (clauses m) (cstrs_clauses cs)).
+  Proof. apply enforce_clauses_inconsistent. Qed.
 
-  Lemma enforce_union {m c m'} :
-    enforce m c = Some (inl m') ->
-    clauses m' = Clauses.union (clauses m) (to_clauses c).
-  Proof. apply enforce_clauses_clauses. Qed.
-
-  Lemma enforce_levels m c m' :
-    enforce m c = Some (inl m') -> levels m' = levels m.
-  Proof. apply enforce_clauses_levels. Qed.
-
+  Import Semilattice.
 
   Definition check_wf m cls (wf : clauses_levels cls ⊂_lset levels m) :=
     check_clauses_wf m cls wf.
@@ -3777,15 +3920,6 @@ Module LoopChecking (LS : LevelSets) <: LoopCheckingSig LS.
     elim: check_clausesP; intuition.
   Qed.
 
-  Definition check_constraint m c := check m (to_clauses c).
-
-  Lemma check_constraintS m c :
-    clauses_levels (to_clauses c) ⊂_lset levels m ->
-    check_constraint m c <-> valid_clauses_Z (clauses m) (to_clauses c).
-  Proof.
-    apply check_spec.
-  Qed.
-
   (** Entailment is weaker than validity in Z: it is equivalent to validity in Z^∞ *)
 
   (* Returns true is the constraint is valid in the model and all its possible consistent extensions.
@@ -3796,22 +3930,27 @@ Module LoopChecking (LS : LevelSets) <: LoopCheckingSig LS.
 
   (* Checking corresponds to entailment in the free semilattice *)
   Lemma check_entails_spec {m c} :
+    clauses_levels (to_clauses c) ⊂_lset levels m ->
     check_entails m c <-> entails_clauses (clauses m) (to_clauses c).
-  Proof. apply check_entails_model_clauses_entails. Qed.
+  Proof. move=> _. apply check_entails_model_clauses_entails. Qed.
 
   (* Checking corresponds to validity in *all* semilattices, including degenerate ones. *)
   Lemma check_entails_complete m c :
+    clauses_levels (to_clauses c) ⊂_lset levels m ->
     check_entails m c <-> valid_entailments (clauses m) (to_clauses c).
-  Proof. apply check_entails_clauses_complete. Qed.
+  Proof. move=> _. apply check_entails_clauses_complete. Qed.
 
   (* Checking corresponds to validity in the Z^∞ semilattice. *)
   Lemma check_entails_Z_complete m c :
-    check_entails m c <-> valid_semilattice_entailments Zopt_semi (clauses m) (to_clauses c).
-  Proof. apply check_entails_clauses_Z_complete. Qed.
+    clauses_levels (to_clauses c) ⊂_lset levels m ->
+    check_entails m c <->
+    valid_semilattice_entailments Zopt_semi (clauses m) (to_clauses c).
+  Proof. move=> _. apply check_entails_clauses_Z_complete. Qed.
 
   Lemma check_Z_complete_positive m c :
+    clauses_levels (to_clauses c) ⊂_lset levels m ->
     check_entails m c <-> valid_clauses_inf (clauses m) (to_clauses c).
-  Proof. apply check_entails_clauses_Z_positive_complete. Qed.
+  Proof. move=> _. apply check_entails_clauses_Z_positive_complete. Qed.
 
   Lemma zero_declared m : Impl.zero_declared (model m).
   Proof. eapply zero_declared. Qed.
