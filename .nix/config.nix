@@ -40,7 +40,7 @@
   # MetaRocq is expected to be compatible with a single coq version
   bundles."rocq-9.1" = {
     rocqPackages.rocq-core.override.version = "9.1";
-    coqPackages.equations.override.version = "v1.3.1-9.1";
+    coqPackages.equations.override.version = "1.3.1+9.1";
     coqPackages.equations.job = false;
     coqPackages.ExtLib.override.version = "0.13.0";
     coqPackages.ExtLib.job = false;
