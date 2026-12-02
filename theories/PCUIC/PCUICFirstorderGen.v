@@ -10,7 +10,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive
   PCUICCumulativity PCUICSR PCUICSafeLemmata
   PCUICValidity PCUICPrincipality PCUICElimination
   PCUICOnFreeVars PCUICWellScopedCumulativity PCUICSN PCUICClassification
-  PCUICArities PCUICSpine PCUICInductiveInversion PCUICFirstorder.
+  PCUICArities PCUICSpine PCUICInductives PCUICInductiveInversion PCUICContexts PCUICFirstorder.
 From MetaRocq.PCUIC Require PCUICWcbvEval.
 
 (** First-order values of parameterised, nested, mutual and indexed inductive types. *)
@@ -27,8 +27,79 @@ Proof.
   move=> h; constructor; auto.
 Qed.
 
+(** Arities of propositions. Arguments headed by a parameter or inductive of such an arity
+  are proofs. *)
+Fixpoint is_prop_arity (t : term) : bool :=
+  match t with
+  | tProd _ _ b => is_prop_arity b
+  | tLetIn _ _ _ b => is_prop_arity b
+  | tUniv s => Universe.is_propositional s
+  | _ => false
+  end.
+
+Lemma is_prop_arity_subst s k t : is_prop_arity t -> is_prop_arity (subst s k t).
+Proof. induction t in k |- * => //=; eauto. Qed.
+
+Lemma is_prop_arity_subst_instance u t : is_prop_arity t -> is_prop_arity (subst_instance u t).
+Proof. induction t => //=. Qed.
+
+Lemma is_prop_arity_red1 Σ Γ t u : red1 Σ Γ t u -> is_prop_arity t -> is_prop_arity u.
+Proof.
+  induction 1 => //=; eauto. all: try apply is_prop_arity_subst.
+  destruct args using rev_case => //. now rewrite mkApps_app.
+Qed.
+
+Lemma is_prop_arity_red Σ Γ t u : red Σ Γ t u -> is_prop_arity t -> is_prop_arity u.
+Proof.
+  induction 1; eauto using is_prop_arity_red1.
+Qed.
+
+Lemma is_prop_arity_isArity t : is_prop_arity t -> isArity t.
+Proof. induction t => //=. Qed.
+
+Lemma isArity_destArity_None Γ t : isArity t -> destArity Γ t = None -> False.
+Proof. induction t in Γ |- * => //=; eauto. Qed.
+
+Lemma is_prop_arity_destArity Γ t : is_prop_arity t ->
+  exists ctx s, destArity Γ t = Some (ctx, s) /\ Universe.is_propositional s.
+Proof. induction t in Γ |- * => //=; eauto. Qed.
+
+Definition prop_ind_gen (Σ : global_declarations) (i : inductive) :=
+  match lookup_global Σ (inductive_mind i) with
+  | Some (InductiveDecl m) =>
+    match nth_error (ind_bodies m) (inductive_ind i) with
+    | Some b => is_prop_arity (ind_type b)
+    | None => false
+    end
+  | _ => false
+  end.
+
+(** Parameters of propositional, non-sort arity, e.g. the [P] of [sig]. *)
+Definition prop_param_gen (Σ : global_declarations) (kn : kername) (j : nat) :=
+  match lookup_global Σ kn with
+  | Some (InductiveDecl m) =>
+    match nth_error (List.rev (ind_params m)) j with
+    | Some d => is_prop_arity (decl_type d) && ~~ is_sort (decl_type d)
+    | None => false
+    end
+  | _ => false
+  end.
+
+Fixpoint env_head_args (t : term) : option (kername × nat) :=
+  match t with
+  | tInd i _ => Some (inductive_mind i, 0)
+  | tApp f _ => option_map (fun '(kn, j) => (kn, S j)) (env_head_args f)
+  | _ => None
+  end.
+
 Section fo_scheme.
-  Context (Σb : list (kername × bool)) (ninds : nat) (params : context).
+  Context (Σb : list (kername × bool)) (Σd : global_declarations) (ninds : nat) (params : context).
+
+  Definition env_prop_arg (f : term) :=
+    match env_head_args f with
+    | Some (kn, j) => prop_param_gen Σd kn j
+    | None => false
+    end.
 
   Definition is_type_param (k : nat) (t : term) :=
     match t with
@@ -54,7 +125,7 @@ Section fo_scheme.
       match fo_spine k f with
       | Some (Some 0) => Some (Some 0)
       | Some (Some (S m)) => if sch then Some (Some m) else None
-      | Some None => if sch then Some None else None
+      | Some None => if sch || env_prop_arg f then Some None else None
       | None => None
       end
     | _ => None
@@ -62,23 +133,36 @@ Section fo_scheme.
 
   Definition fo_shead k t := isSome (fo_spine k t).
 
-  Definition fo_scheme k t := is_type_param k t || fo_shead k t.
+  (** Types of proofs. *)
+  Fixpoint prop_head (k : nat) (t : term) : bool :=
+    match t with
+    | tRel x => (k <=? x) && (x <? k + #|params|) &&
+      match nth_error params (x - k) with
+      | Some d => is_prop_arity (decl_type d)
+      | None => false
+      end
+    | tInd i _ => prop_ind_gen Σd i
+    | tApp f _ => prop_head k f
+    | _ => false
+    end.
+
+  Definition fo_scheme k t := is_type_param k t || fo_shead k t || prop_head k t.
 
 End fo_scheme.
 
-Definition firstorder_con_gen Σb mind (c : constructor_body) :=
+Definition firstorder_con_gen Σb Σd mind (c : constructor_body) :=
   assumption_ctxb c.(cstr_args) &&
-  alli (fun k d => fo_scheme Σb #|mind.(ind_bodies)| mind.(ind_params) k d.(decl_type)) 0
+  alli (fun k d => fo_scheme Σb Σd #|mind.(ind_bodies)| mind.(ind_params) k d.(decl_type)) 0
     (List.rev c.(cstr_args)).
 
-Definition firstorder_oneind_gen Σb mind (ind : one_inductive_body) :=
-  forallb (firstorder_con_gen Σb mind) ind.(ind_ctors) &&
+Definition firstorder_oneind_gen Σb Σd mind (ind : one_inductive_body) :=
+  forallb (firstorder_con_gen Σb Σd mind) ind.(ind_ctors) &&
   negb (Universe.is_propositional (ind_univ ind)).
 
-Definition firstorder_mutind_gen Σb (mind : mutual_inductive_body) :=
+Definition firstorder_mutind_gen Σb Σd (mind : mutual_inductive_body) :=
   ~~ (mind.(ind_finite) == CoFinite) &&
   assumption_ctxb mind.(ind_params) &&
-  forallb (firstorder_oneind_gen Σb mind) mind.(ind_bodies).
+  forallb (firstorder_oneind_gen Σb Σd mind) mind.(ind_bodies).
 
 Fixpoint firstorder_env_gen' (Σ : global_declarations) :=
   match Σ with
@@ -86,7 +170,7 @@ Fixpoint firstorder_env_gen' (Σ : global_declarations) :=
   | (nm, ConstantDecl _) :: Σ' => (nm, false) :: firstorder_env_gen' Σ'
   | (nm, InductiveDecl mind) :: Σ' =>
     let Σb := firstorder_env_gen' Σ' in
-    (nm, firstorder_mutind_gen Σb mind) :: Σb
+    (nm, firstorder_mutind_gen Σb Σ' mind) :: Σb
   end.
 
 Definition firstorder_env_gen (Σ : global_env) := firstorder_env_gen' Σ.(declarations).
@@ -105,12 +189,19 @@ Inductive fo_type_inst {cf : checker_flags} (Σ : global_env_ext) : term -> Prop
     fo_type_inst Σ a) ->
   fo_type_inst Σ T.
 
-(** Parameters are unconstrained. *)
+(** Positions erased to [tBox]. *)
+Definition fo_erased (Σ : global_env) (t : term) : bool :=
+  match (decompose_app t).1 with
+  | tConstruct i _ _ => isPropositional Σ i
+  | _ => true
+  end.
+
+(** Parameters are unconstrained, proof fields arbitrary. *)
 Inductive firstorder_value_gen (Σ : global_env) : term -> Prop :=
 | firstorder_value_gen_C i n ui args mdecl idecl cdecl :
   declared_constructor Σ (i, n) mdecl idecl cdecl ->
   #|args| = ind_npars mdecl + context_assumptions (cstr_args cdecl) ->
-  Forall (firstorder_value_gen Σ) (skipn (ind_npars mdecl) args) ->
+  Forall (fun a => fo_erased Σ a \/ firstorder_value_gen Σ a) (skipn (ind_npars mdecl) args) ->
   ~~ isPropositional Σ i ->
   ind_finite mdecl <> CoFinite ->
   firstorder_value_gen Σ (mkApps (tConstruct i n ui) args).
@@ -119,15 +210,47 @@ Lemma firstorder_value_gen_inds (Σ : global_env) (P : term -> Prop) :
   (forall i n ui args mdecl idecl cdecl,
     declared_constructor Σ (i, n) mdecl idecl cdecl ->
     #|args| = ind_npars mdecl + context_assumptions (cstr_args cdecl) ->
-    Forall (firstorder_value_gen Σ) (skipn (ind_npars mdecl) args) ->
-    Forall P (skipn (ind_npars mdecl) args) ->
+    Forall (fun a => fo_erased Σ a \/ firstorder_value_gen Σ a) (skipn (ind_npars mdecl) args) ->
+    Forall (fun a => fo_erased Σ a \/ P a) (skipn (ind_npars mdecl) args) ->
     ~~ isPropositional Σ i ->
     ind_finite mdecl <> CoFinite ->
     P (mkApps (tConstruct i n ui) args)) ->
   forall t, firstorder_value_gen Σ t -> P t.
 Proof.
   intros H. fix rec 2. intros t [i n ui args mdecl idecl cdecl d hl hf hp hfin].
+  eapply H; eauto. clear -hf rec. induction hf as [|x l [hx|hx]]; constructor; eauto.
+Qed.
+
+(** Values without proof fields. *)
+Inductive firstorder_value_nopf (Σ : global_env) : term -> Prop :=
+| firstorder_value_nopf_C i n ui args mdecl idecl cdecl :
+  declared_constructor Σ (i, n) mdecl idecl cdecl ->
+  #|args| = ind_npars mdecl + context_assumptions (cstr_args cdecl) ->
+  Forall (firstorder_value_nopf Σ) (skipn (ind_npars mdecl) args) ->
+  ~~ isPropositional Σ i ->
+  ind_finite mdecl <> CoFinite ->
+  firstorder_value_nopf Σ (mkApps (tConstruct i n ui) args).
+
+Lemma firstorder_value_nopf_inds (Σ : global_env) (P : term -> Prop) :
+  (forall i n ui args mdecl idecl cdecl,
+    declared_constructor Σ (i, n) mdecl idecl cdecl ->
+    #|args| = ind_npars mdecl + context_assumptions (cstr_args cdecl) ->
+    Forall (firstorder_value_nopf Σ) (skipn (ind_npars mdecl) args) ->
+    Forall P (skipn (ind_npars mdecl) args) ->
+    ~~ isPropositional Σ i ->
+    ind_finite mdecl <> CoFinite ->
+    P (mkApps (tConstruct i n ui) args)) ->
+  forall t, firstorder_value_nopf Σ t -> P t.
+Proof.
+  intros H. fix rec 2. intros t [i n ui args mdecl idecl cdecl d hl hf hp hfin].
   eapply H; eauto. clear -hf rec. induction hf; constructor; eauto.
+Qed.
+
+Lemma firstorder_value_nopf_gen Σ t : firstorder_value_nopf Σ t -> firstorder_value_gen Σ t.
+Proof.
+  move: t. apply: firstorder_value_nopf_inds.
+  intros i n ui args mdecl idecl cdecl hd hl _ IH hp hfin.
+  econstructor; tea. eapply Forall_impl; tea. now right.
 Qed.
 
 Lemma plookup_env_gen_lookup_env {Σ : global_env} kn b :
@@ -136,7 +259,8 @@ Lemma plookup_env_gen_lookup_env {Σ : global_env} kn b :
     strictly_extends_decls Σ' Σ ×
     match decl with
     | ConstantDecl _ => b = false
-    | InductiveDecl mind => b = firstorder_mutind_gen (firstorder_env_gen Σ') mind
+    | InductiveDecl mind => b = firstorder_mutind_gen (firstorder_env_gen Σ')
+        (declarations Σ') mind
     end.
 Proof.
   destruct Σ as [univs Σ retro].
@@ -188,55 +312,105 @@ Proof.
     all: intros <-; apply fresh_global_app in f as []; contradiction.
 Qed.
 
-Lemma fo_spine_mon Σb Σb' n params k t r :
-  (forall kn, plookup_env Σb kn = Some true -> plookup_env Σb' kn = Some true) ->
-  fo_spine Σb n params k t = Some r -> fo_spine Σb' n params k t = Some r.
-Proof.
-  intros hle. induction t in r |- * => //=.
-  - case h1: (fo_spine Σb n params k t1) => [r1|] //.
-    rewrite (IHt1 _ h1).
-    have hsch : is_type_param params k t2 || isSome (fo_spine Σb n params k t2) ->
-      is_type_param params k t2 || isSome (fo_spine Σb' n params k t2).
-    { move/orP => [->|] //. case h2: (fo_spine Σb n params k t2) => [o|] // _.
-      now rewrite (IHt2 _ h2) orb_true_r. }
-    destruct r1 as [[|m]|] => //.
-    all: destruct (is_type_param params k t2 || isSome (fo_spine Σb n params k t2)) => //.
-    all: now rewrite hsch.
-  - destruct ind as [kn i]. destruct plookup_env as [[]|] eqn:hl => //.
-    now rewrite (hle _ hl).
-Qed.
+Section Mon.
+  Context (Σd Σd' : global_declarations).
+  Context (hd : forall kn d, lookup_global Σd kn = Some d -> lookup_global Σd' kn = Some d).
 
-Lemma fo_shead_mon Σb Σb' n params k t :
-  (forall kn, plookup_env Σb kn = Some true -> plookup_env Σb' kn = Some true) ->
-  fo_shead Σb n params k t -> fo_shead Σb' n params k t.
-Proof.
-  rewrite /fo_shead => hle. destruct fo_spine eqn:h => //.
-  now rewrite (fo_spine_mon _ _ _ _ _ _ _ hle h).
-Qed.
+  Lemma prop_ind_gen_mon i : prop_ind_gen Σd i -> prop_ind_gen Σd' i.
+  Proof.
+    rewrite /prop_ind_gen. destruct (lookup_global Σd _) as [d|] eqn:hl => //.
+    now rewrite (hd _ _ hl).
+  Qed.
 
-Lemma firstorder_mutind_gen_mon Σb Σb' m :
-  (forall kn, plookup_env Σb kn = Some true -> plookup_env Σb' kn = Some true) ->
-  firstorder_mutind_gen Σb m -> firstorder_mutind_gen Σb' m.
+  Lemma prop_param_gen_mon kn j : prop_param_gen Σd kn j -> prop_param_gen Σd' kn j.
+  Proof.
+    rewrite /prop_param_gen. destruct (lookup_global Σd _) as [d|] eqn:hl => //.
+    now rewrite (hd _ _ hl).
+  Qed.
+
+  Lemma env_prop_arg_mon f : env_prop_arg Σd f -> env_prop_arg Σd' f.
+  Proof.
+    rewrite /env_prop_arg. destruct env_head_args as [[]|] => //. apply prop_param_gen_mon.
+  Qed.
+
+  Lemma fo_spine_mon Σb Σb' n params k t r :
+    (forall kn, plookup_env Σb kn = Some true -> plookup_env Σb' kn = Some true) ->
+    fo_spine Σb Σd n params k t = Some r -> fo_spine Σb' Σd' n params k t = Some r.
+  Proof.
+    intros hle. induction t in r |- * => //=.
+    - case h1: (fo_spine Σb Σd n params k t1) => [r1|] //.
+      rewrite (IHt1 _ h1).
+      have hsch : is_type_param params k t2 || isSome (fo_spine Σb Σd n params k t2) ->
+        is_type_param params k t2 || isSome (fo_spine Σb' Σd' n params k t2).
+      { move/orP => [->|] //. case h2: (fo_spine Σb Σd n params k t2) => [o|] // _.
+        now rewrite (IHt2 _ h2) orb_true_r. }
+      destruct r1 as [[|m]|] => //.
+      + destruct (is_type_param params k t2 || isSome (fo_spine Σb Σd n params k t2)) => //.
+        now rewrite hsch.
+      + case: ifP => // /orP [h|h] [= <-].
+        * now rewrite hsch.
+        * now rewrite (env_prop_arg_mon _ h) orb_true_r.
+    - destruct ind as [kn i]. destruct plookup_env as [[]|] eqn:hl => //.
+      now rewrite (hle _ hl).
+  Qed.
+
+  Lemma fo_shead_mon Σb Σb' n params k t :
+    (forall kn, plookup_env Σb kn = Some true -> plookup_env Σb' kn = Some true) ->
+    fo_shead Σb Σd n params k t -> fo_shead Σb' Σd' n params k t.
+  Proof.
+    rewrite /fo_shead => hle. destruct fo_spine eqn:h => //.
+    now rewrite (fo_spine_mon _ _ _ _ _ _ _ hle h).
+  Qed.
+
+  Lemma prop_head_mon params k t : prop_head Σd params k t -> prop_head Σd' params k t.
+  Proof.
+    induction t => //=. apply prop_ind_gen_mon.
+  Qed.
+
+  Lemma firstorder_mutind_gen_mon Σb Σb' m :
+    (forall kn, plookup_env Σb kn = Some true -> plookup_env Σb' kn = Some true) ->
+    firstorder_mutind_gen Σb Σd m -> firstorder_mutind_gen Σb' Σd' m.
+  Proof.
+    intros hle. rewrite /firstorder_mutind_gen.
+    move/andP => [/andP [-> ->]] /=. apply forallb_impl => x _.
+    rewrite /firstorder_oneind_gen.
+    move/andP => [h ->] /=; rewrite andb_true_r.
+    eapply forallb_impl; tea => c _.
+    rewrite /firstorder_con_gen. move/andP => [-> h'] /=.
+    eapply alli_impl; tea => i d. rewrite /fo_scheme.
+    move/orP => [/orP [->|h'']|h''] //.
+    - now rewrite (fo_shead_mon _ _ _ _ _ _ hle h'') orb_true_r.
+    - now rewrite (prop_head_mon _ _ _ h'') !orb_true_r.
+  Qed.
+End Mon.
+
+Lemma lookup_global_strictly_extends {cf : checker_flags} {Σ Σ' : global_env} kn d :
+  strictly_extends_decls Σ' Σ ->
+  wf Σ ->
+  lookup_global (declarations Σ') kn = Some d -> lookup_global (declarations Σ) kn = Some d.
 Proof.
-  intros hle. rewrite /firstorder_mutind_gen.
-  move/andP => [/andP [-> ->]] /=. apply forallb_impl => x _.
-  rewrite /firstorder_oneind_gen.
-  move/andP => [h ->] /=; rewrite andb_true_r.
-  eapply forallb_impl; tea => c _.
-  rewrite /firstorder_con_gen. move/andP => [-> h'] /=.
-  eapply alli_impl; tea => i d. rewrite /fo_scheme.
-  move/orP => [->|h''] //. now rewrite (fo_shead_mon _ _ _ _ _ _ hle h'') orb_true_r.
+  intros [equ [Σ'' eq] eqr]. rewrite eq.
+  clear equ eqr. intros []. clear o.
+  rewrite eq in o0. clear eq. move: o0.
+  generalize (declarations Σ'). clear Σ'.
+  induction Σ'' as [|[kn' d'] Σ'' IH] => //= gs ong hl.
+  depelim ong. destruct o as [f ? ? ?].
+  specialize (IH _ ong hl).
+  case: eqb_specT => [e|_] //.
+  exfalso. cbn in e. subst kn'. now apply (lookup_global_Some_fresh _ _ _ IH).
 Qed.
 
 Lemma firstorder_ind_gen_spec {cf : checker_flags} {Σ : global_env} {wfΣ : wf Σ} kn :
   plookup_env (firstorder_env_gen Σ) kn = Some true ->
   ∑ mind, lookup_env Σ kn = Some (InductiveDecl mind) ×
-    firstorder_mutind_gen (firstorder_env_gen Σ) mind.
+    firstorder_mutind_gen (firstorder_env_gen Σ) (declarations Σ) mind.
 Proof.
   move/plookup_env_gen_lookup_env => [Σ' [decl [hl [ext hb]]]].
   destruct decl as [|m] => //. exists m; split => //.
-  eapply (firstorder_mutind_gen_mon (firstorder_env_gen Σ')); [|now rewrite -hb].
-  intros kn' h. exact (plookup_env_gen_extends kn' true ext wfΣ h).
+  unshelve eapply (firstorder_mutind_gen_mon (declarations Σ') (declarations Σ) _ (firstorder_env_gen Σ')).
+  - intros kn' d h. exact (lookup_global_strictly_extends kn' d ext wfΣ h).
+  - intros kn' h. exact (plookup_env_gen_extends kn' true ext wfΣ h).
+  - now rewrite -hb.
 Qed.
 
 Section Spec.
@@ -307,17 +481,148 @@ Section Spec.
       apply in_rev in hn. eapply Forall_forall in hl; [exact hl|exact hn].
   Qed.
 
-  Context (Σb : list (kername × bool)) (n : nat) (params : context) (mind : kername)
-    (u : Instance.t) (iss ps : list term).
-  Context (hΣb : forall kn, plookup_env Σb kn = Some true ->
+  Lemma isType_mkApps_Ind_pars ind u l mdecl :
+    isType Σ [] (mkApps (tInd ind u) l) ->
+    lookup_env Σ (inductive_mind ind) = Some (InductiveDecl mdecl) ->
+    assumption_context (ind_params mdecl) ->
+    #|firstn #|ind_params mdecl| l| = #|ind_params mdecl| ×
+    subslet Σ [] (List.rev (firstn #|ind_params mdecl| l)) (subst_instance u (ind_params mdecl)).
+  Proof.
+    intros hty hl ha.
+    have hty' := hty. destruct hty' as (_ & s0 & Hs & _).
+    eapply PCUICValidity.inversion_mkApps in Hs as [A' [hA _]].
+    eapply inversion_Ind in hA as (mdecl' & idecl & wfΓ & decl & cu & _); auto.
+    have dm : declared_minductive Σ (inductive_mind ind) mdecl'.
+    { exact decl.p1. }
+    have em : mdecl' = mdecl.
+    { unshelve epose proof (dm_ := declared_minductive_to_gen dm); eauto.
+      red in dm_. rewrite hl in dm_. now injection dm_. }
+    subst mdecl'.
+    destruct (isType_mkApps_Ind_inv wfΣ decl wfΓ hty) as [parsubst [argsubst [sp _ hlen _ _]]].
+    have hnp : ind_npars mdecl = #|ind_params mdecl|.
+    { rewrite (declared_minductive_ind_npars dm). now apply assumption_context_length. }
+    rewrite hnp in sp hlen.
+    split => //.
+    have e := context_subst_assumptions_rev _ _ _ (inst_ctx_subst sp)
+      (assumption_context_subst_instance _ _ ha).
+    rewrite -e. exact (inst_subslet sp).
+  Qed.
+
+  Lemma fo_type_inst_mkApps_gen ind u l mdecl :
+    isType Σ [] (mkApps (tInd ind u) l) ->
+    plookup_env (firstorder_env_gen Σ) (inductive_mind ind) = Some true ->
+    lookup_env Σ (inductive_mind ind) = Some (InductiveDecl mdecl) ->
+    (forall p d a, nth_error (ind_params mdecl) p = Some d -> is_sort (decl_type d) ->
+      nth_error (List.rev (firstn #|ind_params mdecl| l)) p = Some a ->
+      isType Σ [] a -> fo_type_inst Σ a) ->
+    fo_type_inst Σ (mkApps (tInd ind u) l).
+  Proof.
+    intros hty hfo hlk hl.
+    destruct (firstorder_ind_gen_spec (wfΣ := wfΣ) _ hfo) as [m [hlk' hm]].
+    rewrite hlk in hlk'. injection hlk' as <-.
+    have ha : assumption_context (ind_params mdecl).
+    { move/andP: hm => [/andP [_ ha] _]. now apply assumption_ctxb_spec. }
+    destruct (isType_mkApps_Ind_pars _ _ _ _ hty hlk ha) as [hlen sl].
+    econstructor; tea.
+    - apply ws_cumul_pb_refl; [now cbn|]. now eapply isType_is_open_term.
+    - intros p d a hp hs hn. eapply hl; tea.
+      have hp' : nth_error (subst_instance u (ind_params mdecl)) p = Some (map_decl (subst_instance u) d).
+      { rewrite /subst_instance /= /subst_instance_context /map_context nth_error_map hp //. }
+      destruct (subslet_nth_error sl hp') as [t [ht [tyt _]]].
+      rewrite hn in ht. injection ht as <-.
+      move: tyt. cbn. destruct (decl_type d) => //= tyt.
+      now eapply has_univ_isType.
+  Qed.
+
+  Lemma fo_type_inst_mkApps_env ind u l :
+    isType Σ [] (mkApps (tInd ind u) l) ->
+    plookup_env (firstorder_env_gen Σ) (inductive_mind ind) = Some true ->
+    (forall j a, nth_error l j = Some a ->
+      (isType Σ [] a -> fo_type_inst Σ a) \/ prop_param_gen (declarations Σ) (inductive_mind ind) j) ->
+    fo_type_inst Σ (mkApps (tInd ind u) l).
+  Proof.
+    intros hty hfo hl.
+    destruct (firstorder_ind_gen_spec (wfΣ := wfΣ) _ hfo) as [m [hlk hm]].
+    have ha : assumption_context (ind_params m).
+    { move/andP: hm => [/andP [_ ha] _]. now apply assumption_ctxb_spec. }
+    destruct (isType_mkApps_Ind_pars _ _ _ _ hty hlk ha) as [hlen _].
+    eapply fo_type_inst_mkApps_gen; tea.
+    intros p d a hp hs hn hta.
+    have hpm : p < #|ind_params m| by apply nth_error_Some_length in hp.
+    rewrite nth_error_rev_inv in hn; [lia|].
+    rewrite hlen in hn. apply nth_error_firstn in hn.
+    destruct (hl _ _ hn) as [h|h]; [now apply h|].
+    exfalso. move: h. rewrite /prop_param_gen.
+    change (lookup_global (declarations Σ)) with (lookup_env Σ). rewrite hlk.
+    rewrite nth_error_rev_inv; [lia|].
+    have -> : #|ind_params m| - S (#|ind_params m| - S p) = p by lia.
+    rewrite hp hs andb_false_r. discriminate.
+  Qed.
+
+  Lemma fo_type_inst_mkApps_pars' ind u l mdecl :
+    isType Σ [] (mkApps (tInd ind u) l) ->
+    plookup_env (firstorder_env_gen Σ) (inductive_mind ind) = Some true ->
+    lookup_env Σ (inductive_mind ind) = Some (InductiveDecl mdecl) ->
+    Forall (fun a => isType Σ [] a -> fo_type_inst Σ a) (firstn #|ind_params mdecl| l) ->
+    fo_type_inst Σ (mkApps (tInd ind u) l).
+  Proof.
+    intros hty hfo hlk hl.
+    eapply fo_type_inst_mkApps_gen; tea.
+    intros p d a _ _ hn. eapply nth_error_In in hn.
+    apply in_rev in hn. eapply Forall_forall in hl; [exact hl|exact hn].
+  Qed.
+
+  Lemma type_mkApps_prop_arity (wfe : wf_ext Σ) Γ h Ar args :
+    Σ ;;; Γ |- h : Ar -> is_prop_arity Ar -> isType Σ Γ (mkApps h args) ->
+    exists s, ∥ Σ ;;; Γ |- mkApps h args : tUniv s ∥ /\ Universe.is_propositional s.
+  Proof.
+    intros hAr hpa (_ & s0 & Hs & _).
+    eapply PCUICValidity.inversion_mkApps in Hs as [A [hA sp]].
+    destruct (principal_type _ wfe hA) as [P hP].
+    destruct (hP _ hA) as [cPA hP'].
+    destruct (hP _ hAr) as [cPAr _].
+    have [ar [[red] isar]] : Is_conv_to_Arity Σ Γ P.
+    { eapply invert_cumul_arity_r; tea. now apply is_prop_arity_isArity. }
+    have har : Σ ;;; Γ |- h : ar by eapply type_reduction; [exact hP'|exact (clrel_rel red)].
+    have car : Σ ;;; Γ ⊢ ar ≤ Ar.
+    { etransitivity; [eapply red_ws_cumul_pb_inv; exact red|exact cPAr]. }
+    destruct (destArity [] ar) as [[ctx sc]|] eqn:da.
+    2:{ exfalso. now eapply isArity_destArity_None. }
+    have := invert_cumul_arity_l (wfΣ := wfe) _ _ _ car. rewrite da.
+    intros X. destruct X as [T' [ctx' [s' [rT' daT' _ leq]]]].
+    have pT' := is_prop_arity_red _ _ _ _ (clrel_rel rT') hpa.
+    destruct (is_prop_arity_destArity [] T' pT') as [ctx'' [s'' [daT'' ps'']]].
+    rewrite daT' in daT''. injection daT'' as -> ->.
+    have psc : Universe.is_propositional sc by destruct sc as [[] ?], s'' as [[] ?]; cbn in leq, ps'' |- *.
+    exists sc; split => //. constructor.
+    have ear := destArity_spec_Some _ _ _ _ da. cbn in ear. rewrite ear in har.
+    have sp' : typing_spine Σ Γ ar args (tUniv s0).
+    { eapply typing_spine_strengthen; tea.
+      - now eapply validity in har.
+      - etransitivity; [eapply red_ws_cumul_pb_inv; exact red|exact cPA]. }
+    rewrite ear in sp'.
+    eapply arity_typing_spine in sp' as [_ _ [inst spi]].
+    eapply type_mkApps_arity; tea.
+    eapply arity_spine_it_mkProd_or_LetIn_Univ; tea.
+    - eapply validity, isType_it_mkProd_or_LetIn_inv in har as (_ & ? & Hsc & _).
+      now eapply inversion_Univ in Hsc as (_ & ? & _).
+    - reflexivity.
+  Qed.
+
+  Context (Σb : list (kername × bool)) (Σd : global_declarations) (n : nat) (params : context)
+    (mind : kername) (u : Instance.t) (iss ps : list term).
+  Context (wfe : wf_ext Σ) (hΣb : forall kn, plookup_env Σb kn = Some true ->
     plookup_env (firstorder_env_gen Σ) kn = Some true)
+    (hΣd : forall kn d, lookup_global Σd kn = Some d -> lookup_global (declarations Σ) kn = Some d)
     (hmind : plookup_env (firstorder_env_gen Σ) mind = Some true)
     (his : #|iss| = n)
     (hisind : forall b t, nth_error iss b = Some t -> exists j ui, t = tInd (mkInd mind j) ui)
     (hmindp : forall m, lookup_env Σ mind = Some (InductiveDecl m) -> #|ind_params m| = #|params|)
     (hps : #|ps| = #|params|)
     (hpars : forall p d a, nth_error params p = Some d -> is_sort (decl_type d) ->
-      nth_error ps p = Some a -> fo_type_inst Σ a).
+      nth_error ps p = Some a -> fo_type_inst Σ a)
+    (hppars : forall p d a, nth_error params p = Some d -> is_prop_arity (decl_type d) ->
+      nth_error ps p = Some a -> exists Ar, ∥ Σ ;;; [] |- a : Ar ∥ /\ is_prop_arity Ar).
 
   Definition fo_inst s k A := subst0 s (subst ps k (subst iss (#|params| + k) (subst_instance u A))).
 
@@ -335,17 +640,19 @@ Section Spec.
   Qed.
 
   Lemma fo_spine_inst s k A r :
-    #|s| = k -> closedn 0 (fo_inst s k A) -> fo_spine Σb n params k A = Some r ->
+    #|s| = k -> fo_spine Σb Σd n params k A = Some r ->
     exists ind ui l, fo_inst s k A = mkApps (tInd ind ui) l /\
       plookup_env (firstorder_env_gen Σ) (inductive_mind ind) = Some true /\
       match r with
-      | None => Forall (fo_type_inst Σ) l
+      | None => env_head_args A = Some (inductive_mind ind, #|l|) /\
+        forall j a, nth_error l j = Some a ->
+          (isType Σ [] a -> fo_type_inst Σ a) \/ prop_param_gen (declarations Σ) (inductive_mind ind) j
       | Some m => inductive_mind ind = mind /\ m = #|params| - #|l| /\
-        Forall (fo_type_inst Σ) (firstn #|params| l)
+        Forall (fun a => isType Σ [] a -> fo_type_inst Σ a) (firstn #|params| l)
       end.
   Proof.
     intros hs. induction A in r |- * => //=.
-    - intros _. case: ifP => // /andP [/Nat.leb_le h1 /Nat.ltb_lt h2] [= <-].
+    - case: ifP => // /andP [/Nat.leb_le h1 /Nat.ltb_lt h2] [= <-].
       destruct (nth_error iss (n0 - (#|params| + k))) as [t|] eqn:ht.
       2:{ apply nth_error_None in ht. lia. }
       destruct (hisind _ _ ht) as [j [ui ->]].
@@ -354,63 +661,121 @@ Section Spec.
         rewrite (subst_rel_eq _ _ _ _ _ ht); [lia|]. reflexivity. }
       split; [exact hmind|]. cbn. split; [reflexivity|]. split; [lia|].
       rewrite firstn_nil. constructor.
-    - rewrite /fo_inst /= => /andP [clf cla].
-      case hf: (fo_spine Σb n params k A1) => [r1|] // hr.
-      destruct (IHA1 _ clf hf) as [ind [ui [l [eq [hl hfo]]]]].
-      have hsch : is_type_param params k A2 || isSome (fo_spine Σb n params k A2) ->
-        fo_type_inst Σ (fo_inst s k A2).
-      { move/orP => [ha|]; [now apply is_type_param_inst|].
-        case ha: (fo_spine Σb n params k A2) => [r2|] // _.
-        destruct (IHA2 _ cla ha) as [ind' [ui' [l' [eq' [hl' hfo']]]]].
-        rewrite eq'. destruct r2 as [m'|].
+    - case hf: (fo_spine Σb Σd n params k A1) => [r1|] // hr.
+      destruct (IHA1 _ hf) as [ind [ui [l [eq [hl hfo]]]]].
+      have hsch : is_type_param params k A2 || isSome (fo_spine Σb Σd n params k A2) ->
+        isType Σ [] (fo_inst s k A2) -> fo_type_inst Σ (fo_inst s k A2).
+      { move/orP => [ha|]; [now intros; apply is_type_param_inst|].
+        case ha: (fo_spine Σb Σd n params k A2) => [r2|] // _ hty.
+        destruct (IHA2 _ ha) as [ind' [ui' [l' [eq' [hl' hfo']]]]].
+        rewrite eq' in hty |- *. destruct r2 as [m'|].
         - destruct hfo' as [hm' [_ hfo']].
           destruct (firstorder_ind_gen_spec (wfΣ := wfΣ) _ hl') as [m'' [hlk _]].
-          eapply fo_type_inst_mkApps_pars; tea; [now rewrite -eq'|].
+          eapply fo_type_inst_mkApps_pars'; tea.
           rewrite (hmindp m'') //. now rewrite -hm'.
-        - apply fo_type_inst_mkApps => //. now rewrite -eq'. }
+        - apply fo_type_inst_mkApps_env => //. apply hfo'. }
       exists ind, ui, (l ++ [fo_inst s k A2]).
-      have eqa : subst0 s (subst ps k (subst iss (#|params| + k) (subst_instance u (tApp A1 A2)))) =
-        mkApps (tInd ind ui) (l ++ [fo_inst s k A2]).
+      have eqa : fo_inst s k (tApp A1 A2) = mkApps (tInd ind ui) (l ++ [fo_inst s k A2]).
       { rewrite mkApps_app -eq. reflexivity. }
+      split; [exact eqa|]. split; [exact hl|].
       destruct r1 as [[|m]|].
-      + move: hr => [= <-]. split => //. split => //.
+      + move: hr => [= <-].
         destruct hfo as [hm [hfo1 hfo2]]. repeat split => //.
         * rewrite length_app /=. lia.
         * rewrite firstn_app. have -> : #|params| - #|l| = 0 by lia.
           apply app_Forall => //.
-      + move: hr. case: ifP => // hs' [= <-]. split => //. split => //.
+      + move: hr. case: ifP => // hs' [= <-].
         destruct hfo as [hm [hfo1 hfo2]]. repeat split => //.
         * rewrite length_app /=. lia.
         * rewrite firstn_app. have -> : #|params| - #|l| = S m by lia.
           cbn [firstn]. rewrite firstn_nil. apply app_Forall => //.
           constructor => //. now apply hsch.
-      + move: hr. case: ifP => // hs' [= <-]. split => //. split => //.
-        apply app_Forall => //. constructor => //. now apply hsch.
-    - destruct ind as [kn j] => _ /=. case hl: (plookup_env Σb kn) => [[]|] // [= <-].
-      exists (mkInd kn j), (subst_instance u ui), []. split => //. split => //.
-      exact (hΣb _ hl).
+      + move: hr. case: ifP => // hs' [= <-].
+        destruct hfo as [hea hfo]. split.
+        * cbn. rewrite hea /=. now rewrite length_app /= Nat.add_1_r.
+        * intros j a hj.
+          destruct (Nat.lt_ge_cases j #|l|) as [lt|ge].
+          { rewrite nth_error_app_lt // in hj. now apply hfo. }
+          rewrite nth_error_app_ge // in hj.
+          destruct (j - #|l|) as [|[]] eqn:ej; cbn in hj; try discriminate. injection hj as <-.
+          have -> : j = #|l| by lia.
+          move/orP: hs' => [h|h]; [left; now apply hsch|right].
+          move: h. rewrite /env_prop_arg hea. apply prop_param_gen_mon, hΣd.
+    - destruct ind as [kn j] => /=. case hl: (plookup_env Σb kn) => [[]|] // [= <-].
+      exists (mkInd kn j), (subst_instance u ui), []. split => //. split.
+      + exact (hΣb _ hl).
+      + split => //. intros [] ? [=].
+  Qed.
+
+  Lemma prop_head_inst s k A :
+    #|s| = k -> prop_head Σd params k A ->
+    exists h args, fo_inst s k A = mkApps h args /\
+      ((exists Ar, ∥ Σ ;;; [] |- h : Ar ∥ /\ is_prop_arity Ar) \/
+       (exists i ui, h = tInd i ui /\ prop_ind_gen (declarations Σ) i)).
+  Proof.
+    intros hs. induction A => //=.
+    - move/andP => [/andP [/Nat.leb_le h1 /Nat.ltb_lt h2]].
+      destruct nth_error as [d|] eqn:hd => // hpa.
+      destruct (nth_error ps (n0 - k)) as [a|] eqn:ha.
+      2:{ apply nth_error_None in ha. apply nth_error_Some_length in hd. lia. }
+      exists a, []. split.
+      + rewrite /fo_inst. have -> : subst_instance u (tRel n0) = tRel n0 by reflexivity.
+        rewrite subst_rel_lt; [lia|].
+        rewrite (subst_rel_eq _ _ _ _ _ ha); [lia|].
+        rewrite simpl_subst_k //.
+      + left. eapply hppars; tea.
+    - intros h. destruct (IHA1 h) as [hd [args [eq hh]]].
+      exists hd, (args ++ [fo_inst s k A2]). split => //.
+      rewrite mkApps_app -eq. reflexivity.
+    - intros h. exists (tInd ind (subst_instance u ui)), []. split => //.
+      right. do 2 eexists; split; [reflexivity|]. exact (prop_ind_gen_mon _ _ hΣd _ h).
+  Qed.
+
+  Lemma prop_head_type s k A :
+    #|s| = k -> isType Σ [] (fo_inst s k A) -> prop_head Σd params k A ->
+    exists s', ∥ Σ ;;; [] |- fo_inst s k A : tUniv s' ∥ /\ Universe.is_propositional s'.
+  Proof.
+    intros hs hty hp.
+    destruct (prop_head_inst s k A hs hp) as [h [args [eq [[Ar [[hAr] hpa]]|[i [ui [-> hi]]]]]]];
+      rewrite eq in hty |- *.
+    - eapply type_mkApps_prop_arity; tea.
+    - have hty' := hty. destruct hty' as (_ & s0 & Hs & _).
+      eapply PCUICValidity.inversion_mkApps in Hs as [A' [hA _]].
+      eapply inversion_Ind in hA as (mdecl & idecl & wfΓ & decl & cu & _); auto.
+      eapply type_mkApps_prop_arity; tea.
+      + eapply type_Ind; tea.
+      + apply is_prop_arity_subst_instance.
+        unshelve epose proof (decl_ := declared_inductive_to_gen decl); eauto.
+        destruct decl_ as [d1 d2]. red in d1.
+        move: hi. rewrite /prop_ind_gen. change (lookup_global (declarations Σ)) with (lookup_env Σ).
+        now rewrite d1 d2.
   Qed.
 
   Lemma fo_scheme_inst s k A :
-    #|s| = k -> closedn 0 (fo_inst s k A) -> fo_scheme Σb n params k A ->
-    fo_type_inst Σ (fo_inst s k A).
+    #|s| = k -> isType Σ [] (fo_inst s k A) ->
+    fo_scheme Σb Σd n params k A ->
+    fo_type_inst Σ (fo_inst s k A) \/
+    exists s', ∥ Σ ;;; [] |- fo_inst s k A : tUniv s' ∥ /\ Universe.is_propositional s'.
   Proof.
-    intros hs cl. move/orP => [h|h]; [now apply is_type_param_inst|].
-    move: h. rewrite /fo_shead. case h: (fo_spine Σb n params k A) => [r|] // _.
-    destruct (fo_spine_inst s k A r hs cl h) as [ind [ui [l [eq [hl hfo]]]]].
-    rewrite eq. destruct r as [m|].
+    intros hs hty. move/orP => [/orP [h|h]|h]; [now left; apply is_type_param_inst| |
+      now right; apply prop_head_type].
+    left.
+    move: h. rewrite /fo_shead. case h: (fo_spine Σb Σd n params k A) => [r|] // _.
+    destruct (fo_spine_inst s k A r hs h) as [ind [ui [l [eq [hl hfo]]]]].
+    rewrite eq in hty |- *. destruct r as [m|].
     - destruct hfo as [hm [_ hfo]].
       destruct (firstorder_ind_gen_spec (wfΣ := wfΣ) _ hl) as [m'' [hlk _]].
-      eapply fo_type_inst_mkApps_pars; tea; [now rewrite -eq|].
+      eapply fo_type_inst_mkApps_pars'; tea.
       rewrite (hmindp m'') //. now rewrite -hm.
-    - apply fo_type_inst_mkApps => //. now rewrite -eq.
+    - apply fo_type_inst_mkApps_env => //. apply hfo.
   Qed.
 
   Lemma fo_fields (Δ : context) s :
     subslet Σ [] s (subst_context ps 0 (subst_context iss #|params| (subst_instance u Δ))) ->
     assumption_context Δ ->
-    alli (fun k d => fo_scheme Σb n params k (decl_type d)) 0 (List.rev Δ) ->
-    Forall (fun f => exists F, ∥ Σ ;;; [] |- f : F ∥ /\ fo_type_inst Σ F) s.
+    alli (fun k d => fo_scheme Σb Σd n params k (decl_type d)) 0 (List.rev Δ) ->
+    Forall (fun f => exists F, ∥ Σ ;;; [] |- f : F ∥ /\ (fo_type_inst Σ F \/
+      exists s', ∥ Σ ;;; [] |- F : tUniv s' ∥ /\ Universe.is_propositional s')) s.
   Proof.
     induction Δ as [|d Δ IH] in s |- *.
     - intros sl _ _. cbn in sl. depelim sl. constructor.
@@ -428,7 +793,8 @@ Section Spec.
       rewrite List.length_rev in hd.
       constructor.
       + exists (fo_inst s #|Δ| t); split; [now sq|].
-        apply fo_scheme_inst => //. exact (type_closed t1). cbn in hd. now rewrite Nat.add_0_r in hd.
+        apply fo_scheme_inst => //. now eapply validity.
+        cbn in hd. now rewrite Nat.add_0_r in hd.
       + now apply IH.
   Qed.
 
@@ -453,7 +819,48 @@ Proof.
 Qed.
 
 Section SpecMain.
-  Context {cf : checker_flags} {Σ : global_env_ext} {wfΣ : wf Σ}.
+  Context {cf : checker_flags} {Σ : global_env_ext} {wfΣ : wf Σ} {wfe : wf_ext Σ}.
+
+  Lemma proof_construct_propositional ind n u args T s :
+    Σ ;;; [] |- mkApps (tConstruct ind n u) args : T -> Σ ;;; [] |- T : tUniv s ->
+    Universe.is_propositional s -> isPropositional Σ ind.
+  Proof.
+    intros HT Ts isp.
+    unfold isPropositional.
+    eapply PCUICValidity.inversion_mkApps in HT as (? & ? & ?); auto.
+    eapply inversion_Construct in t as (? & ? & ? & ? & ? & ? & ?); auto.
+    unshelve epose proof (d_ := declared_constructor_to_gen d); eauto.
+    unfold lookup_inductive. rewrite (declared_inductive_lookup_gen d_.p1).
+    destruct (on_declared_constructor d).
+    destruct p as [onind oib].
+    rewrite oib.(ind_arity_eq).
+    rewrite /isPropositionalArity !destArity_it_mkProd_or_LetIn /=.
+    eapply PCUICSpine.typing_spine_strengthen in t0; eauto.
+    unfold type_of_constructor in t0.
+    destruct s0 as [indctors [nthcs onc]].
+    rewrite onc.(cstr_eq) in t0.
+    rewrite !PCUICUnivSubst.subst_instance_it_mkProd_or_LetIn !PCUICLiftSubst.subst_it_mkProd_or_LetIn in t0.
+    len in t0.
+    rewrite subst_cstr_concl_head in t0. destruct d as [decli declc].
+    destruct decli as [declm decli]. now eapply nth_error_Some_length.
+    rewrite -it_mkProd_or_LetIn_app in t0.
+    eapply PCUICElimination.typing_spine_proofs in Ts; eauto.
+    destruct Ts as [_ Hs].
+    specialize (Hs _ _ d c) as [Hs _].
+    specialize (Hs isp). move: isp Hs.
+    by destruct s as [[] ?], (ind_univ x1) as [[] ?].
+    eapply validity. econstructor; tea.
+  Qed.
+
+  Lemma proof_fo_erased t T s :
+    Σ ;;; [] |- t : T -> Σ ;;; [] |- T : tUniv s -> Universe.is_propositional s -> fo_erased Σ t.
+  Proof.
+    intros ht hT hs. rewrite /fo_erased.
+    destruct (decompose_app t) as [hd l] eqn:da. cbn.
+    destruct hd => //.
+    apply decompose_app_inv in da. subst t.
+    eapply proof_construct_propositional; tea.
+  Qed.
 
   Lemma fo_gen_construct ind n ui args i u targs mdecl :
     Σ ;;; [] |- mkApps (tConstruct ind n ui) args : mkApps (tInd i u) targs ->
@@ -510,18 +917,32 @@ Section SpecMain.
     { intros m hm. destruct decl as [[decl _] _].
       have := declared_minductive_to_gen (wfΣ := wfΣ) decl. unfold declared_minductive_gen.
       cbn. rewrite hm. now intros [= ->]. }
-    have hf := fo_fields (firstorder_env_gen Σ) #|ind_bodies mdecl| (ind_params mdecl)
+    have hppars : forall p d a, nth_error (ind_params mdecl) p = Some d ->
+      is_prop_arity (decl_type d) -> nth_error parsubst p = Some a ->
+      exists Ar, ∥ Σ ;;; [] |- a : Ar ∥ /\ is_prop_arity Ar.
+    { intros p d a hp hpar hn.
+      have hp' : nth_error (subst_instance ui (ind_params mdecl)) p =
+        Some (map_decl (subst_instance ui) d).
+      { rewrite /subst_instance /= /subst_instance_context /map_context nth_error_map hp //. }
+      destruct (subslet_nth_error (inst_subslet sp) hp') as [a' [hn' [ta _]]].
+      rewrite hn in hn'. injection hn' as <-.
+      eexists; split; [now sq|].
+      apply is_prop_arity_subst. cbn. now apply is_prop_arity_subst_instance, hpar. }
+    have hf := fo_fields (firstorder_env_gen Σ) (declarations Σ)
+      #|ind_bodies mdecl| (ind_params mdecl)
       (inductive_mind ind) ui (inds (inductive_mind ind) ui (ind_bodies mdecl)) parsubst
-      (fun kn h => h) Hfo (inds_length _ _ _) hisind hmindp hps hpars' (cstr_args cdecl) argsubst
-      (inst_subslet sa) hca hcal.
+      wfe (fun kn h => h) (fun kn d h => h) Hfo (inds_length _ _ _) hisind hmindp hps hpars' hppars
+      (cstr_args cdecl) argsubst (inst_subslet sa) hca hcal.
     eapply firstorder_value_gen_C; tea; try apply hdi.
     apply Forall_forall => x hx.
     have hx' : In x args.
     { rewrite -(firstn_skipn (ind_npars mdecl) args). apply in_or_app; now right. }
     have IH1 := proj1 (Forall_forall _ _) IH. have hf1 := proj1 (Forall_forall _ _) (hf wfΣ).
-    have [F [[tyF] hF]] : exists F, ∥ Σ ;;; [] |- x : F ∥ /\ fo_type_inst Σ F.
+    have [F [[tyF] [hF|[s' [[tyF'] hs']]]]] : exists F, ∥ Σ ;;; [] |- x : F ∥ /\
+      (fo_type_inst Σ F \/ exists s', ∥ Σ ;;; [] |- F : tUniv s' ∥ /\ Universe.is_propositional s').
     { apply hf1. rewrite eargs. now apply (in_rev (skipn (ind_npars mdecl) args) x). }
-    exact (IH1 x hx' F tyF hF).
+    - right. exact (IH1 x hx' F tyF hF).
+    - left. eapply proof_fo_erased; tea.
   Qed.
 
   Theorem firstorder_value_gen_spec t T :
