@@ -1,5 +1,6 @@
 From MetaRocq.Quotation.ToTemplate Require Import Init.
 From MetaRocq.Quotation.ToTemplate.QuotationOf.Common.Universes Require Export
+  UGlobal.Instances
   Level.Instances
   LevelSet.Instances
   LevelSetOrdProp.Instances

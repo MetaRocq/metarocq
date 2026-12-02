@@ -257,6 +257,8 @@ gen-src/transform.ml
 gen-src/transform.mli
 gen-src/typing0.ml
 gen-src/typing0.mli
+gen-src/uint0.ml
+gen-src/uint0.mli
 gen-src/uint63Axioms.ml
 gen-src/uint63Axioms.mli
 

@@ -251,6 +251,24 @@ Module NonEmptyLevelExprSet (Level : OrderedTypeWithLeibniz) (Q : Quantity)
     now destruct (to_nonempty_list u).
   Qed.
 
+  (** Folding over a non-empty set: [g] on its first element, then [f] on
+      the following ones, without building an intermediate pair. *)
+  Equations fold_ne {A} (g : LevelExpr.t -> A) (f : A -> LevelExpr.t -> A)
+    (u : t) : A :=
+  | g, f, u with inspect (LevelExprSet.elements u) := {
+    | exist [] eqel => False_rect _ (elements_not_empty eqel)
+    | exist (e :: l) _ => fold_left f l (g e) }.
+
+  Lemma fold_ne_spec {A} (g : LevelExpr.t -> A) f u :
+    fold_ne g f u =
+    let '(e, l) := to_nonempty_list u in fold_left f l (g e).
+  Proof.
+    have := to_nonempty_list_spec u.
+    destruct (to_nonempty_list u) as [e l] => he.
+    funelim (fold_ne g f u); first by Tactics.bang.
+    rewrite e0 in he. by case: he => -> ->.
+  Qed.
+
   Lemma In_to_nonempty_list (u : t) (e : LevelExpr.t) :
     In e u
     <-> e = (to_nonempty_list u).1 \/ List.In e (to_nonempty_list u).2.

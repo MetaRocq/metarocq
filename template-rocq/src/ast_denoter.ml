@@ -201,14 +201,13 @@ struct
   let unquote_level (trm : Levels.Level.t) : Univ.Level.t =
     match trm with
     | Levels.Level.Coq_lzero -> Univ.Level.set
-    | Levels.Level.Coq_level s ->
-      let s = unquote_string s in
-      let comps = CString.split_on_char '.' s in
-      let last, dp = CList.sep_last comps in
-      let dp = DirPath.make (List.map Id.of_string comps) in
-      let idx = int_of_string last in
+    | Levels.Level.Coq_level g ->
+      let dp = List.map (fun s -> Id.of_string (Pstring.to_string s))
+          g.Levels.UGlobal.library in
       (* TODO handle universes from workers *)
-      Univ.Level.make (Univ.UGlobal.make dp "" idx)
+      Univ.Level.make (Univ.UGlobal.make (DirPath.make dp)
+        (unquote_string g.Levels.UGlobal.process)
+        (Uint63.to_int_min g.Levels.UGlobal.uid max_int))
     | Levels.Level.Coq_lvar n -> Univ.Level.var (unquote_int n)
 
   let unquote_level_expr (trm : Levels.Level.t * quoted_int) : Univ.Universe.t =

@@ -1,7 +1,8 @@
 From MetaRocq.Quotation.ToTemplate Require Import Init.
 From MetaRocq.Quotation.ToTemplate.Stdlib Require Import (hints) Init MSets Numbers.
 From MetaRocq.Quotation.ToTemplate.Utils Require Import (hints) MROption bytestring.
-From MetaRocq.Quotation.ToTemplate.Common Require Import (hints) BasicAst config.
+From MetaRocq.Quotation.ToTemplate.Stdlib Require Import (hints) Lists Strings.
+From MetaRocq.Quotation.ToTemplate.Common Require Import (hints) BasicAst config Kernames.
 From MetaRocq.Quotation.ToTemplate.QuotationOf.Common Require Import Universes.Instances.
 From MetaRocq.Common Require Import Kernames Universes UniversesDec.
 
@@ -21,6 +22,15 @@ Module QuoteUnivConstraintSet := MSets.QuoteMSetAVL UnivConstraint UnivConstrain
 Export (hints) QuoteUnivConstraintSet.
 
 Module QuoteUniverses1.
+  Module Import UGlobal.
+    #[export] Instance quote_t : ground_quotable UGlobal.t :=
+      ltac:(destruct 1; exact _).
+    #[export] Instance quote_lt_ {x y} : ground_quotable (UGlobal.lt_ x y) :=
+      ground_quotable_of_iff (UGlobal.compare_lt_lt x y).
+    #[export] Hint Unfold UGlobal.lt : quotation.
+  End UGlobal.
+  Export (hints) UGlobal.
+
   Module Import Level.
     #[export] Instance quote_t_ : ground_quotable Level.t_ := ltac:(destruct 1; exact _).
     #[export] Hint Unfold Level.t : quotation.

@@ -1795,6 +1795,32 @@ Module Clauses (LS : LevelSets).
         rewrite ih. right; firstorder.
   Qed.
 
+  (** The clauses of [l ⋞ r] added to [acc]: [clauses_of_le l r] is
+      [add_clauses_of_le l r Clauses.empty]. *)
+  Definition add_clauses_of_le l r acc :=
+    LevelExprSet.fold (fun lk acc => Clauses.add (r, lk) acc) (NES.t_set l)
+      acc.
+
+  Lemma add_clauses_of_le_spec l r acc cl :
+    Clauses.In cl (add_clauses_of_le l r acc) <->
+    LevelExprSet.Exists (fun lk => cl = (r, lk)) l \/ Clauses.In cl acc.
+  Proof.
+    rewrite /add_clauses_of_le.
+    eapply LevelExprSetProp.fold_rec.
+    - move=> s' he; split; first by right.
+      move=> [[x [hx _]]|h] //. now apply he in hx.
+    - move=> x a s' s'' hin hnin hadd ih.
+      rewrite Clauses.add_spec ih. split.
+      * move=> [->|[[x' [hx' ->]]|h]].
+        + left. exists x. split => //. apply hadd. now left.
+        + left. exists x'. split => //. apply hadd. now right.
+        + now right.
+      * move=> [[x' [/hadd [<-|hx'] ->]]|h].
+        + now left.
+        + right. left. now exists x'.
+        + right. now right.
+  Qed.
+
   Lemma clauses_of_le_nempty l r : ~ Clauses.Empty (clauses_of_le l r).
   Proof.
     intros he. red in he. eapply he.

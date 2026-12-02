@@ -1,7 +1,8 @@
 From MetaRocq.Utils.MRTactics Require Import DestructHead UniquePose.
 From MetaRocq.PCUIC Require Import utils.PCUICPrimitive.
 From MetaRocq.Quotation.ToPCUIC Require Import Init.
-From MetaRocq.Quotation.ToPCUIC Require Import (hints) Stdlib.Init Stdlib.Numbers Stdlib.Floats.
+From MetaRocq.Quotation.ToPCUIC Require Import (hints) Stdlib.Init
+  Stdlib.Numbers Stdlib.Floats Stdlib.Strings.
 From MetaRocq.Quotation.ToPCUIC.Common Require Import (hints) Universes Primitive.
 From MetaRocq.Quotation.ToPCUIC.Utils Require Import (hints) All_Forall.
 
@@ -18,7 +19,10 @@ From MetaRocq.Quotation.ToPCUIC.Utils Require Import (hints) All_Forall.
 
 #[export] Instance quote_prim_model {term tag} {qterm : quotation_of term} {quote_term : ground_quotable term} : ground_quotable (prim_model term tag) := ltac:(destruct 1; eauto).
 
-#[export] Instance quote_pstring : ground_quotable PrimString.string := fun s => PCUICAst.tString s.
+(* Defined in Stdlib.Strings, which Universes needs; re-exported here, where it
+   used to be. *)
+#[export] Existing Instance
+  MetaRocq.Quotation.ToPCUIC.Stdlib.Strings.quote_pstring.
 
 #[export] Instance quote_prim_model_of {term tag} {qterm : quotation_of term} {quote_term : ground_quotable term} : ground_quotable (prim_model_of term tag) := ltac:(cbv [prim_model_of]; destruct tag; exact _).
 

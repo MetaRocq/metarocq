@@ -1,5 +1,6 @@
 From MetaRocq.Quotation.ToPCUIC Require Import Init.
 From MetaRocq.Quotation.ToPCUIC.QuotationOf.Common.Universes Require Export
+  UGlobal.Instances
   Level.Instances
   LevelSet.Instances
   LevelSetOrdProp.Instances

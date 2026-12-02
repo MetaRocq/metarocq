@@ -19,19 +19,22 @@ Definition of_level (l : Level.t_) : UnivLvl.t := UnivLvl.of_level l.
 Coercion of_level : Level.t_ >-> UnivLvl.t.
 (* Coercion UnivLvl.of_level : Level.t >-> UnivLvl.t. *)
 
-Coercion Level.level : string >-> Level.t_.
+(* Levels for testing, named by a library of one component. *)
+Definition level_of_name (s : string) : Level.t_ :=
+  Level.level (UGlobal.make [PStringOT.of_string s] "" 0).
+Coercion level_of_name : string >-> Level.t_.
 
 Definition makel (l : Level.t) (n : nat) : UnivLvl.t := UnivLvl.make (l, n).
 
-Notation " l + k " := (UnivLvl.make (Level.level l, k)).
+Notation " l + k " := (UnivLvl.make (level_of_name l, k)).
 
 Notation "x ⊔ y" := (UnivLvl.union x y) (at level 60) : univ_scope.
 
 
 Definition test_model : option universe_model :=
-  let la := Level.level "a" in
-  let lb := Level.level "b" in
-  let lc := Level.level "c" in
+  let la := level_of_name "a" in
+  let lb := level_of_name "b" in
+  let lc := level_of_name "c" in
   let ls := levels_of_list [la; lb; lc] in
   let cs := constraints_of_list ["a" + 1 ≤ lb; lb ≤ la ⊔ lc]%cstr in
   push_uctx init_model (ls, cs).

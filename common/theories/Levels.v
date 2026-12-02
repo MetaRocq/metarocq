@@ -3,6 +3,11 @@ From Equations Require Import Equations.
 From MetaRocq.Utils Require Import utils MRMSets MRFSets NonEmptyLevelExprSet MRClasses.
 From MetaRocq.Common Require Import BasicAst config UnivConstraintType.
 From Stdlib Require Import ssreflect.
+From Stdlib Require Uint63 PString.
+From MetaRocq.Utils Require Show.
+(** Only the numeral notation: Uint63 also defines a [φ] notation. *)
+Export (notations) PrimInt63.
+Export PrimString.PStringNotations.
 
 Local Open Scope nat_scope.
 Local Open Scope string_scope2.
@@ -22,6 +27,281 @@ Ltac absurd :=
 #[global]
 Hint Extern 10 => absurd : core.
 
+(** * Primitive strings, compared natively *)
+
+Module PStringOT <: UsualOrderedType.
+  Definition t := PrimString.string.
+  Definition eq : t -> t -> Prop := eq.
+  Definition eq_equiv : Equivalence eq := _.
+  Definition compare : t -> t -> comparison := PrimString.compare.
+  Definition lt (x y : t) : Prop := compare x y = Lt.
+
+  Lemma compare_refl x : compare x x = Eq.
+  Proof. apply PString.compare_refl. Qed.
+
+  #[global] Instance lt_strorder : StrictOrder lt.
+  Proof.
+    split.
+    - intros x h. unfold lt in h. now rewrite compare_refl in h.
+    - intros x y z. apply PString.compare_trans.
+  Qed.
+
+  #[global] Instance lt_compat : Proper (eq ==> eq ==> iff) lt.
+  Proof. intros x y e z w e'. unfold eq in *; subst. reflexivity. Qed.
+
+  Lemma compare_spec x y : CompareSpec (x = y) (lt x y) (lt y x) (compare x y).
+  Proof.
+    unfold lt, compare.
+    destruct (PrimString.compare x y) eqn:h; constructor; auto.
+    - now apply PString.compare_eq.
+    - now rewrite PString.compare_antisym h.
+  Qed.
+
+  Definition eq_dec (x y : t) : {x = y} + {x <> y}.
+  Proof.
+    destruct (PrimString.compare x y) eqn:h;
+      [left; now apply PString.compare_eq | right | right];
+      intros e; subst; now rewrite PString.compare_refl in h.
+  Defined.
+
+  Definition eqb (x y : t) : bool :=
+    match compare x y with Eq => true | _ => false end.
+
+  #[global, program] Instance reflect_pstring : ReflectEq t := { eqb := eqb }.
+  Next Obligation.
+    rewrite /eqb. destruct (compare_spec x y); constructor; auto;
+      intros e; subst; now apply irreflexivity in H.
+  Qed.
+
+  (** Conversions from and to bytestrings, for parsing and printing. *)
+  Definition char63_of_byte (b : Byte.byte) : PrimString.char63 :=
+    Uint63.of_Z (Z.of_nat (Byte.to_nat b)).
+
+  Fixpoint of_string (s : string) : t :=
+    match s with
+    | String.EmptyString => ""%pstring
+    | String.String b s =>
+      PrimString.cat (PrimString.make 1%uint63 (char63_of_byte b))
+        (of_string s)
+    end.
+
+  (* Not [Show.string_of_pstring], which prints the list of characters. *)
+  Definition to_string (s : t) : string :=
+    String.concat ""
+      (List.map Show.char63_to_string (PrimStringAxioms.to_list s)).
+End PStringOT.
+
+(** Library names: lists of primitive strings, in reverse order. *)
+Module PDirPathOT := ListOrderedType PStringOT.
+
+(** * Global universes
+
+  As in Rocq ([Univ.UGlobal]): the library (a dirpath of primitive
+  strings, stored in reverse for faster discrimination), a process
+  identifier and a unique number.
+  The comparison starts with the unique number, which discriminates
+  universes of the same library without looking at its name. *)
+Module UGlobal.
+  Record t :=
+    make { library : list PrimString.string; process : string;
+           uid : Uint63.int }.
+  Derive NoConfusion for t.
+  Arguments make library%_list process%_bs uid%_uint63.
+
+  (** Uids are primitive 63-bit integers, as Rocq's, compared in
+      constant time. [eqb] and [ltb] extract to [Uint63.equal] and
+      [Uint63.lt], which OCaml inlines, unlike [Uint63.compare]. *)
+  Definition compare_uid (n m : Uint63.int) : comparison :=
+    if PrimInt63.eqb n m then Eq else if PrimInt63.ltb n m then Lt else Gt.
+
+  Lemma compare_uid_spec n m : compare_uid n m = Uint63.compare n m.
+  Proof.
+    rewrite /compare_uid Uint63.compare_spec.
+    destruct (PrimInt63.eqb n m) eqn:e.
+    - apply Uint63.eqb_spec in e; subst. now rewrite Z.compare_refl.
+    - destruct (PrimInt63.ltb n m) eqn:l.
+      + apply Uint63.ltb_spec in l. symmetry; now apply Z.compare_lt_iff.
+      + apply Uint63.eqb_false_spec in e.
+        have nlt : ~ (Uint63.to_Z n < Uint63.to_Z m)%Z.
+        { rewrite -Uint63.ltb_spec; congruence. }
+        have neq : Uint63.to_Z n <> Uint63.to_Z m.
+        { intros h; apply e, Uint63.to_Z_inj, h. }
+        symmetry; apply Z.compare_gt_iff; lia.
+  Qed.
+
+  Lemma compare_uid_eq n m : compare_uid n m = Eq -> n = m.
+  Proof.
+    rewrite compare_uid_spec Uint63.compare_spec.
+    intros h%Z.compare_eq_iff. now apply Uint63.to_Z_inj.
+  Qed.
+
+  Lemma compare_uid_refl n : compare_uid n n = Eq.
+  Proof.
+    rewrite compare_uid_spec Uint63.compare_spec. apply Z.compare_refl.
+  Qed.
+
+  Lemma compare_uid_sym n m : compare_uid m n = CompOpp (compare_uid n m).
+  Proof.
+    rewrite !compare_uid_spec !Uint63.compare_spec.
+    apply Z.compare_antisym.
+  Qed.
+
+  Lemma compare_uid_trans n m k :
+    compare_uid n m = Lt -> compare_uid m k = Lt -> compare_uid n k = Lt.
+  Proof.
+    rewrite !compare_uid_spec !Uint63.compare_spec !Z.compare_lt_iff.
+    apply Z.lt_trans.
+  Qed.
+
+  Definition compare (u1 u2 : t) : comparison :=
+    match compare_uid u1.(uid) u2.(uid) with
+    | Eq =>
+      match PDirPathOT.compare u1.(library) u2.(library) with
+      | Eq => string_compare u1.(process) u2.(process)
+      | c => c
+      end
+    | c => c
+    end.
+
+  Definition eq : t -> t -> Prop := eq.
+  Definition eq_equiv : Equivalence eq := _.
+
+  Inductive lt_ : t -> t -> Prop :=
+  | lt_uid l p n l' p' n' :
+    compare_uid n n' = Lt -> lt_ (make l p n) (make l' p' n')
+  | lt_library l p n l' p' :
+    PDirPathOT.lt l l' -> lt_ (make l p n) (make l' p' n)
+  | lt_process l p n p' : StringOT.lt p p' -> lt_ (make l p n) (make l p' n).
+  Derive Signature for lt_.
+
+  Definition lt := lt_.
+
+  #[global] Instance lt_strorder : StrictOrder lt.
+  Proof.
+    constructor.
+    - intros [l p n] X; depelim X.
+      * now rewrite compare_uid_refl in H.
+      * now eapply irreflexivity in H.
+      * now eapply irreflexivity in H.
+    - intros x y z X1 X2; depelim X1; depelim X2.
+      all: first [ now (apply lt_uid; eapply compare_uid_trans; eauto)
+                 | now apply lt_uid
+                 | now (apply lt_library; etransitivity; eauto)
+                 | now apply lt_library
+                 | now (apply lt_process; etransitivity; eauto) ].
+  Qed.
+
+  Definition lt_compat : Proper (eq ==> eq ==> iff) lt.
+  Proof.
+    intros x y e z t e'. unfold eq in *; subst. reflexivity.
+  Qed.
+
+  Definition compare_spec :
+    forall x y : t, CompareSpec (x = y) (lt x y) (lt y x) (compare x y).
+  Proof.
+    intros [l p n] [l' p' n']; rewrite /compare /=.
+    destruct (compare_uid n n') eqn:hn.
+    2: now constructor; constructor.
+    2: constructor; constructor; now rewrite compare_uid_sym hn.
+    apply compare_uid_eq in hn; subst.
+    destruct (PDirPathOT.compare_spec l l'); subst.
+    2,3: constructor; now constructor.
+    destruct (CompareSpec_string p p'); subst; constructor; auto;
+      now constructor.
+  Qed.
+
+  Lemma compare_lt_lt x y : compare x y = Lt <-> lt x y.
+  Proof.
+    destruct (compare_spec x y); split; intros h; subst;
+      try congruence; try assumption.
+    - now apply irreflexivity in h.
+    - exfalso. eapply (asymmetry (R := lt)); eassumption.
+  Qed.
+
+  Definition eqb (u1 u2 : t) : bool :=
+    Uint63.eqb u1.(uid) u2.(uid) && ReflectEq.eqb u1.(library) u2.(library) &&
+    ReflectEq.eqb u1.(process) u2.(process).
+
+  #[global, program] Instance reflect_uglobal : ReflectEq t := { eqb := eqb }.
+  Next Obligation.
+    destruct x as [l p n], y as [l' p' n']; rewrite /eqb /=.
+    destruct (Uint63.eqb n n') eqn:hn; cbn;
+      [apply Uint63.eqb_spec in hn; subst|
+       constructor; apply Uint63.eqb_false_spec in hn; congruence].
+    destruct (ReflectEq.eqb_spec l l'); subst; cbn;
+      [|constructor; congruence].
+    destruct (ReflectEq.eqb_spec p p'); subst; constructor; congruence.
+  Qed.
+
+  Definition eq_dec : forall (u1 u2 : t), {u1 = u2} + {u1 <> u2} :=
+    Classes.eq_dec.
+
+  Definition eq_leibniz (x y : t) : eq x y -> x = y := id.
+
+  Definition string_of_uid (n : Uint63.int) : string :=
+    string_of_Z (Uint63.to_Z n).
+
+  (** As [UGlobal.to_string] in Rocq 9.1. *)
+  Definition to_string (u : t) : string :=
+    string_of_dirpath (List.map PStringOT.to_string u.(library)) ^
+    (if u.(process) == "" then "" else "." ^ u.(process)) ^
+    "." ^ string_of_uid u.(uid).
+
+  Fixpoint split_on_dots (s : string) : list string :=
+    match s with
+    | String.EmptyString => [String.EmptyString]
+    | String.String b s =>
+      let r := split_on_dots s in
+      if Byte.eqb b Byte.x2e then String.EmptyString :: r
+      else match r with
+        | [] => [String.String b String.EmptyString]
+        | x :: xs => String.String b x :: xs
+        end
+    end.
+
+  Fixpoint N_of_digits (s : string) (acc : N) : option N :=
+    match s with
+    | String.EmptyString => Some acc
+    | String.String b s =>
+      let n := Byte.to_nat b in
+      if (48 <=? n) && (n <=? 57) then
+        N_of_digits s (acc * 10 + N.of_nat (n - 48))%N
+      else None
+    end.
+
+  Definition N_of_string (s : string) : option N :=
+    match s with
+    | String.EmptyString => None
+    | _ => N_of_digits s 0%N
+    end.
+
+  (** Parses ["Dp.uid"], as printed by [to_string] with an empty process:
+      the last component is the unique number, the others the library. When
+      the last component is not a number, the whole path is the library and
+      the number is 0. *)
+  Definition of_string (s : string) : t :=
+    let comps := split_on_dots s in
+    match List.rev comps with
+    | last :: rdp =>
+      match N_of_string last with
+      | Some n =>
+        make (List.map PStringOT.of_string rdp) "" (Uint63.of_Z (Z.of_N n))
+      | None => make (List.map PStringOT.of_string (List.rev comps)) "" 0
+      end
+    | [] => make [] "" 0
+    end.
+
+  Example of_string_ex :
+    of_string "Stdlib.Init.Datatypes.44" =
+    make ["Datatypes"%pstring; "Init"%pstring; "Stdlib"%pstring] "" 44.
+  Proof. reflexivity. Qed.
+
+  Example to_string_of_string_ex :
+    to_string (of_string "Stdlib.Init.Datatypes.44") =
+    "Stdlib.Init.Datatypes.44".
+  Proof. reflexivity. Qed.
+End UGlobal.
+
 (** * Valuations *)
 
 (** A valuation gives a constant universe level (in nat) or +∞ for each
@@ -32,13 +312,13 @@ Hint Extern 10 => absurd : core.
     while [max (u_1, ... u_n)... >= l] is absurd (unless one of u_1 ... u_n is
     mapped to +∞ as well). *)
 Record valuation :=
-  { valuation_mono : string -> positive ;
+  { valuation_mono : UGlobal.t -> positive ;
     valuation_poly : nat -> nat }.
 
 Class Evaluable (A : Type) := val : valuation -> A -> nat.
 
 Record valuation_inf :=
-  { valuation_inf_mono : string -> option positive ;
+  { valuation_inf_mono : UGlobal.t -> option positive ;
     valuation_inf_poly : nat -> option nat }.
 
 Class EvaluableInf (A : Type) := val_inf : valuation_inf -> A -> option nat.
@@ -47,7 +327,7 @@ Class EvaluableInf (A : Type) := val_inf : valuation_inf -> A -> option nat.
 Module Level.
   Inductive t_ : Set :=
   | lzero
-  | level (_ : string)
+  | level (_ : UGlobal.t)
   | lvar (_ : nat) (* these are debruijn indices *).
   Derive NoConfusion for t_.
 
@@ -84,7 +364,7 @@ Module Level.
     | lzero, lzero => Eq
     | lzero, _ => Lt
     | _, lzero => Gt
-    | level s1, level s2 => string_compare s1 s2
+    | level s1, level s2 => UGlobal.compare s1 s2
     | level _, _ => Lt
     | _, level _ => Gt
     | lvar n, lvar m => Nat.compare n m
@@ -96,7 +376,7 @@ Module Level.
   Inductive lt_ : t -> t -> Prop :=
   | ltSetLevel s : lt_ lzero (level s)
   | ltSetlvar n : lt_ lzero (lvar n)
-  | ltLevelLevel s s' : StringOT.lt s s' -> lt_ (level s) (level s')
+  | ltLevelLevel s s' : UGlobal.lt s s' -> lt_ (level s) (level s')
   | ltLevellvar s n : lt_ (level s) (lvar n)
   | ltlvarlvar n n' : Nat.lt n n' -> lt_ (lvar n) (lvar n').
   Derive Signature for lt_.
@@ -125,7 +405,7 @@ Module Level.
   Proof.
     intros [] []; repeat constructor.
     - eapply CompareSpec_Proper.
-      5: eapply CompareSpec_string. 4: reflexivity.
+      5: eapply UGlobal.compare_spec. 4: reflexivity.
       all: split; [now inversion 1|]. now intros ->.
       all: intro; now constructor.
     - eapply CompareSpec_Proper.
