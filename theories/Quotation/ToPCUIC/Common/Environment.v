@@ -45,12 +45,12 @@ Module QuoteEnvironmentHelper (T : Term) (Import E : EnvironmentSig T).
 
   (* quotable versions *)
   Definition extends_alt (Σ Σ' : global_env) :=
-    [× Σ.(universes) ⊂_cs Σ'.(universes),
+    [× Σ.(ulvls) ⊂_cs Σ'.(ulvls),
       All (fun '(c, _) => { decls & lookup_envs Σ' c = decls ++ lookup_envs Σ c }) (declarations Σ) &
         Retroknowledge.extends Σ.(retroknowledge) Σ'.(retroknowledge)].
 
   Definition extends_decls_alt (Σ Σ' : global_env) :=
-    [× Σ.(universes) = Σ'.(universes),
+    [× Σ.(ulvls) = Σ'.(ulvls),
       All (fun '(c, _) => { decls & lookup_envs Σ' c = decls ++ lookup_envs Σ c }) (declarations Σ) &
         Σ.(retroknowledge) = Σ'.(retroknowledge)].
 

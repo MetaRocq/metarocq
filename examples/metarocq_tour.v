@@ -50,7 +50,7 @@ Defined.
 
 Print typing.
 
-Check type_Sort.
+Check type_Univ.
 Check type_LetIn.
 Check type_Const.
 
@@ -90,11 +90,11 @@ Arguments infer_type {cf nor X_type X normalization_in infer}.
 About Checked_comp.
 
 (** We construct a proof of typing entirely within Rocq, calling the typechecker to produce the derivation *)
-Lemma identity_typing (u := Universe.of_level univ):
-  inh gctx_wf_env [] (tProd (bNamed "s") (tSort (sType u)) (tImpl (tRel 0) (tRel 0))).
+Lemma identity_typing (u := UnivLvl.of_level univ):
+  inh gctx_wf_env [] (tProd (bNamed "s") (tUniv (uType u)) (tImpl (tRel 0) (tRel 0))).
 Proof.
   (* We construct a term *)
-  set (impl := tLambda (bNamed "s") (tSort (sType u)) (tLambda bAnon (tRel 0) (tRel 0))).
+  set (impl := tLambda (bNamed "s") (tUniv (uType u)) (tLambda bAnon (tRel 0) (tRel 0))).
   (* Show that the empty context is well-formed  *)
   assert (wfΓ : forall Σ0 : global_env_ext, abstract_env_ext_rel gctx_wf_env Σ0 -> ∥ wf_local Σ0 [] ∥) by do 2 constructor.
   (** And build the typing derivation reflexively using the type checker *)

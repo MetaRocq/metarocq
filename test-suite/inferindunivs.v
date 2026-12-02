@@ -23,7 +23,7 @@ Definition update_mutual_inductive_entry_inds (mie : mutual_inductive_entry) ind
 	mind_entry_finite := mie.(mind_entry_finite);
     mind_entry_params := mie.(mind_entry_params);
     mind_entry_inds := inds';
-    mind_entry_universes := mie.(mind_entry_universes);
+    mind_entry_ulvls := mie.(mind_entry_ulvls);
     mind_entry_template := mie.(mind_entry_template);
     mind_entry_variance := mie.(mind_entry_variance);
     mind_entry_private := mie.(mind_entry_private) |}.

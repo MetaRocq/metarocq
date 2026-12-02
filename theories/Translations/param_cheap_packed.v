@@ -9,13 +9,14 @@ Local Existing Instance default_fuel.
 
 
 Definition refresh_universe u :=
-  if Universe.is_level u then u else fresh_universe.
+  if UnivLvl.is_level u then u else fresh_universe.
 
-Definition refresh_sort_universe := Sort.map refresh_universe.
+Definition refresh_sort_universe : Universe.t -> Universe.t :=
+  Universe.mapl refresh_universe.
 
 Fixpoint refresh_universes (t : term) {struct t} :=
   match t with
-  | tSort s => tSort (refresh_sort_universe s)
+  | tUniv s => tUniv (refresh_sort_universe s)
   | tProd na b t => tProd na b (refresh_universes t)
   | tLetIn na b t' t => tLetIn na b t' (refresh_universes t)
   | _ => t
@@ -50,8 +51,8 @@ Fixpoint tsl_rec2 (fuel : nat) (Σ : global_env) (G : universe_model) (E : tsl_t
   | S fuel =>
   match t with
   | tRel n => ret (proj2 (tRel n))
-  | tSort s => ret (tLambda (nNamed "A") (tSort s)
-                           (tProd nAnon (tRel 0) (tSort s)))
+  | tUniv s => ret (tLambda (nNamed "A") (tUniv s)
+                           (tProd nAnon (tRel 0) (tUniv s)))
   | tCast t c A => let t1 := tsl_rec1 0 t in
                   t2 <- tsl_rec2 fuel Σ G E Γ t ;;
                   A2 <- tsl_rec2 fuel Σ G E Γ A ;;
@@ -163,7 +164,7 @@ Definition tsl_mind_body (ΣE : tsl_context) (mp : modpath)
                  bodies <- _ ;;
                  ret (_, [{| ind_npars := mind.(ind_npars);
                              ind_bodies := bodies ;
-                 ind_universes := match mind.(ind_universes) with
+                 ind_ulvls := match mind.(ind_ulvls) with
                   | Monomorphic_ctx => Monomorphic_ctx
                   | Polymorphic_ctx ctx => Polymorphic_ctx ctx
                  end;
@@ -180,7 +181,7 @@ Definition tsl_mind_body (ΣE : tsl_context) (mp : modpath)
     intros i ind.
     refine (A <- _ ;; ctors <- _ ;;
             ret {| ind_name := tsl_ident ind.(ind_name);
-                   ind_sort := ind.(ind_sort);
+                   ind_univ := ind.(ind_univ);
                    ind_indices := ind.(ind_indices); (* Not true, should change *)
                    ind_type := A;
                    ind_kelim := ind.(ind_kelim);

@@ -75,16 +75,22 @@ Export (hints) QuoteUniverses1.
   ContextSet.t
 .
 
-#[export] Instance quote_nonEmptyLevelExprSet : ground_quotable Universe.NES.t := ltac:(destruct 1; exact _).
-#[export] Instance quote_Universe : ground_quotable Universe.t := ltac:(destruct 1; exact _).
+#[export] Instance quote_nonEmptyLevelExprSet : ground_quotable UnivLvl.NES.t := ltac:(destruct 1; exact _).
+#[export] Instance quote_UnivLvl : ground_quotable UnivLvl.t := ltac:(destruct 1; exact _).
 
 Module QuoteUniverses2.
+  Module Import Sort.
+    #[export] Instance quote_t : ground_quotable Sort.t := ltac:(destruct 1; exact _).
+  End Sort.
+  Export (hints) Sort.
+
   Module Import Universe.
-    #[export] Instance quote_t_ {univ} {quniv : quotation_of univ} {quote_univ : ground_quotable univ} : ground_quotable (Sort.t_ univ) := ltac:(destruct 1; exact _).
-    #[export] Hint Unfold sort : quotation.
-    #[export] Typeclasses Transparent sort.
+    #[export] Instance quote_t_ {sort ulvl} {qsort : quotation_of sort} {quote_sort : ground_quotable sort} {qulvl : quotation_of ulvl} {quote_ulvl : ground_quotable ulvl} : ground_quotable (Universe.t_ sort ulvl) := ltac:(destruct 1; exact _).
+    #[export] Hint Unfold Universe.t : quotation.
+    #[export] Typeclasses Transparent Universe.t.
     #[local] Hint Constructors or eq : typeclass_instances.
-    #[export] Instance quote_on_sort {univ P def s} {quniv : quotation_of univ} {quote_univ : ground_quotable univ} {quoteP : forall l, s = sType l -> ground_quotable (P l : Prop)} {quote_def : s = sProp \/ s = sSProp -> ground_quotable (def : Prop)} : ground_quotable (@Sort.on_sort univ Prop P def s) := ltac:(cbv [Sort.on_sort]; exact _).
+    #[export] Instance quote_on_sort {ulvl P def u} {qulvl : quotation_of ulvl} {quote_ulvl : ground_quotable ulvl} {quoteP : Universe.s u = sType -> ground_quotable (P (Universe.l u) : Prop)} {quote_def : Universe.s u = sProp \/ Universe.s u = sSProp -> ground_quotable (def : Prop)} : ground_quotable (@Universe.on_sort ulvl Prop P def u).
+    Proof. destruct u as [s l]; cbv [Universe.on_sort] in *; cbn in *; destruct s; exact _. Defined.
   End Universe.
   Export (hints) Universe.
 
@@ -111,30 +117,32 @@ Module QuoteUniverses2.
 End QuoteUniverses2.
 Export (hints) QuoteUniverses2.
 
-#[export] Instance quote_concrete_sort : ground_quotable concrete_sort := ltac:(destruct 1; exact _).
+#[export] Instance quote_Universe : ground_quotable Universe.t := ltac:(destruct 1; exact _).
+
+#[export] Instance quote_concrete_univ : ground_quotable concrete_univ := ltac:(destruct 1; exact _).
 Import StrongerInstances.
 
 #[export] Instance quote_allowed_eliminations : ground_quotable allowed_eliminations := ltac:(destruct 1; exact _).
 
-#[export] Instance quote_declared_cstr_levels {levels cstr} : ground_quotable (declared_univ_cstr_levels levels cstr) := ltac:(cbv [declared_univ_cstr_levels]; exact _).
-#[export] Instance quote_universes_decl : ground_quotable universes_decl := ltac:(destruct 1; exact _).
+#[export] Instance quote_declared_cstr_levels {levels cstr} : ground_quotable (declared_ulvl_cstr_levels levels cstr) := ltac:(cbv [declared_ulvl_cstr_levels]; exact _).
+#[export] Instance quote_ulvls_decl : ground_quotable ulvls_decl := ltac:(destruct 1; exact _).
 #[export] Instance quote_satisfies {v s} {qv : quotation_of v} : ground_quotable (@satisfies v s)
   := ground_quotable_of_dec (@uGraph.satisfies_dec config.default_checker_flags s v).
 #[export] Instance quote_consistent {ctrs} : ground_quotable (@consistent ctrs)
   := ground_quotable_of_dec (@consistent_dec ctrs).
 (* #[export] Instance quote_consistent_extension_on {cs cstr} : ground_quotable (@consistent_extension_on cs cstr)
   := ground_quotable_of_dec (@consistent_extension_on_dec cs cstr). *)
-#[export] Instance quote_leq_universe {cf ϕ u u'} : ground_quotable (@leq_universe cf ϕ u u')
-  := ground_quotable_of_dec (@leq_universe_dec cf ϕ u u').
-#[export] Instance quote_leq_sort_ {cf univ leq_universe s s'} {quote_leq_universe : forall u u', ground_quotable (leq_universe u u':Prop)} : ground_quotable (@leq_sort_ cf univ leq_universe s s') := ltac:(cbv [leq_sort_]; exact _).
-#[export] Instance quote_leq_csort_ {cf s s'} : ground_quotable (@leq_csort cf s s') := @quote_leq_sort_ cf nat _ s s' _.
-#[export] Instance quote_leq_sort {cf ϕ s s'} : ground_quotable (@leq_sort cf ϕ s s') := ltac:(cbv [leq_sort]; exact _).
-#[export] Instance quote_eq_universe {cf ϕ u u'} : ground_quotable (@eq_universe cf ϕ u u')
-  := ground_quotable_of_dec (@eq_universe_dec cf ϕ u u').
-#[export] Instance quote_eq_sort_ {univ eq_universe s s'} {quote_eq_universe : forall u u', ground_quotable (eq_universe u u':Prop)} : ground_quotable (@eq_sort_ univ eq_universe s s') := ltac:(cbv [eq_sort_]; exact _).
-#[export] Instance quote_eq_sort {cf ϕ s s'} : ground_quotable (@eq_sort cf ϕ s s') := ltac:(cbv [eq_sort]; exact _).
-#[export] Instance quote_compare_universe {cf univ pb u u'} : ground_quotable (@compare_universe cf univ pb u u') := ltac:(destruct pb; cbv [compare_universe]; exact _).
-#[export] Instance quote_compare_sort {cf univ pb u u'} : ground_quotable (@compare_sort cf univ pb u u') := ltac:(destruct pb; cbv [compare_sort]; exact _).
+#[export] Instance quote_leq_ulvl {cf ϕ u u'} : ground_quotable (@leq_ulvl cf ϕ u u')
+  := ground_quotable_of_dec (@leq_ulvl_dec cf ϕ u u').
+#[export] Instance quote_leq_univ_ {cf ulvl leq_ulvl u u'} {quote_leq_ulvl : forall l l', ground_quotable (leq_ulvl l l':Prop)} : ground_quotable (@leq_univ_ cf ulvl leq_ulvl u u') := ltac:(cbv [leq_univ_]; exact _).
+#[export] Instance quote_leq_cuniv {cf u u'} : ground_quotable (@leq_cuniv cf u u') := @quote_leq_univ_ cf nat _ u u' _.
+#[export] Instance quote_leq_univ {cf ϕ u u'} : ground_quotable (@leq_univ cf ϕ u u') := ltac:(cbv [leq_univ]; exact _).
+#[export] Instance quote_eq_ulvl {cf ϕ u u'} : ground_quotable (@eq_ulvl cf ϕ u u')
+  := ground_quotable_of_dec (@eq_ulvl_dec cf ϕ u u').
+#[export] Instance quote_eq_univ_ {ulvl eq_ulvl u u'} {quote_eq_ulvl : forall l l', ground_quotable (eq_ulvl l l':Prop)} : ground_quotable (@eq_univ_ ulvl eq_ulvl u u') := ltac:(cbv [eq_univ_]; exact _).
+#[export] Instance quote_eq_univ {cf ϕ u u'} : ground_quotable (@eq_univ cf ϕ u u') := ltac:(cbv [eq_univ]; exact _).
+#[export] Instance quote_compare_ulvl {cf ϕ pb u u'} : ground_quotable (@compare_ulvl cf ϕ pb u u') := ltac:(destruct pb; cbv [compare_ulvl]; exact _).
+#[export] Instance quote_compare_univ {cf ϕ pb u u'} : ground_quotable (@compare_univ cf ϕ pb u u') := ltac:(destruct pb; cbv [compare_univ]; exact _).
 #[export] Instance quote_valid_constraints0 {ϕ ctrs} : ground_quotable (@valid_constraints0 ϕ ctrs)
   := ground_quotable_of_dec (@valid_constraints0_dec ϕ ctrs).
 #[export] Instance quote_valid_constraints {cf ϕ ctrs} : ground_quotable (@valid_constraints cf ϕ ctrs)
@@ -143,4 +151,4 @@ Import StrongerInstances.
 #[export] Instance quote_is_allowed_elimination {cf ϕ allowed u} : ground_quotable (@is_allowed_elimination cf ϕ allowed u)
   := ground_quotable_of_dec (@is_allowed_elimination_dec cf ϕ allowed u).
 
-#[export] Instance quote_universes_entry : ground_quotable universes_entry := ltac:(destruct 1; exact _).
+#[export] Instance quote_ulvls_entry : ground_quotable ulvls_entry := ltac:(destruct 1; exact _).

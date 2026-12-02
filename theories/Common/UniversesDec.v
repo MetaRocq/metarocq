@@ -79,25 +79,25 @@ Proof.
     right. apply levels_of_cs2_spec.
 Qed.
 
-Definition levels_of_universe (u : Universe.t) : LevelSet.t := Universe.levels u.
+Definition levels_of_ulvl (u : UnivLvl.t) : LevelSet.t := UnivLvl.levels u.
 
-Lemma levels_of_universe_spec u cstr (lvls := levels_of_universe u)
+Lemma levels_of_ulvl_spec u cstr (lvls := levels_of_ulvl u)
   : levels_declared (lvls, cstr) u.
 Proof.
-  subst lvls; cbv [levels_of_universe]; cbn [fst snd].
+  subst lvls; cbv [levels_of_ulvl]; cbn [fst snd].
   red. intros le hin. red. cbn. apply LevelSet.add_spec. right.
-  apply Universe.levels_spec. now exists le.2; destruct le.
+  apply UnivLvl.levels_spec. now exists le.2; destruct le.
 Qed.
 
-Lemma declared_univ_cstrs_levels_spec cstrs : declared_univ_cstrs_levels (univ_constraints_levels cstrs) cstrs.
+Lemma declared_ulvl_cstrs_levels_spec cstrs : declared_ulvl_cstrs_levels (univ_constraints_levels cstrs) cstrs.
 Proof.
   intros cl hin. apply declared_univ_cstr_levels_spec.
   intros l; rewrite univ_constraints_levels_spec. exists cl; split => //.
 Qed.
 
-Definition leq0_universe_dec (cf := config.default_checker_flags) ϕ u u' : {@leq0_universe ϕ u u'} + {~@leq0_universe ϕ u u'}.
+Definition leq0_ulvl_dec (cf := config.default_checker_flags) ϕ u u' : {@leq0_ulvl ϕ u u'} + {~@leq0_ulvl ϕ u u'}.
 Proof.
-  set (levels := Universe.levels u ∪ Universe.levels u' ∪ (univ_constraints_levels ϕ)).
+  set (levels := UnivLvl.levels u ∪ UnivLvl.levels u' ∪ (univ_constraints_levels ϕ)).
   set (uctx := (LevelSet.remove Level.lzero levels, ϕ)).
   have hc : global_uctx_invariants uctx.
   { red. split.
@@ -105,13 +105,13 @@ Proof.
       now apply LevelSet.remove_spec in hin.
     * red. cbn. subst levels.
       eapply (declared_univ_cstrs_levels_subset (univ_constraints_levels ϕ)).
-      lsets. reflexivity. apply declared_univ_cstrs_levels_spec. }
+      lsets. reflexivity. apply declared_ulvl_cstrs_levels_spec. }
   destruct (push_uctx init_model uctx) eqn:eqp.
-  have := check_leqb_universe_spec u0 uctx hc => /fwd.
+  have := check_leqb_ulvl_spec u0 uctx hc => /fwd.
   { now apply push_uctx_init_model_sat. }
   move/(_ cf u u') => /fwd.
   { cbn. rewrite levelset_add_remove /levels. split; lsets. }
-  move=> -[]. destruct (check_leqb_universe_gen).
+  move=> -[]. destruct (check_leqb_ulvl_gen).
   * left. red. specialize (a eq_refl). red in a. cbn in a. red in a.
     move=> v vsat; move: (a v vsat). intros sat. now depelim sat.
   * move=> _ hv; right => leq. forward hv => //.
@@ -121,31 +121,31 @@ Proof.
     left. intros v hv. elim eqp. now exists v.
 Qed.
 
-Definition leq_universe_dec cf ϕ u u' : {@leq_universe cf ϕ u u'} + {~@leq_universe cf ϕ u u'}.
+Definition leq_ulvl_dec cf ϕ u u' : {@leq_ulvl cf ϕ u u'} + {~@leq_ulvl cf ϕ u u'}.
 Proof.
-  cbv [leq_universe]; destruct (@leq0_universe_dec ϕ u u'); destruct ?; auto.
+  cbv [leq_ulvl]; destruct (@leq0_ulvl_dec ϕ u u'); destruct ?; auto.
 Defined.
 
-Definition eq0_universe_dec ϕ u u' : {@eq0_universe ϕ u u'} + {~@eq0_universe ϕ u u'}.
+Definition eq0_ulvl_dec ϕ u u' : {@eq0_ulvl ϕ u u'} + {~@eq0_ulvl ϕ u u'}.
 Proof.
-  pose proof (eq0_universe_leq0_universe ϕ u u') as H.
-  destruct (@leq0_universe_dec ϕ u u'), (@leq0_universe_dec ϕ u' u); constructor; destruct H; split_and; now auto.
+  pose proof (eq0_ulvl_leq0_ulvl ϕ u u') as H.
+  destruct (@leq0_ulvl_dec ϕ u u'), (@leq0_ulvl_dec ϕ u' u); constructor; destruct H; split_and; now auto.
 Defined.
 
-Definition eq_universe_dec {cf ϕ} u u' : {@eq_universe cf ϕ u u'} + {~@eq_universe cf ϕ u u'}.
+Definition eq_ulvl_dec {cf ϕ} u u' : {@eq_ulvl cf ϕ u u'} + {~@eq_ulvl cf ϕ u u'}.
 Proof.
-  cbv [eq_universe]; destruct ?; auto using eq0_universe_dec.
+  cbv [eq_ulvl]; destruct ?; auto using eq0_ulvl_dec.
 Defined.
 
-Definition eq_sort__dec {univ eq_universe}
-           (eq_universe_dec : forall u u', {@eq_universe u u'} + {~@eq_universe u u'})
+Definition eq_univ__dec {univ eq_ulvl}
+           (eq_ulvl_dec : forall u u', {@eq_ulvl u u'} + {~@eq_ulvl u u'})
            s s'
-  : {@eq_sort_ univ eq_universe s s'} + {~@eq_sort_ univ eq_universe s s'}.
+  : {@eq_univ_ univ eq_ulvl s s'} + {~@eq_univ_ univ eq_ulvl s s'}.
 Proof.
-  cbv [eq_sort_]; repeat destruct ?; auto. all: destruct pst; auto.
+  cbv [eq_univ_]; repeat destruct ?; auto. all: destruct pst; auto.
 Defined.
 
-Definition eq_sort_dec {cf ϕ} s s' : {@eq_sort cf ϕ s s'} + {~@eq_sort cf ϕ s s'} := eq_sort__dec eq_universe_dec _ _.
+Definition eq_univ_dec {cf ϕ} s s' : {@eq_univ cf ϕ s s'} + {~@eq_univ cf ϕ s s'} := eq_univ__dec eq_ulvl_dec _ _.
 
 Definition valid_constraints_dec cf ϕ cstrs : {@valid_constraints cf ϕ cstrs} + {~@valid_constraints cf ϕ cstrs}.
 Proof.
@@ -166,7 +166,7 @@ Proof.
     move/(_ cf cstrs) => /fwd.
     { cbn. red. cbn. split. lsets. red. cbn. rewrite levelset_add_remove /levels.
       rewrite levelset_add_union. eapply (declared_univ_cstrs_levels_subset (univ_constraints_levels cstrs)). lsets.
-      reflexivity. apply declared_univ_cstrs_levels_spec. }
+      reflexivity. apply declared_ulvl_cstrs_levels_spec. }
     move=> -[]. destruct (check_constraints_gen).
     * left. red. specialize (a eq_refl). red in a. cbn in a.
       destruct config.check_univs => //.
@@ -181,12 +181,12 @@ Definition valid_constraints0_dec ϕ ctrs : {@valid_constraints0 ϕ ctrs} + {~@v
 
 Definition is_lSet_dec cf ϕ s : {@is_lSet cf ϕ s} + {~@is_lSet cf ϕ s}.
 Proof.
-  apply eq_sort_dec.
+  apply eq_univ_dec.
 Defined.
 
 Definition is_allowed_elimination_dec cf ϕ allowed u : {@is_allowed_elimination cf ϕ allowed u} + {~@is_allowed_elimination cf ϕ allowed u}.
 Proof.
   cbv [is_allowed_elimination is_true]; destruct ?; auto;
     try solve [ repeat decide equality ].
-  destruct (@is_lSet_dec cf ϕ u), Sort.is_propositional; intuition auto.
+  destruct (@is_lSet_dec cf ϕ u), Universe.is_propositional; intuition auto.
 Defined.

@@ -9,8 +9,8 @@ sig
   type quoted_name
   type quoted_aname
   type quoted_relevance
-  type quoted_universe
-  type quoted_sort
+  type quoted_ulvl
+  type quoted_univ
   type quoted_cast_kind
   type quoted_kernel_name
   type quoted_inductive
@@ -32,9 +32,9 @@ sig
   type quoted_univ_contextset
   type quoted_abstract_univ_context
   type quoted_variance
-  type quoted_universes_decl
+  type quoted_ulvls_decl
 
-  type quoted_universes_entry
+  type quoted_ulvls_entry
   type quoted_ind_entry = quoted_ident * t * quoted_ident list * t list
   type quoted_definition_entry
   type quoted_parameter_entry

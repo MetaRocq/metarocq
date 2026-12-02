@@ -63,10 +63,10 @@ Fixpoint tsl_rec1_app (app : list term) (E : tsl_table) (t : term) : term :=
 
   | _ => let t1 :=
   match t with
-  | tSort s =>
-      tLambda (nNamed "x₁") (tSort s)
-        (tLambda (nNamed "x₂") (tSort s)
-          (tProd nAnon (tRel 1) (tProd nAnon (tRel 1) (tSort s))))
+  | tUniv s =>
+      tLambda (nNamed "x₁") (tUniv s)
+        (tLambda (nNamed "x₂") (tUniv s)
+          (tProd nAnon (tRel 1) (tProd nAnon (tRel 1) (tUniv s))))
 
   | tRel k => tRel (3 * k)
 
@@ -157,7 +157,7 @@ Definition tsl_mind_body (E : tsl_table) (mp : modpath) (kn : kername)
   refine (_, [{| ind_npars := 3 * mind.(ind_npars);
                  ind_params := _;
                  ind_bodies := _;
-                 ind_universes := mind.(ind_universes);
+                 ind_ulvls := mind.(ind_ulvls);
                  ind_variance := mind.(ind_variance)|}]).  (* FIXME always ok? *)
   - refine (let kn' : kername := (mp, tsl_ident kn.2) in
             fold_left_i (fun E i ind => _ :: _ ++ E) mind.(ind_bodies) []).
@@ -173,7 +173,7 @@ Definition tsl_mind_body (E : tsl_table) (mp : modpath) (kn : kername)
     intros i ind.
     refine {| ind_name := tsl_ident ind.(ind_name);
               ind_indices := ind.(ind_indices);
-              ind_sort := ind.(ind_sort);
+              ind_univ := ind.(ind_univ);
               ind_type := _;
               ind_kelim := ind.(ind_kelim);
               ind_ctors := _;

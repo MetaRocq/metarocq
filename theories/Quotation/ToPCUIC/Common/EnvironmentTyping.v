@@ -17,14 +17,14 @@ Module QuoteLookup (Import T : Term) (Import E : EnvironmentSig T) (Import L : L
 
   Section with_refl.
     #[local] Hint Extern 2 => reflexivity : typeclass_instances.
-    #[export] Polymorphic Instance quote_on_udecl_decl {F d} {quoteF1 : forall cb, d = ConstantDecl cb -> ground_quotable (F cb.(cst_universes))} {quoteF2 : forall mb, d = InductiveDecl mb -> ground_quotable (F mb.(ind_universes))} : ground_quotable (@on_udecl_decl _ F d) := ltac:(cbv [on_udecl_decl]; exact _).
+    #[export] Polymorphic Instance quote_on_udecl_decl {F d} {quoteF1 : forall cb, d = ConstantDecl cb -> ground_quotable (F cb.(cst_ulvls))} {quoteF2 : forall mb, d = InductiveDecl mb -> ground_quotable (F mb.(ind_ulvls))} : ground_quotable (@on_udecl_decl _ F d) := ltac:(cbv [on_udecl_decl]; exact _).
   End with_refl.
 
   #[export] Instance quote_consistent_instance {cf lvs ϕ uctx u} : ground_quotable (@consistent_instance cf lvs ϕ uctx u) := ltac:(cbv [consistent_instance]; exact _).
-  #[export] Instance quote_wf_universe {Σ u} : ground_quotable (@wf_universe Σ u)
-    := ground_quotable_of_dec (@wf_universe_dec Σ u).
-  #[export] Instance quote_wf_sort {Σ s} : ground_quotable (@wf_sort Σ s)
-    := ground_quotable_of_dec (@wf_sort_dec Σ s).
+  #[export] Instance quote_wf_ulvl {Σ u} : ground_quotable (@wf_ulvl Σ u)
+    := ground_quotable_of_dec (@wf_ulvl_dec Σ u).
+  #[export] Instance quote_wf_univ {Σ s} : ground_quotable (@wf_univ Σ s)
+    := ground_quotable_of_dec (@wf_univ_dec Σ s).
 
   #[export] Instance quote_declared_constant {Σ id decl} : ground_quotable (@declared_constant Σ id decl) := ltac:(cbv [declared_constant]; exact _).
   #[export] Instance quote_declared_minductive {Σ mind decl} : ground_quotable (@declared_minductive Σ mind decl) := ltac:(cbv [declared_minductive]; exact _).
@@ -49,13 +49,13 @@ Module QuoteEnvTyping (Import T : Term) (Import E : EnvironmentSig T) (Import TU
   #[export] Instance quote_All_local_env {typing Γ} {qtyping : quotation_of typing} {quote_typing : forall Γ j, ground_quotable (typing Γ j)} : ground_quotable (@All_local_env typing Γ) := ltac:(induction 1; exact _).
   Import StrongerInstances.
   #[local] Hint Extern 2 (_ = _) => reflexivity : typeclass_instances.
-  #[export] Instance quote_lift_sorting {checking sorting j} {qcheck : quotation_of checking} {qsorting : quotation_of sorting} {quote_check : forall tm, j_term j = Some tm -> ground_quotable (checking tm (j_typ j))} {quote_sorting : forall u, ground_quotable (sorting (j_typ j) u)} : ground_quotable (@lift_sorting checking sorting j) := ltac:(cbv [lift_sorting]; exact _).
-  #[local] Typeclasses Transparent lift_sorting.
-  #[export] Instance quote_All_local_env_over_sorting
+  #[export] Instance quote_lift_univing {checking sorting j} {qcheck : quotation_of checking} {qsorting : quotation_of sorting} {quote_check : forall tm, j_term j = Some tm -> ground_quotable (checking tm (j_typ j))} {quote_sorting : forall u, ground_quotable (sorting (j_typ j) u)} : ground_quotable (@lift_univing checking sorting j) := ltac:(cbv [lift_univing]; exact _).
+  #[local] Typeclasses Transparent lift_univing.
+  #[export] Instance quote_All_local_env_over_univing
    {checking sorting cproperty sproperty Γ H}
    {qchecking : quotation_of checking} {qsorting : quotation_of sorting} {qcproperty : quotation_of cproperty} {qsproperty : quotation_of sproperty}
    {quote_checking : forall Γ t T, ground_quotable (checking Γ t T)} {quote_sorting : forall Γ T u, ground_quotable (sorting Γ T u)} {quote_sproperty : forall Γ all t u tu, ground_quotable (sproperty Γ all t u tu)} {quote_cproperty : forall Γ all b t tb, ground_quotable (cproperty Γ all b t tb)}
-    : ground_quotable (@All_local_env_over_sorting checking sorting cproperty sproperty Γ H) := ltac:(induction 1; cbv [lift_sorting j_term MROption.option_default] in *; exact _).
+    : ground_quotable (@All_local_env_over_univing checking sorting cproperty sproperty Γ H) := ltac:(induction 1; cbv [lift_univing j_term MROption.option_default] in *; exact _).
   #[export] Instance quote_All_local_env_over {typing property Γ H}
    {qtyping : quotation_of typing} {qproperty : quotation_of property}
    {quote_typing : forall Γ t T, ground_quotable (typing Γ t T)} {quote_property : forall Γ all b t tb, ground_quotable (property Γ all b t tb)}
@@ -122,8 +122,8 @@ Module QuoteGlobalMaps (Import T : Term) (Import E : EnvironmentSig T) (Import T
     #[export] Instance quote_type_local_ctx {Σ Γ Δ u} : ground_quotable (@type_local_ctx P Σ Γ Δ u)
       := ltac:(induction Δ; cbn [type_local_ctx]; exact _).
 
-    #[export] Instance quote_sorts_local_ctx {Σ Γ Δ us} : ground_quotable (@sorts_local_ctx P Σ Γ Δ us)
-      := ltac:(revert us; induction Δ, us; cbn [sorts_local_ctx]; exact _).
+    #[export] Instance quote_univs_local_ctx {Σ Γ Δ us} : ground_quotable (@univs_local_ctx P Σ Γ Δ us)
+      := ltac:(revert us; induction Δ, us; cbn [univs_local_ctx]; exact _).
 
     #[export] Instance quote_on_type {Σ Γ T} : ground_quotable (@on_type P Σ Γ T)
       := ltac:(cbv [on_type]; exact _).
@@ -150,15 +150,15 @@ Module QuoteGlobalMaps (Import T : Term) (Import E : EnvironmentSig T) (Import T
     #[export] Instance quote_on_proj {mdecl mind i k p decl} : ground_quotable (@on_proj mdecl mind i k p decl) := ltac:(destruct 1; cbv [proj_type] in *; exact _).
     #[export] Instance quote_on_projection {mdecl mind i cdecl k p} : ground_quotable (@on_projection mdecl mind i cdecl k p) := ltac:(cbv [on_projection]; exact _).
     #[export] Instance quote_on_projections {mdecl mind i idecl ind_indices cdecl} : ground_quotable (@on_projections mdecl mind i idecl ind_indices cdecl) := ltac:(destruct 1; cbv [on_projection] in *; exact _).
-    #[export] Instance quote_check_ind_sorts {Σ params kelim ind_indices cdecls ind_sort} : ground_quotable (@check_ind_sorts cf P Σ params kelim ind_indices cdecls ind_sort) := ltac:(cbv [check_ind_sorts check_constructors_smaller global_ext_constraints global_constraints] in *; exact _).
-    #[export] Instance quote_on_ind_body {Σ mind mdecl i idecl} : ground_quotable (@on_ind_body cf Pcmp P Σ mind mdecl i idecl) := ltac:(destruct 1; cbv [it_mkProd_or_LetIn mkProd_or_LetIn ind_indices ind_sort] in *; exact _).
+    #[export] Instance quote_check_ind_sorts {Σ params kelim ind_indices cdecls ind_univ} : ground_quotable (@check_ind_sorts cf P Σ params kelim ind_indices cdecls ind_univ) := ltac:(cbv [check_ind_sorts check_constructors_smaller global_ext_constraints global_constraints] in *; exact _).
+    #[export] Instance quote_on_ind_body {Σ mind mdecl i idecl} : ground_quotable (@on_ind_body cf Pcmp P Σ mind mdecl i idecl) := ltac:(destruct 1; cbv [it_mkProd_or_LetIn mkProd_or_LetIn ind_indices ind_univ] in *; exact _).
     #[export] Instance quote_on_variance {Σ univs variances} : ground_quotable (@on_variance cf Σ univs variances) := ltac:(cbv [on_variance consistent_instance_ext consistent_instance global_ext_constraints global_constraints]; exact _).
     #[export] Instance quote_on_inductive {Σ mind mdecl} : ground_quotable (@on_inductive cf Pcmp P Σ mind mdecl) := ltac:(destruct 1; exact _).
     #[export] Instance quote_on_constant_decl {Σ d} : ground_quotable (@on_constant_decl P Σ d) := ltac:(cbv [on_constant_decl]; exact _).
     #[export] Instance quote_on_global_decl {Σ kn d} : ground_quotable (@on_global_decl cf Pcmp P Σ kn d) := ltac:(cbv [on_global_decl]; exact _).
     #[export] Instance quote_on_global_decls_data {univs retro Σ kn d} : ground_quotable (@on_global_decls_data cf Pcmp P univs retro Σ kn d) := ltac:(destruct 1; exact _).
     #[export] Instance quote_on_global_decls {univs retro Σ} : ground_quotable (@on_global_decls cf Pcmp P univs retro Σ) := ltac:(induction 1; exact _).
-    #[export] Instance quote_on_global_univs {univs} : ground_quotable (@on_global_univs univs) := ltac:(cbv [on_global_univs]; exact _).
+    #[export] Instance quote_on_global_ulvls {univs} : ground_quotable (@on_global_ulvls univs) := ltac:(cbv [on_global_ulvls]; exact _).
     #[export] Instance quote_on_global_env {g} : ground_quotable (@on_global_env cf Pcmp P g) := ltac:(cbv [on_global_env]; exact _).
     #[export] Instance quote_on_global_env_ext {Σ} : ground_quotable (@on_global_env_ext cf Pcmp P Σ) := ltac:(cbv [on_global_env_ext]; exact _).
   End GlobalMaps.
@@ -166,7 +166,7 @@ Module QuoteGlobalMaps (Import T : Term) (Import E : EnvironmentSig T) (Import T
   #[export] Existing Instances
     quote_on_context
     quote_type_local_ctx
-    quote_sorts_local_ctx
+    quote_univs_local_ctx
     quote_on_type
     quote_on_type_rel
     quote_on_udecl
@@ -188,7 +188,7 @@ Module QuoteGlobalMaps (Import T : Term) (Import E : EnvironmentSig T) (Import T
     quote_on_global_decl
     quote_on_global_decls_data
     quote_on_global_decls
-    quote_on_global_univs
+    quote_on_global_ulvls
     quote_on_global_env
     quote_on_global_env_ext
   .

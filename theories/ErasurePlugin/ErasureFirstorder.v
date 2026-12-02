@@ -84,7 +84,7 @@ Section TemplateFirstorder.
       (List.rev (c.(cstr_args) ++ mind.(ind_params)))%list.
 
   Definition firstorder_oneind mind (ind : one_inductive_body) :=
-    forallb (firstorder_con mind) ind.(ind_ctors) && negb (Sort.is_level (ind_sort ind)).
+    forallb (firstorder_con mind) ind.(ind_ctors) && negb (Universe.is_level (ind_univ ind)).
 
   Definition firstorder_mutind (mind : mutual_inductive_body) :=
     ~~ (mind.(ind_finite) == CoFinite) &&
@@ -324,7 +324,7 @@ Section pipeline_obseq_lbox_eta.
   Variable axfree : PCUICClassification.axiom_free Σ.
   Variable v : PCUICAst.term.
   Variable i : Kernames.inductive.
-  Variable u : Universes.Instance.t.
+  Variable u : Levels.Instance.t.
   Variable args : list PCUICAst.term.
   Variable Normalisation : (forall Σ, PCUICTyping.wf_ext Σ -> PCUICSN.NormalizationIn Σ).
   Variable typing : ∥PCUICTyping.typing Σ [] t (PCUICAst.mkApps (PCUICAst.tInd i u) args)∥.

@@ -17,19 +17,19 @@ Reserved Notation " Σ ;;; Γ |- t ⇝ u " (at level 50, Γ, t, u at next level)
 Local Open Scope type_scope.
 
 Definition set_array_default (ar : array_model term) (v : term) :=
-  {| array_universe := ar.(array_universe);
+  {| array_ulvl := ar.(array_ulvl);
      array_default := v;
      array_type := ar.(array_type);
      array_value := ar.(array_value) |}.
 
 Definition set_array_type (ar : array_model term) (v : term) :=
-  {| array_universe := ar.(array_universe);
+  {| array_ulvl := ar.(array_ulvl);
      array_default := ar.(array_default);
      array_type := v;
      array_value := ar.(array_value) |}.
 
 Definition set_array_value (ar : array_model term) (v : list term) :=
-  {| array_universe := ar.(array_universe);
+  {| array_ulvl := ar.(array_ulvl);
      array_default := ar.(array_default);
      array_type := ar.(array_type);
      array_value := v |}.
@@ -448,7 +448,7 @@ Definition atom t :=
   match t with
   | tRel _
   | tVar _
-  | tSort _
+  | tUniv _
   | tConst _ _
   | tInd _ _
   | tConstruct _ _ _ => true
@@ -1998,7 +1998,7 @@ Section ReductionCongruence.
     Qed.
 
     Lemma red_primArray_congr (arr arr' : array_model term) :
-      array_universe arr = array_universe arr' ->
+      array_ulvl arr = array_ulvl arr' ->
       All2 (red Σ Γ) (array_value arr) (array_value arr') ->
       red Σ Γ (array_default arr) (array_default arr') ->
       red Σ Γ (array_type arr) (array_type arr') ->

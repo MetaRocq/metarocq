@@ -429,14 +429,14 @@ From MetaRocq.Erasure.Typed Require Erasure.
 
 #[local] Existing Instance config.extraction_checker_flags.
 
-(** A sort reached by reduction from an arity is its sort. *)
-Lemma red_it_mkProd_or_LetIn_sort {Σ : global_env_ext} {wfΣ : wf Σ} Γ ctx s
+(** A univ reached by reduction from an arity is its univ. *)
+Lemma red_it_mkProd_or_LetIn_univ {Σ : global_env_ext} {wfΣ : wf Σ} Γ ctx s
   u :
-  Σ ;;; Γ ⊢ it_mkProd_or_LetIn ctx (tSort s) ⇝ tSort u -> u = s.
+  Σ ;;; Γ ⊢ it_mkProd_or_LetIn ctx (tUniv s) ⇝ tUniv u -> u = s.
 Proof.
   induction ctx as [|d ctx IH] using PCUICInduction.ctx_length_rev_ind
     in Γ, s |- *.
-  - cbn. intros r. eapply invert_red_sort in r. now noconf r.
+  - cbn. intros r. eapply invert_red_univ in r. now noconf r.
   - rewrite it_mkProd_or_LetIn_app /=.
     destruct d as [na [b|] ty]; cbn.
     + intros r. eapply invert_red_letin in r as [[d' [ty' [b' []]]]|r] => //.
@@ -521,7 +521,7 @@ Section TypedFO.
 
   Lemma flag_of_type_tInd Γ ind u isT :
     (forall mdecl idecl, declared_inductive rΣ ind mdecl idecl ->
-      Sort.is_prop (ind_sort idecl) = false) ->
+      Universe.is_prop (ind_univ idecl) = false) ->
     exists p : ~ ∥ Erasure.conv_arity rΣ Γ (tInd ind u) ∥,
       Erasure.flag_of_type rΣ wfrΣ Γ (tInd ind u) isT =
       Erasure.build_flag _ _ _ false (inr p).
@@ -551,7 +551,7 @@ Section TypedFO.
       have [_ onind] := on_declared_inductive (wfΣ := wfΣ) isdecl.
       rewrite (ind_arity_eq onind) !subst_instance_it_mkProd_or_LetIn
         -it_mkProd_or_LetIn_app /= in r.
-      eapply red_it_mkProd_or_LetIn_sort in r. subst univ.
+      eapply red_it_mkProd_or_LetIn_univ in r. subst univ.
       rewrite is_prop_subst_instance_univ. now eapply hsort.
     - rewrite
         Erasure.flag_of_type_clause_1_clause_1_clause_3_clause_1_equation_2.
@@ -559,8 +559,8 @@ Section TypedFO.
   Qed.
   Lemma flag_of_type_clause_tRel Γ T isT n decl ctx s e :
     nth_error Γ n = Some decl ->
-    decl_type decl = it_mkProd_or_LetIn ctx (tSort s) ->
-    Sort.is_prop s = false ->
+    decl_type decl = it_mkProd_or_LetIn ctx (tUniv s) ->
+    Universe.is_prop s = false ->
     exists p : ~ ∥ Erasure.conv_arity rΣ Γ T ∥,
       Erasure.flag_of_type_unfold_clause_1_clause_1 rΣ wfrΣ Γ T isT (tRel n)
         (Erasure.fot_viewc (tRel n)) e =
@@ -580,7 +580,7 @@ Section TypedFO.
       have [wfΣ] := abstract_env_ext_wf X wfrΣ.
       rewrite (infering_tRel_inv _ _ _ _ princ hn) hty
         lift_it_mkProd_or_LetIn /= in r.
-      eapply red_it_mkProd_or_LetIn_sort in r. now subst univ.
+      eapply red_it_mkProd_or_LetIn_univ in r. now subst univ.
     - rewrite
         Erasure.flag_of_type_clause_1_clause_1_clause_3_clause_1_equation_2.
       match goal with |- context [False_rect _ ?p] => destruct p end.
@@ -612,8 +612,8 @@ Section TypedFO.
 
   Lemma flag_of_type_tRel Γ n decl ctx s isT :
     nth_error Γ n = Some decl -> decl_body decl = None ->
-    decl_type decl = it_mkProd_or_LetIn ctx (tSort s) ->
-    Sort.is_prop s = false ->
+    decl_type decl = it_mkProd_or_LetIn ctx (tUniv s) ->
+    Universe.is_prop s = false ->
     exists p : ~ ∥ Erasure.conv_arity rΣ Γ (tRel n) ∥,
       Erasure.flag_of_type rΣ wfrΣ Γ (tRel n) isT =
       Erasure.build_flag _ _ _ false (inr p).
@@ -630,7 +630,7 @@ Section TypedFO.
   Qed.
   Lemma erase_type_aux_tInd Γ erΓ ind u isT nt :
     (forall mdecl idecl, declared_inductive rΣ ind mdecl idecl ->
-      Sort.is_prop (ind_sort idecl) = false) ->
+      Universe.is_prop (ind_univ idecl) = false) ->
     Erasure.erase_type_aux rΣ wfrΣ Γ erΓ (tInd ind u) isT nt =
     ([], TInd ind).
   Proof.
@@ -651,8 +651,8 @@ Section TypedFO.
   Lemma erase_type_aux_tRel Γ (erΓ : Vector.t Erasure.tRel_kind #|Γ|) n decl
     ctx s ind isT nt :
     nth_error Γ n = Some decl -> decl_body decl = None ->
-    decl_type decl = it_mkProd_or_LetIn ctx (tSort s) ->
-    Sort.is_prop s = false ->
+    decl_type decl = it_mkProd_or_LetIn ctx (tUniv s) ->
+    Universe.is_prop s = false ->
     (forall h : n < #|Γ|,
       Vector.nth_order erΓ h = Erasure.RelInductive ind) ->
     Erasure.erase_type_aux rΣ wfrΣ Γ erΓ (tRel n) isT nt = ([], TInd ind).
@@ -682,11 +682,11 @@ Section TypedFO.
     (A : term) : Prop :=
     (exists ind u, A = tInd ind u /\
       forall mdecl idecl, declared_inductive rΣ ind mdecl idecl ->
-        Sort.is_prop (ind_sort idecl) = false) \/
+        Universe.is_prop (ind_univ idecl) = false) \/
     (exists n decl ctx s ind, A = tRel n /\ nth_error Γ n = Some decl /\
       decl_body decl = None /\
-      decl_type decl = it_mkProd_or_LetIn ctx (tSort s) /\
-      Sort.is_prop s = false /\
+      decl_type decl = it_mkProd_or_LetIn ctx (tUniv s) /\
+      Universe.is_prop s = false /\
       forall h : n < #|Γ|, Vector.nth_order erΓ h = Erasure.RelInductive ind).
 
   Lemma erase_type_aux_atom Γ erΓ A isT nt :
@@ -851,7 +851,7 @@ Section TypedFO.
 
   Definition ind_nonprop ind :=
     forall mdecl idecl, declared_inductive rΣ ind mdecl idecl ->
-      Sort.is_prop (ind_sort idecl) = false.
+      Universe.is_prop (ind_univ idecl) = false.
 
   Definition sfo_atom n k A :=
     (exists ind u, A = tInd ind u /\ ind_nonprop ind) \/
@@ -903,8 +903,8 @@ Section TypedFO.
     forall i, k <= i -> i < k + n ->
     exists decl ctx s ind, nth_error Γ i = Some decl /\
       decl_body decl = None /\
-      decl_type decl = it_mkProd_or_LetIn ctx (tSort s) /\
-      Sort.is_prop s = false /\
+      decl_type decl = it_mkProd_or_LetIn ctx (tUniv s) /\
+      Universe.is_prop s = false /\
       forall h : i < #|Γ|, Vector.nth_order erΓ h = Erasure.RelInductive ind.
 
   Lemma ar_ok_cons Γ erΓ k n d x :
@@ -1070,11 +1070,11 @@ Section TypedFO.
         as [[ind hind] [decl [oib' [hn [hb [hty hin']]]]]].
       apply In_nth_error in hin' as [i' hi'].
       eapply Alli_nth_error in onb; tea.
-      exists decl, (ind_params mib ,,, ind_indices oib'), (ind_sort oib'), ind.
+      exists decl, (ind_params mib ,,, ind_indices oib'), (ind_univ oib'), ind.
       repeat split => //.
       - rewrite hty (ind_arity_eq onb) it_mkProd_or_LetIn_app //.
       - eapply forallb_forall in hfo; [|eapply nth_error_In; tea].
-        move/andP: hfo => [_ hs]. destruct (ind_sort oib') => //. }
+        move/andP: hfo => [_ hs]. destructu (ind_univ oib') => //. }
     apply In_nth_error in hin as [i hi].
     have oib_ok := Alli_nth_error _ _ _ _ _ _ onb hi.
     have hon := onConstructors oib_ok.
@@ -1094,7 +1094,7 @@ End TypedFO.
 Lemma firstorder_env'_true decls nm :
   plookup_env (firstorder_env' decls) nm = Some true ->
   exists m, lookup_global decls nm = Some (InductiveDecl m) /\
-    forallb (fun oib => negb (Sort.is_level (ind_sort oib))) (ind_bodies m).
+    forallb (fun oib => negb (Universe.is_level (ind_univ oib))) (ind_bodies m).
 Proof.
   induction decls as [|[kn' []] decls IH]; cbn => //.
   - destruct (eqb_spec nm kn') => //.
@@ -1140,7 +1140,7 @@ Proof.
     rewrite (fresh_lookup_global_In _ _ _ fr (hincl _ hdecl)) in hm.
     noconf hm.
     eapply forallb_forall in hs; [|eapply nth_error_In; tea].
-    destruct (ind_sort idecl) => //.
+    destructu (ind_univ idecl) => //.
   - now destruct ind.
 Qed.
 
@@ -1177,7 +1177,7 @@ Lemma erase_global_decls_deps_recursive_ind {X_type : abstract_env_impl}
   exists prefix tail mib, decls = prefix ++ (kn, InductiveDecl mib) :: tail /\
     exists (X' : X_type.π2.π1) no' ni' wfr wt,
       mibx = @Erasure.erase_ind X_type X' no' ni'
-        (mk_global_env univs tail retro, ind_universes mib) wfr kn mib wt.
+        (mk_global_env univs tail retro, ind_ulvls mib) wfr kn mib wt.
 Proof.
   induction decls as [|[kn' d] decls IH] in X, prop, incl |- *.
   - cbn. easy.
