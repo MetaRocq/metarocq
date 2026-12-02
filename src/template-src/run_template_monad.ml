@@ -333,7 +333,7 @@ let declare_inductive (env: Environ.env) (evm: Evd.evar_map) (infer_univs : bool
     | Some (Some _) -> true
     | _ -> false
   in
-  let ind_kn = DeclareInd.declare_mutual_inductive_with_eliminations mind names [] in
+  let ind_kn = DeclareInd.declare_mutual_inductive_with_eliminations ~poly:(Tm_util.poly_of_mind_entry mind) mind names [] in
   if primitive_expected
   then begin
     let open Record.Data in
