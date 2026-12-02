@@ -17,8 +17,8 @@ Definition e := Level.level "e".
 Definition levels_abcde : LevelSet.t := LevelSetProp.of_list [a; b; c; d; e].
 
 (** The universe [l + n] *)
-Definition univ (l : Level.t) (n : nat) : Universe.t := Universe.make (l, n).
-Definition sup := Universe.sup.
+Definition univ (l : Level.t) (n : nat) : UnivLvl.t := UnivLvl.make (l, n).
+Definition sup := UnivLvl.sup.
 
 Definition cstrs_of_list (l : list UnivConstraint.t) : UnivConstraintSet.t :=
   List.fold_right UnivConstraintSet.add UnivConstraintSet.empty l.
@@ -43,7 +43,7 @@ Definition print_enforce (m : universe_model) (cstr : UnivConstraint.t) : string
   | None => "undeclared levels"
   | Some (inl _) => "consistent"
   | Some (inr loop) =>
-    "loop on " ++ string_of_universe
+    "loop on " ++ string_of_ulvl
       (UnivLoopChecking.from_atoms (UnivLoopChecking.LoopCheck.Impl.CorrectModel.loop_univ loop))
   end.
 

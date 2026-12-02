@@ -52,7 +52,7 @@ Fixpoint tsl_rec0 (E : tsl_table) (t : term) {struct t} : term :=
 with tsl_rec1 (E : tsl_table) (t : term) {struct t} : term :=
   match t with
   | tRel k => tRel (2 * k)
-  | tSort s => tLambda (nNamed "A") (tSort s) (tProd nAnon (tRel 0) (tSort s))
+  | tUniv s => tLambda (nNamed "A") (tUniv s) (tProd nAnon (tRel 0) (tUniv s))
 
   | tProd na A B => let A0 := tsl_rec0 E A in
                    let A1 := tsl_rec1 E A in
@@ -240,7 +240,7 @@ Definition tTranslate (ΣE : tsl_context) (id : ident)
       print_nf ("toto4 " ^ id) ;;
       tmMkDefinition id' t1 ;;
       print_nf ("toto5 " ^ id) ;;
-      let decl := {| cst_universes := [];
+      let decl := {| cst_ulvls := [];
                      cst_type := A; cst_body := Some t |} in
       let Σ' := ConstantDecl kn decl :: (fst ΣE) in
       let E' := (ConstRef kn, tConst id' []) :: (snd ΣE) in

@@ -33,8 +33,8 @@ Notation app0 := (fun t => subst_app t [tRel 0]).
 Fixpoint tsl (ΣE : tsl_context) (Γ : context) (t : term) {struct t}
   : tsl_result term :=
   match t with
-  | tSort s => Γ' <- tsl_ctx ΣE Γ ;;
-              ret (tLambda (nNamed "γ") Γ' (tSort s))
+  | tUniv s => Γ' <- tsl_ctx ΣE Γ ;;
+              ret (tLambda (nNamed "γ") Γ' (tUniv s))
   | tRel k => Γ' <- tsl_ctx ΣE Γ ;;
              ret (tLambda (nNamed "γ") Γ' (proj2 (kproj k (tRel 0))))
   (* | tEvar k ts => tEvar k (map (tsl_rec0 n) ts) *)

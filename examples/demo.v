@@ -118,7 +118,7 @@ MetaRocq Test Quote ((pair' _ _ true 4).(snd')).
 Definition one_i : one_inductive_entry :=
 {|
   mind_entry_typename := "demoBool";
-  mind_entry_arity := tSort Sort.type0;
+  mind_entry_arity := tUniv Universe.type0;
   mind_entry_consnames := ["demoTrue"; "demoFalse"];
   mind_entry_lc := [tRel 1; tRel 1];
 |}.
@@ -126,7 +126,7 @@ Definition one_i : one_inductive_entry :=
 Definition one_i2 : one_inductive_entry :=
 {|
   mind_entry_typename := "demoBool2";
-  mind_entry_arity := tSort Sort.type0;
+  mind_entry_arity := tUniv Universe.type0;
   mind_entry_consnames := ["demoTrue2"; "demoFalse2"];
   mind_entry_lc := [tRel 0; tRel 0];
 |}.
@@ -137,7 +137,7 @@ Definition mut_i : mutual_inductive_entry :=
   mind_entry_finite := Finite;
   mind_entry_params := [];
   mind_entry_inds := [one_i; one_i2];
-  mind_entry_universes := Monomorphic_entry (LevelSet.empty, UnivConstraintSet.empty);
+  mind_entry_ulvls := Monomorphic_entry (LevelSet.empty, UnivConstraintSet.empty);
   mind_entry_template := false;
   mind_entry_variance := None;
   mind_entry_private := None;
@@ -155,7 +155,7 @@ Definition mkImpl (A B : term) : term :=
 Definition one_list_i : one_inductive_entry :=
 {|
   mind_entry_typename := "demoList";
-  mind_entry_arity := tSort Sort.type0;
+  mind_entry_arity := tUniv Universe.type0;
   mind_entry_consnames := ["demoNil"; "demoCons"];
   mind_entry_lc := [tApp (tRel 1) [tRel 0];
     mkImpl (tRel 0) (mkImpl (tApp (tRel 2) [tRel 1]) (tApp (tRel 3) [tRel 2]))];
@@ -166,9 +166,9 @@ Definition mut_list_i : mutual_inductive_entry :=
   mind_entry_record := None;
   mind_entry_finite := Finite;
   mind_entry_params := [{| decl_name := bnamed "A"; decl_body := None;
-                         decl_type := (tSort Sort.type0) |}];
+                         decl_type := (tUniv Universe.type0) |}];
   mind_entry_inds := [one_list_i];
-  mind_entry_universes := Monomorphic_entry (LevelSet.empty, UnivConstraintSet.empty);
+  mind_entry_ulvls := Monomorphic_entry (LevelSet.empty, UnivConstraintSet.empty);
   mind_entry_template := false;
   mind_entry_variance := None;
   mind_entry_private := None;
@@ -182,7 +182,7 @@ MetaRocq Unquote Inductive mut_list_i.
 Definition one_pt_i : one_inductive_entry :=
 {|
   mind_entry_typename := "Point";
-  mind_entry_arity := tSort Sort.type0;
+  mind_entry_arity := tUniv Universe.type0;
   mind_entry_consnames := ["mkPoint"];
   mind_entry_lc := [
     mkImpl (tRel 0) (mkImpl (tRel 1) (tApp (tRel 3) [tRel 2]))];
@@ -193,9 +193,9 @@ Definition mut_pt_i : mutual_inductive_entry :=
   mind_entry_record := Some (Some "pp");
   mind_entry_finite := BiFinite;
   mind_entry_params := [{| decl_name := bnamed "A"; decl_body := None;
-                         decl_type := (tSort Sort.type0) |}];
+                         decl_type := (tUniv Universe.type0) |}];
   mind_entry_inds := [one_pt_i];
-  mind_entry_universes := Monomorphic_entry ContextSet.empty;
+  mind_entry_ulvls := Monomorphic_entry ContextSet.empty;
   mind_entry_template := false;
   mind_entry_variance := None;
   mind_entry_private := None;
@@ -379,10 +379,10 @@ Inductive T : Type :=
 MetaRocq Quote Recursively Definition TT := T.
 
 Unset MetaRocq Strict Unquote Universe Mode.
-MetaRocq Unquote Definition t := (tSort (sType (Universe.of_level (Level.level "Top.20000")))).
-MetaRocq Unquote Definition t' := (tSort (sType fresh_universe)).
-MetaRocq Unquote Definition myProp := (tSort sProp).
-MetaRocq Unquote Definition mySet := (tSort (sType (Universe.of_level Level.lzero))).
+MetaRocq Unquote Definition t := (tUniv (uType (UnivLvl.of_level (Level.level "Top.20000")))).
+MetaRocq Unquote Definition t' := (tUniv (uType fresh_universe)).
+MetaRocq Unquote Definition myProp := (tUniv uProp).
+MetaRocq Unquote Definition mySet := (tUniv (uType (UnivLvl.of_level Level.lzero))).
 
 (** Cofixpoints *)
 CoInductive streamn : Set :=

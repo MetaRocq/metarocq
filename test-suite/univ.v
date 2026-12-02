@@ -17,7 +17,7 @@ MetaRocq Quote Definition a_random_univ := Type.
 
 Example a_random_univ_ex :
   exists l, a_random_univ =
-            tSort (sType (Universe.of_level (Level.level l))).
+            tUniv (uType (UnivLvl.of_level (Level.level l))).
 Proof. eexists. reflexivity. Qed.
 
 (* Back and forth *)
@@ -30,18 +30,18 @@ MetaRocq Unquote Definition univ_foo_back := univ_foo_syn.
 
 (* Print univ_foo_back. *)
 
-Fail MetaRocq Unquote Definition t1 := (tSort (sType (Universe.of_level (Level.level "Top.400")))).
+Fail MetaRocq Unquote Definition t1 := (tUniv (uType (UnivLvl.of_level (Level.level "Top.400")))).
 (* Fails with "Level Top.<something> not a declared level and you are in Strict Unquote Universe Mode." *)
 
 Unset MetaRocq Strict Unquote Universe Mode.
-MetaRocq Unquote Definition t2 := (tSort (sType fresh_universe)).
-MetaRocq Unquote Definition t3 := (tSort (sType (Universe.of_level (Level.level "Top.400")))).
+MetaRocq Unquote Definition t2 := (tUniv (uType fresh_universe)).
+MetaRocq Unquote Definition t3 := (tUniv (uType (UnivLvl.of_level (Level.level "Top.400")))).
 
 Monomorphic Universe i j.
 
 Set MetaRocq Strict Unquote Universe Mode.
 MetaRocq Quote Definition testij := (Type@{j} -> Type@{i}).
-MetaRocq Unquote Definition T'' := (tSort (sType (Universe.of_level (Level.level "j")))).
+MetaRocq Unquote Definition T'' := (tUniv (uType (UnivLvl.of_level (Level.level "j")))).
 Unset MetaRocq Strict Unquote Universe Mode.
 
 
@@ -98,7 +98,7 @@ Definition clean_universes_decl (m : mutual_inductive_entry) : mutual_inductive_
     mind_entry_finite := m.(mind_entry_finite);
     mind_entry_params := m.(mind_entry_params);
     mind_entry_inds := m.(mind_entry_inds);
-    mind_entry_universes := clean_universes_entry m.(mind_entry_universes);
+    mind_entry_ulvls := clean_universes_entry m.(mind_entry_ulvls);
     mind_entry_template := m.(mind_entry_template);
     mind_entry_variance := m.(mind_entry_variance);
     mind_entry_private := m.(mind_entry_private) |}.
@@ -168,10 +168,10 @@ Module toto.
 
   (* MetaRocq Run (en <- tmEval all (mind_body_to_entry (Build_minductive_decl 0 [{| *)
   (*  ind_name := "TT2"; *)
-  (*  ind_type := tSort ((Level.lvar 1, false) :: nil)%list; *)
+  (*  ind_type := tUniv ((Level.lvar 1, false) :: nil)%list; *)
   (*  ind_kelim := InProp :: (InSet :: InType :: nil)%list; *)
   (*  ind_ctors := ("tt2", *)
-  (*               tProd nAnon (tSort ((Level.lvar 0, false) :: nil)%list) (tRel 1), *)
+  (*               tProd nAnon (tUniv ((Level.lvar 0, false) :: nil)%list) (tRel 1), *)
   (*               1) :: nil; *)
   (*  ind_projs := nil |}] (UContext.make (Level.lvar 0 :: Level.lvar 1 :: nil)%list *)
   (*    (UnivConstraintSet.add (make_univ_constraint (Level.lvar 0) Lt (Level.lvar 1)) *)
@@ -195,7 +195,7 @@ Definition nNamedR (s : string) := mkBindAnn (nNamed s) Relevant.
 Definition nAnonR := mkBindAnn nAnon Relevant.
 
 Unset MetaRocq Strict Unquote Universe Mode.
-MetaRocq Unquote Definition bla' := (tLambda (nNamedR "T") (tSort (sType (Universe.of_level (Level.level "Top.46")))) (tLambda (nNamedR "T2") (tSort (sType (Universe.of_level (Level.level "Top.477")))) (tProd nAnonR (tRel 1) (tRel 1)))).
+MetaRocq Unquote Definition bla' := (tLambda (nNamedR "T") (tUniv (uType (UnivLvl.of_level (Level.level "Top.46")))) (tLambda (nNamedR "T2") (tUniv (uType (UnivLvl.of_level (Level.level "Top.477")))) (tProd nAnonR (tRel 1) (tRel 1)))).
 
 (*
 Set Printing Universes.
@@ -232,7 +232,7 @@ MetaRocq Quote Definition qT := Eval compute in F.
 From Stdlib Require Import List. Import ListNotations.
 (* NOTE: the command below doesn't work -- gives Error: Anomaly "Universe Var(1) undefined." *)
 (* Fail MetaRocq Unquote Definition T'2 := *)
-(*   (tSort (Universe.make (Level.lvar 1))). *)
+(*   (tUniv (UnivLvl.make (Level.lvar 1))). *)
 
 MetaRocq Quote Recursively Definition qT' := F.
 
@@ -252,6 +252,6 @@ MetaRocq Quote Recursively Definition ff := f'.
 (* Require Import MetaRocq.Checker.All. *)
 (* Compute (infer' (empty_ext (fst ff)) [] (snd ff)). *)
 (* Check (eq_refl : infer' (empty_ext (fst ff)) [] (snd ff) = *)
-(*          Checked (tSort (Universe.from_kernel_repr (Level.level _, true) [(Level.level _, true)]))). *)
+(*          Checked (tUniv (UnivLvl.from_kernel_repr (Level.level _, true) [(Level.level _, true)]))). *)
 (* Open Scope string_scope. *)
-(* Check (eq_refl : infer [] init_graph [] ((tProd (nNamed "A") (tSort (Universe.make (Level.level _))) (tProd (nNamed "B") (tSort (Universe.make (Level.level _))) (tProd nAnon (tRel 1) (tProd nAnon (tRel 1) (tRel 3)))))) = Checked (tSort _)). *)
+(* Check (eq_refl : infer [] init_graph [] ((tProd (nNamed "A") (tUniv (UnivLvl.make (Level.level _))) (tProd (nNamed "B") (tUniv (UnivLvl.make (Level.level _))) (tProd nAnon (tRel 1) (tProd nAnon (tRel 1) (tRel 3)))))) = Checked (tUniv _)). *)
