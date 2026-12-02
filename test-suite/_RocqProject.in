@@ -63,4 +63,7 @@ univ.v
 vs.v
 ind_fresh_univ.v
 reduce_fix_types.v
+color.v
+polynomials.v
+UnsafeCheckTest.v
 

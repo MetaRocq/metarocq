@@ -1,0 +1,24 @@
+(** MetaRocq UnsafeCheck on whole developments: with eta for functions and
+    primitive records, and with the types of the recursive arguments of
+    fixpoints reduced, the checker should accept them.
+
+    - [color]: graph coloring by Andrew W. Appel, from CertiRocq's
+      test-suite (tests/lib/Color.v).
+    - [polynomials]: polynomials and a reflexive tactic for boolean goals,
+      by Rafael Bocquet and Matthieu Sozeau, from Equations' examples
+      (examples/polynomials.v, v1.3.1-9.1), relicensed under the MIT
+      license for MetaRocq.
+    - [vs]: the VeriStar entailment checker, as already in this test-suite
+      (from CertiRocq's tests/lib/vs.v). *)
+
+From MetaRocq.Template Require Import Loader.
+From MetaRocq.SafeCheckerPlugin Require Import Loader.
+From MetaRocq.TestSuite Require color polynomials vs.
+
+Set MetaRocq Quote Reduce Fix Types.
+
+Time MetaRocq UnsafeCheck color.palette.
+Time MetaRocq UnsafeCheck color.main.
+Time MetaRocq UnsafeCheck vs.main.
+Time MetaRocq UnsafeCheck @polynomials.correctness_classical.
+Time MetaRocq UnsafeCheck @polynomials.neg_involutive.
