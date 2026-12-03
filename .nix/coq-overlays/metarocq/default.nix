@@ -60,6 +60,70 @@ let
 
   corePackages = map opamName (lib.remove "all" (lib.attrNames packages));
 
+  # The directories of each package, as given by the package fields of their
+  # dune files.  "all" stands for the rocq-metarocq meta-package, whose job
+  # also runs the test-suite and the examples.
+  packageDirs = {
+    "utils" = [ "theories/Utils" ];
+    "common" = [ "theories/Common" ];
+    "template-rocq" = [
+      "theories/Template"
+      "src/template-src"
+      "src/template-extractable"
+    ];
+    "pcuic" = [ "theories/PCUIC" ];
+    "template-pcuic" = [ "theories/TemplatePCUIC" ];
+    "safechecker" = [
+      "theories/SafeChecker"
+      "theories/SafeCheckerPlugin"
+      "src/safechecker-plugin"
+    ];
+    "erasure" = [
+      "theories/Erasure"
+      "theories/ErasurePlugin"
+      "src/erasure-plugin"
+    ];
+    "quotation" = [ "theories/Quotation" ];
+    "translations" = [ "theories/Translations" ];
+    "all" = [
+      "test-suite"
+      "examples"
+    ];
+  };
+
+  # When building from local sources (as the CI does), each package only gets
+  # its own directories, its opam files and the root dune files, so that a
+  # change elsewhere (another package, the CI files, the documentation) keeps
+  # its derivation, and the build cached for it.  theories/ and src/ are
+  # always kept, possibly empty, for the aliases of the root dune file.
+  isSourceDir = v: lib.isString v && lib.hasPrefix "/" v;
+  packageSrc =
+    package:
+    let
+      dirs = packageDirs.${package};
+      files =
+        [
+          "dune-project"
+          "dune"
+          "${opamName package}.opam"
+        ]
+        ++ lib.optional (package == "all") "rocq-metarocq-test-suite.opam";
+      inDirs = rel: lib.any (d: rel == d || lib.hasPrefix "${d}/" rel) dirs;
+    in
+    builtins.path {
+      name = "source";
+      path = version;
+      filter =
+        path: type:
+        let
+          rel = lib.removePrefix "${version}/" path;
+        in
+        if type == "directory" then
+          lib.elem rel [ "theories" "src" ] || inDirs rel
+        else
+          lib.elem rel files || inDirs rel;
+    };
+
   # A dune command, printed in the log, with one line per command it runs
   # (`progress` prints nothing without a terminal), except the dependency
   # computations (ocamldep, and rocq dep, shown as `rocq <dir>/.<lib>.d`).
@@ -100,8 +164,8 @@ let
             owner
             ;
 
-          # Each package is built from the whole source tree with
-          # `dune build -p rocq-metarocq-<package>`.
+          # Each package is built from its part of the source tree (see
+          # packageSrc) with `dune build -p rocq-metarocq-<package>`.
           useDune = true;
           opam-name = opamName package;
           mlPlugin = true;
@@ -157,6 +221,9 @@ let
             ${dune "build -p rocq-metarocq,rocq-metarocq-test-suite @runtest"}
             runHook postCheck
           '';
+        }
+        // lib.optionalAttrs (package != "single" && isSourceDir version) {
+          src = packageSrc package;
         }
         // lib.optionalAttrs (package != "single") {
           passthru =
