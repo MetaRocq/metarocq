@@ -1094,7 +1094,7 @@ End TypedFO.
 Lemma firstorder_env'_true decls nm :
   plookup_env (firstorder_env' decls) nm = Some true ->
   exists m, lookup_global decls nm = Some (InductiveDecl m) /\
-    forallb (fun oib => negb (Universe.is_level (ind_univ oib))) (ind_bodies m).
+    forallb (fun oib => negb (Universe.is_propositional (ind_univ oib))) (ind_bodies m).
 Proof.
   induction decls as [|[kn' []] decls IH]; cbn => //.
   - destruct (eqb_spec nm kn') => //.
