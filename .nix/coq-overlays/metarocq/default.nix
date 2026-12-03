@@ -85,9 +85,13 @@ let
     ];
     "quotation" = [ "theories/Quotation" ];
     "translations" = [ "theories/Translations" ];
+    # The loop-checking test-suite bundles the modules of the extractable
+    # template plugin, extracted again from the installed theories.
     "all" = [
       "test-suite"
       "examples"
+      "src/template-src"
+      "src/template-extractable"
     ];
   };
 
