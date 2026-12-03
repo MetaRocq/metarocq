@@ -546,7 +546,7 @@ Proof.
   + exfalso.
     clear -isar dar.
     revert dar.
-    generalize ([] : context).
+    generalize ([] :> context).
     induction t; intros ctx; cbn in *; eauto; try congruence.
 Qed.
 
