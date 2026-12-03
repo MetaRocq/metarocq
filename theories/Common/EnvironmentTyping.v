@@ -1363,62 +1363,269 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
       | _ => 0
       end.
 
-    Definition mdecl_at_i mdecl i (Γ:context) k : Prop :=
-      #|Γ| <= k /\ k < #|Γ| + #|mdecl.(ind_bodies)| /\
-       nth_error (List.rev mdecl.(ind_bodies)) (k - #|Γ|) = Some i.
-
-    Reserved Notation " mdecl ;;; Γ |arg+> t " (at level 50, Γ, t at next level).
     Notation subst0 t := (subst t 0).
     Notation "M { j := N }" := (subst [N] j M) (at level 10, right associativity).
 
-    Inductive positive_cstr_arg mdecl Γ : term -> Type :=
-    | pos_arg_closed ty :
-      closedn #|Γ| ty ->
-      mdecl ;;; Γ |arg+> ty
+    (** *** Positivity, through views of constructor arguments
 
-    | pos_arg_concl l k i :
-      (** Mutual inductive references in the conclusion are ok *)
-      #|l| = ind_realargs i -> All (closedn #|Γ|) l ->
-      mdecl_at_i mdecl i Γ k ->
-      mdecl ;;; Γ |arg+> mkApps (tRel k) l
+      This follows the positivity condition for nested inductive types of
+      MetaRocq/nested-eliminators (formalization/Positivity_condition.v).
+      A constructor argument type is read through a view [argument]:
+      - [arg_free t]: [t] does not mention the block;
+      - [arg_sp_uparam largs j args]: [Π largs, A args], where [A] is the
+        [j]-th parameter of the block, a strictly positive uniform one;
+      - [arg_ind largs i inst]: [Π largs, I_i uparams inst], a recursive
+        occurrence of the [i]-th inductive of the block, fully applied to
+        its uniform parameters, unchanged, and to [inst]: the non-uniform
+        parameters and the indices;
+      - [arg_nested largs ind u inst_uparams inst]:
+        [Π largs, ind@{u} (λ ll, a)… inst], a nested occurrence: the
+        uniform parameters of [ind] are instantiated by the views [a], under
+        local binders [ll], and its other parameters and indices by [inst].
+      The local binders [largs] and [ll] are contexts, which may contain
+      let-ins.
 
-    | pos_arg_let na b ty ty' :
-      mdecl ;;; Γ |arg+> ty' {0 := b} ->
-      mdecl ;;; Γ |arg+> tLetIn na b ty ty'
+      The judgments are parameterized by flags [sp], one for each uniform
+      parameter of the block: [#|sp|] is the number of uniform parameters,
+      and [nth j sp false] tells whether the [j]-th one is strictly positive.
+      A declaration is positive ([on_ctype_positive]) when its constructors
+      are, with no uniform parameters ([sp = []]). A declaration can be
+      nested on, at the uniform parameters flagged in [sp], when it is
+      positive with these flags ([nestable]). This judgment also forbids
+      the arguments of constructors, but recursive occurrences, to depend
+      on previous recursive arguments ([rc]): nesting on the declaration
+      would otherwise give an inductive-inductive type.
 
-    | pos_arg_ass na ty ty' :
-      closedn #|Γ| ty ->
-      mdecl ;;; vass na ty :: Γ |arg+> ty' ->
-      mdecl ;;; Γ |arg+> tProd na ty ty'
+      Contexts: a constructor argument type at depth [k] lives under the
+      parameters of the block (assumptions only: let-ins are unfolded) and
+      the previous arguments. The [j]-th parameter is [tRel (k - S j)] and
+      the [i]-th inductive of the block is
+      [tRel (#|ind_bodies mdecl| - S i + k)]. The judgments only use
+      [closedn] and [noccur_between] on terms. *)
 
-  where " mdecl ;;; Γ |arg+> t " := (positive_cstr_arg mdecl Γ t) : type_scope.
+    Inductive argument : Type :=
+    | arg_free (t : term)
+    | arg_sp_uparam (largs : context) (j : nat) (args : list term)
+    | arg_ind (largs : context) (i : nat) (inst : list term)
+    | arg_nested (largs : context) (ind : inductive) (u : Instance.t)
+        (inst_uparams : list (context × argument)) (inst : list term).
 
-    (** A constructor type [t] is positive w.r.t. an inductive block [mdecl]
-      and inductive [i] when it's zeta normal-form is of the shape Π Δ. concl and:
-        - All of the arguments in Δ are positive.
-        - The conclusion is of the shape [mkApps (tRel k) indices]
-          where [k] refers to the current inductive [i] and [indices] does not mention
-          any of the inductive types in the block. I.e. [indices] are closed terms
-          in [params ,,, args]. *)
+    (** A recursive occurrence or a strictly positive parameter. *)
+    Definition check_lax (a : argument) : bool :=
+      match a with arg_free _ => false | _ => true end.
 
-    Reserved Notation " mdecl @ i ;;; Γ |+> t " (at level 50, i, Γ, t at next level).
+    (** The uniform parameters, at depth [k]. *)
+    Definition uparams_rels (nup k : nat) : list term :=
+      map (fun j => tRel (k - S j)) (seq 0 nup).
 
+    (** The type of an argument, from its view, at depth [k], for a block of
+        [nb] inductive types with [nup] uniform parameters. *)
+    Fixpoint argument_to_term (nb nup k : nat) (a : argument) : term :=
+      match a with
+      | arg_free t => t
+      | arg_sp_uparam largs j args =>
+        it_mkProd_or_LetIn largs (mkApps (tRel (k + #|largs| - S j)) args)
+      | arg_ind largs i inst =>
+        it_mkProd_or_LetIn largs
+          (mkApps (tRel (nb - S i + (k + #|largs|)))
+            (uparams_rels nup (k + #|largs|) ++ inst))
+      | arg_nested largs ind u inst_uparams inst =>
+        it_mkProd_or_LetIn largs
+          (mkApps (tInd ind u)
+            (map (fun p => it_mkLambda_or_LetIn p.1
+              (argument_to_term nb nup (k + #|largs| + #|p.1|) p.2))
+              inst_uparams ++ inst))
+      end.
 
-    Inductive positive_cstr mdecl i Γ : term -> Type :=
-    | pos_concl l (headrel := (#|mdecl.(ind_bodies)| - S i + #|Γ|)%nat) :
-      All (closedn #|Γ|) l ->
-      mdecl @ i ;;; Γ |+> mkApps (tRel headrel) l
+    (** The strictly positive uniform parameters, at depth [k]. *)
+    Definition sp_rels (sp : list bool) (k : nat) : list nat :=
+      map (fun j => k - S j) (filter (fun j => nth j sp false) (seq 0 #|sp|)).
 
-    | pos_let na b ty ty' :
-      mdecl @ i ;;; Γ |+> ty' {0 := b} ->
-      mdecl @ i ;;; Γ |+> tLetIn na b ty ty'
+    Definition noccurs (forbid : list nat) (t : term) : bool :=
+      forallb (fun j => noccur_between j 1 t) forbid.
 
-    | pos_ass na ty ty' :
-      mdecl ;;; Γ |arg+> ty ->
-      mdecl @ i ;;; vass na ty :: Γ |+> ty' ->
-      mdecl @ i ;;; Γ |+> tProd na ty ty'
+    (** [t] at depth [k] mentions neither the block, nor the strictly
+        positive uniform parameters, nor the variables of [rc]. *)
+    Definition notin (sp : list bool) (rc : list nat) (k : nat) (t : term) :=
+      closedn k t && noccurs (sp_rels sp k ++ rc) t.
 
-    where " mdecl @ i ;;; Γ |+> t " := (positive_cstr mdecl i Γ t) : type_scope.
+    (** The same for the declarations of a context at depth [k]. *)
+    Definition notin_ctx (sp : list bool) (rc : list nat) (k : nat)
+      (Γ : context) : bool :=
+      test_context_k (fun k' => notin sp (map (Nat.add (k' - k)) rc) k') k Γ.
+
+    (** The arity of the [j]-th parameter, when it is a type family. *)
+    Definition uparam_arity (mdecl : mutual_inductive_body) (j : nat) :
+      option nat :=
+      match nth_error (List.rev (smash_context [] mdecl.(ind_params))) j with
+      | Some d =>
+        match destArity [] d.(decl_type) with
+        | Some (ctx, _) => Some (context_assumptions ctx)
+        | None => None
+        end
+      | None => None
+      end.
+
+    (** The types of the non-uniform parameters and of the indices of an
+        inductive type do not mention its strictly positive uniform
+        parameters ([k] counts the assumptions). *)
+    Inductive sp_arity (npars : nat) (sp : list bool) : nat -> term -> Type :=
+    | spa_par k na ty t :
+      k < npars ->
+      (#|sp| <= k -> notin sp [] k ty) ->
+      sp_arity npars sp (S k) t ->
+      sp_arity npars sp k (tProd na ty t)
+    | spa_let k na b ty t :
+      sp_arity npars sp k (t {0 := b}) ->
+      sp_arity npars sp k (tLetIn na b ty t)
+    | spa_index k na ty t :
+      npars <= k ->
+      notin sp [] k ty ->
+      sp_arity npars sp (S k) t ->
+      sp_arity npars sp k (tProd na ty t)
+    | spa_sort k s :
+      npars <= k ->
+      sp_arity npars sp k (tUniv s).
+
+    (** Nesting in an inductive type with covariant universes is not
+        supported: cumulativity of the outer inductive would then require
+        the nested occurrences to be convertible at different instances. *)
+    Definition nested_variance_ok (mdecl : mutual_inductive_body) :=
+      match ind_variance mdecl with
+      | None => true
+      | Some v =>
+        forallb (fun x => match x with Variance.Covariant => false
+          | _ => true end) v
+      end.
+
+    (** The judgments, for a block [mdecl] with flags [sp], and the
+        recursive arguments [rc] that may not be mentioned. *)
+    Inductive positive_argument (Σ : global_env) : mutual_inductive_body ->
+      list bool -> list nat -> nat -> bool -> argument -> Type :=
+    | pos_arg_free mdecl sp rc k lax t :
+      notin sp [] k t ->
+      positive_argument Σ mdecl sp rc k lax (arg_free t)
+
+    | pos_arg_sp_uparam mdecl sp rc k largs j args :
+      nth j sp false ->
+      uparam_arity mdecl j = Some #|args| ->
+      notin_ctx sp rc k largs ->
+      forallb (notin sp (map (Nat.add #|largs|) rc) (k + #|largs|)) args ->
+      positive_argument Σ mdecl sp rc k true (arg_sp_uparam largs j args)
+
+    | pos_arg_ind mdecl sp rc k largs i idecl inst :
+      nth_error (ind_bodies mdecl) i = Some idecl ->
+      (#|sp| + #|inst|)%nat = ind_realargs idecl ->
+      notin_ctx sp [] k largs ->
+      forallb (notin sp [] (k + #|largs|)) inst ->
+      positive_argument Σ mdecl sp rc k true (arg_ind largs i inst)
+
+    | pos_arg_nested mdecl sp rc k largs ind u inst_uparams inst mdecl' idecl' sp' :
+      declared_inductive Σ ind mdecl' idecl' ->
+      nested_variance_ok mdecl ->
+      nestable Σ mdecl' sp' ->
+      notin_ctx sp rc k largs ->
+      forallb (notin sp [] (k + #|largs|)) inst ->
+      positive_inst Σ mdecl sp (map (Nat.add #|largs|) rc) (k + #|largs|)
+        mdecl' sp' 0 inst_uparams ->
+      positive_argument Σ mdecl sp rc k true
+        (arg_nested largs ind u inst_uparams inst)
+
+    (** The instances of the uniform parameters [j], [j+1], ... of a nested
+        inductive type [mdecl'] with flags [sp']. *)
+    with positive_inst (Σ : global_env) : mutual_inductive_body ->
+      list bool -> list nat -> nat -> mutual_inductive_body ->
+      list bool -> nat -> list (context × argument) -> Type :=
+    | pos_inst_nil mdecl sp rc k mdecl' sp' :
+      positive_inst Σ mdecl sp rc k mdecl' sp' #|sp'| []
+    | pos_inst_cons mdecl sp rc k mdecl' sp' j ll a l :
+      (if nth j sp' false
+       then uparam_arity mdecl' j = Some (context_assumptions ll)
+       else ll = []) ->
+      notin_ctx sp rc k ll ->
+      noccurs (map (Nat.add #|ll|) rc)
+        (argument_to_term #|ind_bodies mdecl| #|sp| (k + #|ll|) a) ->
+      positive_argument Σ mdecl sp (map (Nat.add #|ll|) rc) (k + #|ll|)
+        (nth j sp' false) a ->
+      positive_inst Σ mdecl sp rc k mdecl' sp' (S j) l ->
+      positive_inst Σ mdecl sp rc k mdecl' sp' j ((ll, a) :: l)
+
+    (** A constructor type [t] at depth [k] of the [i]-th inductive is
+        positive when, its let-ins being unfolded, it is of the shape
+        [Π params args, I_i params indices], the arguments are views of
+        positive arguments, and the indices mention neither the block nor
+        the strictly positive uniform parameters. With [rcmode], the
+        recursive arguments are added to [rc]. *)
+    with positive_cstr (Σ : global_env) : mutual_inductive_body ->
+      list bool -> bool -> nat -> nat -> list nat -> term -> Type :=
+    | pos_par mdecl sp rcmode i k rc na ty t :
+      k < ind_npars mdecl ->
+      closedn k ty ->
+      positive_cstr Σ mdecl sp rcmode i (S k) (map S rc) t ->
+      positive_cstr Σ mdecl sp rcmode i k rc (tProd na ty t)
+    | pos_let mdecl sp rcmode i k rc na b ty t :
+      positive_cstr Σ mdecl sp rcmode i k rc (t {0 := b}) ->
+      positive_cstr Σ mdecl sp rcmode i k rc (tLetIn na b ty t)
+    | pos_arg mdecl sp rcmode i k rc na ty t a :
+      ind_npars mdecl <= k ->
+      ty = argument_to_term #|ind_bodies mdecl| #|sp| k a ->
+      positive_argument Σ mdecl sp rc k true a ->
+      check_lax a || noccurs rc ty ->
+      positive_cstr Σ mdecl sp rcmode i (S k)
+        (if rcmode && check_lax a then 0 :: map S rc else map S rc) t ->
+      positive_cstr Σ mdecl sp rcmode i k rc (tProd na ty t)
+    | pos_concl mdecl sp rcmode i k rc l :
+      ind_npars mdecl <= k ->
+      forallb (closedn k) l ->
+      forallb (notin sp [] k) (skipn (ind_npars mdecl) l) ->
+      positive_cstr Σ mdecl sp rcmode i k rc
+        (mkApps (tRel (#|ind_bodies mdecl| - S i + k)) l)
+
+    (** The declaration [mdecl'] can be nested on at the uniform parameters
+        flagged in [sp']. *)
+    with nestable (Σ : global_env) :
+      mutual_inductive_body -> list bool -> Type :=
+    | nestable_intro mdecl' sp' :
+      #|sp'| <= ind_npars mdecl' ->
+      alli (fun j b => ~~ b || isSome (uparam_arity mdecl' j)) 0 sp' ->
+      All (fun idecl => sp_arity (ind_npars mdecl') sp' 0 (ind_type idecl))
+        (ind_bodies mdecl') ->
+      Alli (fun i idecl => All (fun cdecl =>
+          positive_cstr Σ mdecl' sp' true i 0 [] (cstr_type cdecl))
+        (ind_ctors idecl)) 0 (ind_bodies mdecl') ->
+      nestable Σ mdecl' sp'.
+
+    (** Positivity only depends on the declarations of the environment. *)
+    Section PositiveIncl.
+      Context (Σ Σ' : global_env)
+        (incl : forall kn d, In (kn, d) (declarations Σ) ->
+          In (kn, d) (declarations Σ')).
+
+      Lemma declared_inductive_incl ind mdecl idecl :
+        declared_inductive Σ ind mdecl idecl ->
+        declared_inductive Σ' ind mdecl idecl.
+      Proof using incl. intros [h h']; split; auto. now apply incl. Qed.
+
+      Fixpoint positive_argument_incl mdecl sp rc k lax a
+        (h : positive_argument Σ mdecl sp rc k lax a) {struct h} :
+        positive_argument Σ' mdecl sp rc k lax a
+      with positive_inst_incl mdecl sp rc k mdecl' sp' j l
+        (h : positive_inst Σ mdecl sp rc k mdecl' sp' j l) {struct h} :
+        positive_inst Σ' mdecl sp rc k mdecl' sp' j l
+      with positive_cstr_incl mdecl sp rcmode i k rc t
+        (h : positive_cstr Σ mdecl sp rcmode i k rc t) {struct h} :
+        positive_cstr Σ' mdecl sp rcmode i k rc t
+      with nestable_incl mdecl' sp' (h : nestable Σ mdecl' sp') {struct h} :
+        nestable Σ' mdecl' sp'.
+      Proof using incl.
+        all: destruct h.
+        all: try solve [econstructor; eauto using declared_inductive_incl].
+        constructor; auto. clear -a0 positive_cstr_incl.
+        revert a0. generalize 0 at 2 4 as z. intros z a0.
+        induction a0; constructor; auto.
+        clear -p positive_cstr_incl. induction p; constructor; auto.
+      Qed.
+    End PositiveIncl.
 
     Definition lift_level n l :=
       match l with
@@ -1540,7 +1747,7 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
                       (List.rev (lift_context #|cdecl.(cstr_args)| 0 ind_indices));
 
       on_ctype_positive : (* The constructor type is positive *)
-        positive_cstr mdecl i [] (cstr_type cdecl);
+        positive_cstr Σ.1 mdecl [] false i 0 [] (cstr_type cdecl);
 
       on_ctype_variance : (* The constructor type respect the variance annotation
         on polymorphic ulvls, if any. *)
@@ -2100,9 +2307,11 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
     (forall l s, @check_constructors_smaller cf1 (global_ext_constraints Σ) l s ->
       @check_constructors_smaller cf2 (global_ext_constraints Σ') l s) ->
     (forall u l, @on_variance cf1 Σ.1 u l -> @on_variance cf2 Σ'.1 u l) ->
+    (forall kn d, In (kn, d) (declarations Σ.1) ->
+      In (kn, d) (declarations Σ'.1)) ->
     @on_global_decl cf1 Pcmp1 P1 Σ kn d -> @on_global_decl cf2 Pcmp2 P2 Σ' kn d.
   Proof.
-    intros Xcf XP Xcmp Xu Xc Xv.
+    intros Xcf XP Xcmp Xu Xc Xv Xincl.
     destruct d; simpl.
     - apply XP => //.
     - intros [onI onP onNP onV].
@@ -2121,6 +2330,7 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
           intros; apply XP => //.
         * eapply ctx_inst_impl with (1 := on_cindices0).
           intros; apply XP => //.
+        * eapply (positive_cstr_incl Σ.1 Σ'.1 Xincl). eassumption.
         * intros v e.
           eapply cstr_respects_variance_impl.
           2: eauto.

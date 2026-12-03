@@ -1592,7 +1592,7 @@ Proof.
 Qed.
 
 Lemma erases_wf_fixpoints Σ Γ t t' : Σ;;; Γ |- t ⇝ℇ t' ->
-  ErasureProperties.wellformed Σ t -> wf_fixpoints t'.
+  PCUICWellformedGlobals.wellformed Σ t -> wf_fixpoints t'.
 Proof.
   induction 1 using erases_forall_list_ind; cbn; auto; try solve [rtoProp; repeat PCUICAstUtils.solve_all].
   - move/andP => []. rewrite (All2_length X) => -> /=. unfold test_def in *.
