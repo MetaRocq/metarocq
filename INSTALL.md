@@ -124,6 +124,35 @@ them (the `metacoq` Cachix cache filled by the Nix CI may provide some of
 them, see `cachix use metacoq`). Then build MetaRocq with `dune build` in that
 shell, as described below.
 
+This shell is the environment of the `metarocq-utils` package (the
+`shell-attribute` of `.nix/config.nix`): it has the dependencies of
+MetaRocq, but none of the MetaRocq packages, which you build with `dune`.
+
+To have Nix build MetaRocq instead, as the Nix CI does, name the job to
+build. The jobs are the MetaRocq packages (`metarocq-utils`,
+`metarocq-common`, `metarocq-template`, `metarocq-pcuic`,
+`metarocq-template-pcuic`, `metarocq-safechecker`, `metarocq-erasure`,
+`metarocq-quotation`, `metarocq-translations`) and `metarocq`, which
+depends on all of them:
+
+    # nix-build --argstr job metarocq
+
+builds all the MetaRocq packages from the local sources, one Nix derivation
+per package, then builds and runs the test-suite and the examples. Likewise,
+`--argstr job metarocq-erasure` builds the erasure package and the packages
+it depends on (`nix-build` alone only builds `metarocq-utils`). Each package
+is built from its own directories (see `.nix/coq-overlays/metarocq`), so
+after a change Nix only rebuilds the packages whose sources changed and the
+ones depending on them. On x86_64-linux, the packages of the sources of a
+commit built by the Nix CI (e.g. of the `9.1` branch) are fetched from the
+`metacoq` Cachix cache instead.
+
+    # nix-shell --argstr job metarocq
+
+opens a shell where all the MetaRocq packages are installed, built by Nix
+as with `nix-build` (but without the test-suite), e.g. to work on a
+development using MetaRocq. It also has `vsrocqtop` and `pet`.
+
 The Nix shell and an `opam` switch build different Rocq binaries, but both
 use the `_build` directory: switching from one to the other requires a full
 rebuild of MetaRocq.
