@@ -582,7 +582,7 @@ Lemma axiom_free_axiom_free_value Σ t :
 Proof.
   intros axfree.
   cut (Forall is_true []); [|constructor].
-  generalize ([] : list bool).
+  generalize ([] :> list bool).
   induction t using term_forall_list_ind; intros axfree_args all_true; cbn; auto.
   - destruct lookup_env eqn:find; auto.
     destruct g; auto.
