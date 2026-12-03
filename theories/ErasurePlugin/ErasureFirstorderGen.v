@@ -1286,3 +1286,136 @@ Proof.
   exact (verified_lbox_eta_erasure_pipeline_mapping_firstorder_gen_erel Σ1 wfΣ1 _ _
     (sq hev0) fov econf _).
 Qed.
+
+(** Proof-free values ([fo_no_proofs]): no boxes, exact pipeline results, read-back. *)
+
+Lemma compile_value_gen_nopf_nobox (Σ : global_env_ext) v :
+  PCUICTyping.wf Σ -> firstorder_value_nopf Σ v -> ~~ has_box (compile_value_gen Σ v []).
+Proof.
+  intros wfΣ. move: v. apply: firstorder_value_nopf_inds.
+  intros i n ui args mdecl idecl cdecl hd _ _ IH hp _.
+  have hnp := pcuic_lookup_inductive_pars_declared Σ i n mdecl idecl cdecl wfΣ hd.
+  rewrite (compile_value_gen_construct _ _ _ _ _ _ hp hnp) /= skipn_map.
+  move: (skipn _ args) IH. induction 1 as [|a l ha _ IHl] => //=.
+  now rewrite negb_orb ha IHl.
+Qed.
+
+Lemma firstorder_value_nopf_eval (Σ : global_env_ext) t v T :
+  PCUICTyping.wf_ext Σ ->
+  PCUICTyping.typing Σ [] t T -> PCUICWcbvEval.eval Σ t v -> fo_type_inst_nopf Σ T ->
+  firstorder_value_nopf Σ v.
+Proof.
+  intros wf ty ev fo.
+  eapply (firstorder_value_nopf_spec (wfΣ := wf.1) (wfe := wf) v T); tea.
+  - eapply (PCUICClassification.subject_reduction_eval (wfΣ := wf.1)); tea.
+  - now eapply PCUICWcbvEval.eval_to_value.
+Qed.
+
+Corollary verified_lbox_eta_erasure_pipeline_nopf_value (Σ : global_env_ext_map)
+  (HΣ : PCUICTyping.wf_ext Σ) v (fov : firstorder_value_nopf Σ v) econf pr :
+  (transform (verified_lbox_eta_erasure_pipeline econf) (Σ, v) pr).2 = compile_value_gen Σ v [].
+Proof.
+  apply (verified_lbox_eta_erasure_pipeline_firstorder_gen_value_nobox Σ HΣ v
+    (firstorder_value_nopf_gen _ _ fov) econf pr).
+  exact (compile_value_gen_nopf_nobox Σ v (PCUICTyping.wf_ext_wf _ HΣ) fov).
+Qed.
+
+Section PipelineLboxEtaTypedNopf.
+  Variable Σ : global_env_ext_map.
+  Variable HΣ : PCUICTyping.wf_ext Σ.
+  Variable t T : term.
+  Variable typing : PCUICTyping.typing Σ [] t T.
+  Variable foT : fo_type_inst_nopf Σ T.
+  Variable v : term.
+  Variable Heval : ∥ PCUICWcbvEval.eval Σ t v ∥.
+  Variable econf : erasure_configuration.
+
+  Lemma fo_type_nopf_value : firstorder_value_nopf Σ v.
+  Proof. destruct Heval as [ev]. exact (firstorder_value_nopf_eval Σ t v T HΣ typing ev foT). Qed.
+
+  Corollary verified_lbox_eta_erasure_pipeline_fo_type_nopf pr :
+    let p := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr in
+    ∥ EWcbvEval.eval (wfl := EWcbvEvalNamed.extraction_wcbv_flags) p.1 p.2
+      (compile_value_gen Σ v []) ∥.
+  Proof.
+    exact (verified_lbox_eta_erasure_pipeline_fo_type_nobox Σ HΣ t T typing
+      (fo_type_inst_nopf_gen _ _ foT) v Heval econf pr
+      (compile_value_gen_nopf_nobox Σ v (PCUICTyping.wf_ext_wf _ HΣ) fo_type_nopf_value)).
+  Qed.
+End PipelineLboxEtaTypedNopf.
+
+Theorem erasure_pipeline_mapping_nopf econf (p : Ast.Env.program) pr v :
+  let Σ1 := TemplateToPCUIC.trans_global (Ast.Env.empty_ext p.1) in
+  eval_template_program_mapping ([], p) v ->
+  firstorder_value_nopf Σ1 (TemplateToPCUIC.trans Σ1 v) ->
+  let P := run (erasure_pipeline_mapping econf) ([], p) pr in
+  ∥ EWcbvEval.eval (wfl := EWcbvEvalNamed.extraction_wcbv_flags) P.1 P.2
+    (compile_value_gen Σ1 (TemplateToPCUIC.trans Σ1 v) []) ∥.
+Proof.
+  intros Σ1 hev fov. cbv zeta.
+  have [v' [ev hr]] := erasure_pipeline_mapping_firstorder_gen_erel econf p pr v hev
+    (firstorder_value_nopf_gen _ _ fov).
+  have hpost := correctness untyped_pre_erasure_pipeline_mapping ([], p) pr.
+  destruct hpost as [_ [[[wfΣ1 _]] _]].
+  have hnb := compile_value_gen_nopf_nobox Σ1 _ (PCUICTyping.wf_ext_wf _ wfΣ1) fov.
+  now rewrite -(fo_erel_block_nobox _ _ _ hr hnb).
+Qed.
+
+(** Read-back with full information: [readback_at] (type-directed, recovering parameters and
+  universe instances from [T]) inverts [compile_value_gen] on proof-free values. *)
+Lemma readback_at_compile_value_gen (Σ : global_env_ext) T v :
+  PCUICTyping.wf Σ -> firstorder_value_nopf Σ v -> fo_value_at Σ T v ->
+  readback_at Σ T (compile_value_gen Σ v []) = Some v.
+Proof.
+  intros wfΣ fov h. rewrite compile_value_gen_nopf //. now apply readback_at_compile.
+Qed.
+
+Corollary verified_lbox_eta_erasure_pipeline_fo_type_nopf_readback (Σ : global_env_ext_map)
+  (HΣ : PCUICTyping.wf_ext Σ) t T (typing : PCUICTyping.typing Σ [] t T)
+  (foT : fo_type_inst_nopf Σ T) v (Heval : ∥ PCUICWcbvEval.eval Σ t v ∥)
+  (hv : fo_value_at Σ T v) econf pr :
+  let p := transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr in
+  exists w, ∥ EWcbvEval.eval (wfl := EWcbvEvalNamed.extraction_wcbv_flags) p.1 p.2 w ∥ /\
+    readback_at Σ T w = Some v.
+Proof.
+  exists (compile_value_gen Σ v []). split.
+  - exact (verified_lbox_eta_erasure_pipeline_fo_type_nopf Σ HΣ t T typing foT v Heval econf pr).
+  - apply readback_at_compile_value_gen => //; [exact (PCUICTyping.wf_ext_wf _ HΣ)|].
+    exact (fo_type_nopf_value Σ HΣ t T typing foT v Heval).
+Qed.
+
+(** Untyped injectivity: equal compilations agree up to parameters and universe instances. *)
+Inductive fo_eq_upto_params (Σ : global_env) : term -> term -> Prop :=
+| fo_eq_upto_params_C i n u u' npars args args' :
+  pcuic_lookup_inductive_pars Σ i = Some npars ->
+  npars <= #|args| -> #|args| = #|args'| ->
+  Forall2 (fo_eq_upto_params Σ) (skipn npars args) (skipn npars args') ->
+  fo_eq_upto_params Σ (mkApps (tConstruct i n u) args) (mkApps (tConstruct i n u') args').
+
+Lemma Forall2_map_inj {A B} (f : A -> B) (Q : A -> Prop) (R : A -> A -> Prop) l l' :
+  Forall (fun a => forall b, Q b -> f a = f b -> R a b) l -> Forall Q l' ->
+  List.map f l = List.map f l' -> Forall2 R l l'.
+Proof.
+  induction 1 as [|a l ha _ IH] in l' |- *; intros hq e; destruct l' as [|b l'];
+    cbn in e; try discriminate; [constructor|].
+  depelim hq. injection e as e1 e2. constructor; [now apply ha|now apply IH].
+Qed.
+
+Lemma compile_value_gen_inj (Σ : global_env_ext) v v' :
+  PCUICTyping.wf Σ -> firstorder_value_nopf Σ v -> firstorder_value_nopf Σ v' ->
+  compile_value_gen Σ v [] = compile_value_gen Σ v' [] -> fo_eq_upto_params Σ v v'.
+Proof.
+  intros wfΣ fov. move: v fov v'. apply: firstorder_value_nopf_inds.
+  intros i n ui args mdecl idecl cdecl hd hl _ IH hp _ v' fov'.
+  destruct fov' as [i' n' ui' args' mdecl' idecl' cdecl' hd' hl' hf' hp' _].
+  have hnp := pcuic_lookup_inductive_pars_declared Σ i n mdecl idecl cdecl wfΣ hd.
+  have hnp' := pcuic_lookup_inductive_pars_declared Σ i' n' mdecl' idecl' cdecl' wfΣ hd'.
+  rewrite (compile_value_gen_construct _ _ _ _ _ _ hp hnp)
+    (compile_value_gen_construct _ _ _ _ _ _ hp' hnp').
+  move=> [= ei en e]. subst i' n'.
+  rewrite hnp in hnp'. injection hnp' as enp. rewrite -enp in e hf'.
+  have hlen := f_equal (@List.length _) e. rewrite !length_skipn !length_map in hlen.
+  econstructor; tea; [lia|lia|].
+  rewrite !skipn_map in e.
+  exact (Forall2_map_inj _ _ _ _ _ IH hf' e).
+Qed.

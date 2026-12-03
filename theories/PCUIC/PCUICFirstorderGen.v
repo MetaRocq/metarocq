@@ -93,6 +93,13 @@ Fixpoint env_head_args (t : term) : option (kername × nat) :=
   | _ => None
   end.
 
+(** Mode switch: [fo_proofs] allows proof fields. The global default allows them; with
+  [fo_no_proofs] values carry no proofs, so their erasure is box-free and determines them. *)
+Class fo_flags := { fo_proofs : bool }.
+Definition fo_with_proofs : fo_flags := {| fo_proofs := true |}.
+Definition fo_no_proofs : fo_flags := {| fo_proofs := false |}.
+#[global] Existing Instance fo_with_proofs.
+
 Section fo_scheme.
   Context (Σb : list (kername × bool)) (Σd : global_declarations) (ninds : nat) (params : context).
 
@@ -155,25 +162,26 @@ Section fo_scheme.
     | _ => false
     end.
 
-  Definition fo_scheme k t := is_type_param k t || fo_shead k t || prop_head k t.
+  Definition fo_scheme {fl : fo_flags} k t :=
+    is_type_param k t || fo_shead k t || fo_proofs && prop_head k t.
 
 End fo_scheme.
 
-Definition firstorder_con_gen Σb Σd mind (c : constructor_body) :=
+Definition firstorder_con_gen {fl : fo_flags} Σb Σd mind (c : constructor_body) :=
   assumption_ctxb c.(cstr_args) &&
   alli (fun k d => fo_scheme Σb Σd #|mind.(ind_bodies)| mind.(ind_params) k d.(decl_type)) 0
     (List.rev c.(cstr_args)).
 
-Definition firstorder_oneind_gen Σb Σd mind (ind : one_inductive_body) :=
+Definition firstorder_oneind_gen {fl : fo_flags} Σb Σd mind (ind : one_inductive_body) :=
   forallb (firstorder_con_gen Σb Σd mind) ind.(ind_ctors) &&
   negb (Universe.is_propositional (ind_univ ind)).
 
-Definition firstorder_mutind_gen Σb Σd (mind : mutual_inductive_body) :=
+Definition firstorder_mutind_gen {fl : fo_flags} Σb Σd (mind : mutual_inductive_body) :=
   ~~ (mind.(ind_finite) == CoFinite) &&
   assumption_ctxb mind.(ind_params) &&
   forallb (firstorder_oneind_gen Σb Σd mind) mind.(ind_bodies).
 
-Fixpoint firstorder_env_gen' (Σ : global_declarations) :=
+Fixpoint firstorder_env_gen' {fl : fo_flags} (Σ : global_declarations) :=
   match Σ with
   | nil => []
   | (nm, ConstantDecl _) :: Σ' => (nm, false) :: firstorder_env_gen' Σ'
@@ -182,13 +190,13 @@ Fixpoint firstorder_env_gen' (Σ : global_declarations) :=
     (nm, firstorder_mutind_gen Σb Σ' mind) :: Σb
   end.
 
-Definition firstorder_env_gen (Σ : global_env) := firstorder_env_gen' Σ.(declarations).
+Definition firstorder_env_gen {fl : fo_flags} (Σ : global_env) := firstorder_env_gen' Σ.(declarations).
 
-Definition firstorder_ind_gen (Σ : global_env) (i : inductive) :=
+Definition firstorder_ind_gen {fl : fo_flags} (Σ : global_env) (i : inductive) :=
   plookup_env (firstorder_env_gen Σ) (inductive_mind i) = Some true.
 
 (** First-order inductives applied to first-order types at their type parameters. *)
-Inductive fo_type_inst {cf : checker_flags} (Σ : global_env_ext) : term -> Prop :=
+Inductive fo_type_inst {cf : checker_flags} {fl : fo_flags} (Σ : global_env_ext) : term -> Prop :=
 | fo_type_inst_C T ind u args mdecl :
   Σ ;;; [] ⊢ T = mkApps (tInd ind u) args ->
   firstorder_ind_gen Σ ind ->
@@ -205,22 +213,22 @@ Definition fo_erased (Σ : global_env) (t : term) : bool :=
   | _ => true
   end.
 
-(** Parameters are unconstrained, proof fields arbitrary. *)
-Inductive firstorder_value_gen (Σ : global_env) : term -> Prop :=
+(** Parameters are unconstrained, proof fields arbitrary (only if [fo_proofs]). *)
+Inductive firstorder_value_gen {fl : fo_flags} (Σ : global_env) : term -> Prop :=
 | firstorder_value_gen_C i n ui args mdecl idecl cdecl :
   declared_constructor Σ (i, n) mdecl idecl cdecl ->
   #|args| = ind_npars mdecl + context_assumptions (cstr_args cdecl) ->
-  Forall (fun a => fo_erased Σ a \/ firstorder_value_gen Σ a) (skipn (ind_npars mdecl) args) ->
+  Forall (fun a => fo_proofs && fo_erased Σ a \/ firstorder_value_gen Σ a) (skipn (ind_npars mdecl) args) ->
   ~~ isPropositional Σ i ->
   ind_finite mdecl <> CoFinite ->
   firstorder_value_gen Σ (mkApps (tConstruct i n ui) args).
 
-Lemma firstorder_value_gen_inds (Σ : global_env) (P : term -> Prop) :
+Lemma firstorder_value_gen_inds {fl : fo_flags} (Σ : global_env) (P : term -> Prop) :
   (forall i n ui args mdecl idecl cdecl,
     declared_constructor Σ (i, n) mdecl idecl cdecl ->
     #|args| = ind_npars mdecl + context_assumptions (cstr_args cdecl) ->
-    Forall (fun a => fo_erased Σ a \/ firstorder_value_gen Σ a) (skipn (ind_npars mdecl) args) ->
-    Forall (fun a => fo_erased Σ a \/ P a) (skipn (ind_npars mdecl) args) ->
+    Forall (fun a => fo_proofs && fo_erased Σ a \/ firstorder_value_gen Σ a) (skipn (ind_npars mdecl) args) ->
+    Forall (fun a => fo_proofs && fo_erased Σ a \/ P a) (skipn (ind_npars mdecl) args) ->
     ~~ isPropositional Σ i ->
     ind_finite mdecl <> CoFinite ->
     P (mkApps (tConstruct i n ui) args)) ->
@@ -262,7 +270,7 @@ Proof.
   econstructor; tea. eapply Forall_impl; tea. now right.
 Qed.
 
-Lemma plookup_env_gen_lookup_env {Σ : global_env} kn b :
+Lemma plookup_env_gen_lookup_env {fl : fo_flags} {Σ : global_env} kn b :
   plookup_env (firstorder_env_gen Σ) kn = Some b ->
   ∑ Σ' decl, lookup_env Σ kn = Some decl ×
     strictly_extends_decls Σ' Σ ×
@@ -290,7 +298,7 @@ Proof.
     eexists (_ :: Σ''). cbn in *. rewrite eq. trea.
 Qed.
 
-Lemma plookup_env_gen_Some_not_fresh g kn b :
+Lemma plookup_env_gen_Some_not_fresh {fl : fo_flags} g kn b :
   plookup_env (firstorder_env_gen' g) kn = Some b ->
   ~ PCUICGlobalMaps.fresh_global kn g.
 Proof.
@@ -300,7 +308,7 @@ Proof.
   all: move=> neq hl hf; apply IH => //; now depelim hf.
 Qed.
 
-Lemma plookup_env_gen_extends {cf : checker_flags} {Σ Σ' : global_env} kn b :
+Lemma plookup_env_gen_extends {cf : checker_flags} {fl : fo_flags} {Σ Σ' : global_env} kn b :
   strictly_extends_decls Σ' Σ ->
   wf Σ ->
   plookup_env (firstorder_env_gen Σ') kn = Some b ->
@@ -377,11 +385,12 @@ Section Mon.
     induction t => //=. apply prop_ind_gen_mon.
   Qed.
 
-  Lemma firstorder_mutind_gen_mon Σb Σb' m :
+  Lemma firstorder_mutind_gen_mon_fl (fl fl' : fo_flags) Σb Σb' m :
+    (@fo_proofs fl -> @fo_proofs fl') ->
     (forall kn, plookup_env Σb kn = Some true -> plookup_env Σb' kn = Some true) ->
-    firstorder_mutind_gen Σb Σd m -> firstorder_mutind_gen Σb' Σd' m.
+    firstorder_mutind_gen (fl := fl) Σb Σd m -> firstorder_mutind_gen (fl := fl') Σb' Σd' m.
   Proof.
-    intros hle. rewrite /firstorder_mutind_gen.
+    intros hfl hle. rewrite /firstorder_mutind_gen.
     move/andP => [/andP [-> ->]] /=. apply forallb_impl => x _.
     rewrite /firstorder_oneind_gen.
     move/andP => [h ->] /=; rewrite andb_true_r.
@@ -390,8 +399,14 @@ Section Mon.
     eapply alli_impl; tea => i d. rewrite /fo_scheme.
     move/orP => [/orP [->|h'']|h''] //.
     - now rewrite (fo_shead_mon _ _ _ _ _ _ hle h'') orb_true_r.
-    - now rewrite (prop_head_mon _ _ _ h'') !orb_true_r.
+    - move/andP: h'' => [/hfl hp /prop_head_mon h''].
+      now rewrite hp h'' !orb_true_r.
   Qed.
+
+  Lemma firstorder_mutind_gen_mon {fl : fo_flags} Σb Σb' m :
+    (forall kn, plookup_env Σb kn = Some true -> plookup_env Σb' kn = Some true) ->
+    firstorder_mutind_gen Σb Σd m -> firstorder_mutind_gen Σb' Σd' m.
+  Proof. exact (firstorder_mutind_gen_mon_fl fl fl Σb Σb' m id). Qed.
 End Mon.
 
 Lemma lookup_global_strictly_extends {cf : checker_flags} {Σ Σ' : global_env} kn d :
@@ -410,7 +425,7 @@ Proof.
   exfalso. cbn in e. subst kn'. now apply (lookup_global_Some_fresh _ _ _ IH).
 Qed.
 
-Lemma firstorder_ind_gen_spec {cf : checker_flags} {Σ : global_env} {wfΣ : wf Σ} kn :
+Lemma firstorder_ind_gen_spec {cf : checker_flags} {fl : fo_flags} {Σ : global_env} {wfΣ : wf Σ} kn :
   plookup_env (firstorder_env_gen Σ) kn = Some true ->
   ∑ mind, lookup_env Σ kn = Some (InductiveDecl mind) ×
     firstorder_mutind_gen (firstorder_env_gen Σ) (declarations Σ) mind.
@@ -424,7 +439,7 @@ Proof.
 Qed.
 
 Section Spec.
-  Context {cf : checker_flags} {Σ : global_env_ext} {wfΣ : wf Σ}.
+  Context {cf : checker_flags} {fl : fo_flags} {Σ : global_env_ext} {wfΣ : wf Σ}.
 
   Lemma fo_type_inst_conv T T' :
     Σ ;;; [] ⊢ T = T' -> fo_type_inst Σ T' -> fo_type_inst Σ T.
@@ -803,11 +818,11 @@ Section Spec.
   Lemma fo_scheme_inst s k A :
     #|s| = k -> isType Σ [] (fo_inst s k A) ->
     fo_scheme Σb Σd n params k A ->
-    fo_type_inst Σ (fo_inst s k A) \/
+    fo_type_inst Σ (fo_inst s k A) \/ fo_proofs /\
     exists s', ∥ Σ ;;; [] |- fo_inst s k A : tUniv s' ∥ /\ Universe.is_propositional s'.
   Proof.
-    intros hs hty. move/orP => [/orP [h|h]|h]; [now left; apply is_type_param_inst| |
-      now right; apply prop_head_type].
+    intros hs hty. move/orP => [/orP [h|h]|/andP [hp h]]; [now left; apply is_type_param_inst| |
+      now right; split => //; apply prop_head_type].
     left.
     move: h. rewrite /fo_shead. case h: (fo_spine Σb Σd n params k A) => [r|] // _.
     destruct (fo_spine_inst s k A r hs h) as [ind [ui [l [eq [hl hfo]]]]].
@@ -820,7 +835,7 @@ Section Spec.
     subslet Σ [] s (subst_context ps 0 (subst_context iss #|params| (subst_instance u Δ))) ->
     assumption_context Δ ->
     alli (fun k d => fo_scheme Σb Σd n params k (decl_type d)) 0 (List.rev Δ) ->
-    Forall (fun f => exists F, ∥ Σ ;;; [] |- f : F ∥ /\ (fo_type_inst Σ F \/
+    Forall (fun f => exists F, ∥ Σ ;;; [] |- f : F ∥ /\ (fo_type_inst Σ F \/ fo_proofs /\
       exists s', ∥ Σ ;;; [] |- F : tUniv s' ∥ /\ Universe.is_propositional s')) s.
   Proof.
     induction Δ as [|d Δ IH] in s |- *.
@@ -845,7 +860,7 @@ Section Spec.
   Qed.
 
 End Spec.
-Lemma firstorder_ind_gen_propositional {cf : checker_flags} {Σ : global_env_ext} {wfΣ : wf Σ}
+Lemma firstorder_ind_gen_propositional {cf : checker_flags} {fl : fo_flags} {Σ : global_env_ext} {wfΣ : wf Σ}
   i mind oind :
   declared_inductive Σ i mind oind ->
   firstorder_ind_gen Σ i ->
@@ -865,7 +880,7 @@ Proof.
 Qed.
 
 Section SpecMain.
-  Context {cf : checker_flags} {Σ : global_env_ext} {wfΣ : wf Σ} {wfe : wf_ext Σ}.
+  Context {cf : checker_flags} {fl : fo_flags} {Σ : global_env_ext} {wfΣ : wf Σ} {wfe : wf_ext Σ}.
 
   Lemma proof_construct_propositional ind n u args T s :
     Σ ;;; [] |- mkApps (tConstruct ind n u) args : T -> Σ ;;; [] |- T : tUniv s ->
@@ -984,11 +999,12 @@ Section SpecMain.
     have hx' : In x args.
     { rewrite -(firstn_skipn (ind_npars mdecl) args). apply in_or_app; now right. }
     have IH1 := proj1 (Forall_forall _ _) IH. have hf1 := proj1 (Forall_forall _ _) (hf wfΣ).
-    have [F [[tyF] [hF|[s' [[tyF'] hs']]]]] : exists F, ∥ Σ ;;; [] |- x : F ∥ /\
-      (fo_type_inst Σ F \/ exists s', ∥ Σ ;;; [] |- F : tUniv s' ∥ /\ Universe.is_propositional s').
+    have [F [[tyF] [hF|[hpf [s' [[tyF'] hs']]]]]] : exists F, ∥ Σ ;;; [] |- x : F ∥ /\
+      (fo_type_inst Σ F \/ fo_proofs /\
+        exists s', ∥ Σ ;;; [] |- F : tUniv s' ∥ /\ Universe.is_propositional s').
     { apply hf1. rewrite eargs. now apply (in_rev (skipn (ind_npars mdecl) args) x). }
     - right. exact (IH1 x hx' F tyF hF).
-    - left. eapply proof_fo_erased; tea.
+    - left. rewrite hpf /=. eapply proof_fo_erased; tea.
   Qed.
 
   Theorem firstorder_value_gen_spec t T :
@@ -1048,3 +1064,68 @@ Section SpecMain.
   Qed.
 
 End SpecMain.
+
+(** Proof-free mode. *)
+
+Notation firstorder_env_nopf := (firstorder_env_gen (fl := fo_no_proofs)).
+Notation firstorder_ind_nopf := (firstorder_ind_gen (fl := fo_no_proofs)).
+Notation fo_type_inst_nopf Σ := (fo_type_inst (fl := fo_no_proofs) Σ).
+
+Lemma firstorder_value_gen_nopf_iff Σ t :
+  firstorder_value_gen (fl := fo_no_proofs) Σ t <-> firstorder_value_nopf Σ t.
+Proof.
+  split.
+  - move: t. apply: firstorder_value_gen_inds.
+    intros i n ui args mdecl idecl cdecl hd hl _ IH hp hfin.
+    econstructor; tea. eapply Forall_impl; tea. now intros a [].
+  - move: t. apply: firstorder_value_nopf_inds.
+    intros i n ui args mdecl idecl cdecl hd hl _ IH hp hfin.
+    econstructor; tea. eapply Forall_impl; tea. now right.
+Qed.
+
+Section FlagsMon.
+  Context (fl fl' : fo_flags) (hfl : @fo_proofs fl -> @fo_proofs fl').
+
+  Lemma firstorder_env_gen'_mon g kn :
+    plookup_env (firstorder_env_gen' (fl := fl) g) kn = Some true ->
+    plookup_env (firstorder_env_gen' (fl := fl') g) kn = Some true.
+  Proof.
+    induction g as [|[kn' d] g IH] in kn |- * => //=.
+    destruct d => /=; case: eqb_spec => // _; try apply IH.
+    move=> [=] h. f_equal. exact (firstorder_mutind_gen_mon_fl g g (fun _ _ h => h) fl fl' _ _ _ hfl IH h).
+  Qed.
+
+  Lemma firstorder_ind_gen_mon Σ i :
+    firstorder_ind_gen (fl := fl) Σ i -> firstorder_ind_gen (fl := fl') Σ i.
+  Proof. apply firstorder_env_gen'_mon. Qed.
+
+  Lemma fo_type_inst_mon {cf : checker_flags} Σ T :
+    fo_type_inst (fl := fl) Σ T -> fo_type_inst (fl := fl') Σ T.
+  Proof.
+    induction 1. econstructor; tea; [now apply firstorder_ind_gen_mon|..]; eauto.
+  Qed.
+
+  Lemma firstorder_value_gen_mon Σ t :
+    firstorder_value_gen (fl := fl) Σ t -> firstorder_value_gen (fl := fl') Σ t.
+  Proof.
+    move: t. apply: firstorder_value_gen_inds.
+    intros i n ui args mdecl idecl cdecl hd hl _ IH hp hfin.
+    econstructor; tea. eapply Forall_impl; tea. intros a [h|h]; [left|now right].
+    move/andP: h => [/hfl -> ->]. reflexivity.
+  Qed.
+End FlagsMon.
+
+Lemma firstorder_ind_nopf_gen Σ i : firstorder_ind_nopf Σ i -> firstorder_ind_gen Σ i.
+Proof. now apply firstorder_ind_gen_mon. Qed.
+
+Lemma fo_type_inst_nopf_gen {cf : checker_flags} Σ T : fo_type_inst_nopf Σ T -> fo_type_inst Σ T.
+Proof. now apply fo_type_inst_mon. Qed.
+
+Theorem firstorder_value_nopf_spec {cf : checker_flags} {Σ : global_env_ext} {wfΣ : wf Σ}
+  {wfe : wf_ext Σ} t T :
+  Σ ;;; [] |- t : T -> PCUICWcbvEval.value Σ t -> fo_type_inst_nopf Σ T ->
+  firstorder_value_nopf Σ t.
+Proof.
+  intros ty v fo. apply firstorder_value_gen_nopf_iff.
+  exact (firstorder_value_gen_spec (fl := fo_no_proofs) (wfΣ := wfΣ) (wfe := wfe) t T ty v fo).
+Qed.

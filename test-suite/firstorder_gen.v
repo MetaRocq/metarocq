@@ -28,6 +28,7 @@ Inductive pev (P : nat -> Prop) := PZ (x : {n | P n}) | PS (o : podd P)
 with podd (P : nat -> Prop) := PO (e : pev P).
 Inductive ntree (n : nat) := NT (cs : list (ntree n)).
 Inductive vfn := VF (v : vec (nat -> nat) 0).
+Inductive pwrap (P : nat -> Prop) := PW (n : nat) (l : list (pwrap P)).
 
 MetaRocq Quote Recursively Definition p_llnat := (list (list nat)).
 MetaRocq Quote Recursively Definition p_rose := rose.
@@ -51,12 +52,22 @@ MetaRocq Quote Recursively Definition p_ptree := ptree.
 MetaRocq Quote Recursively Definition p_pev := pev.
 MetaRocq Quote Recursively Definition p_ntree := ntree.
 MetaRocq Quote Recursively Definition p_vfn := vfn.
+MetaRocq Quote Recursively Definition p_pwrap := pwrap.
+MetaRocq Quote Recursively Definition p_le5 := {n : nat | n <= 5}.
 
 Definition fo_gen (p : program) :=
   match (AstUtils.decompose_app p.2).1 with
   | tInd i _ =>
     let Σ := PCUICProgram.trans_env_env (trans_global_env p.1) in
     PCUICFirstorder.plookup_env (PCUICFirstorderGen.firstorder_env_gen Σ) (inductive_mind i)
+  | _ => None
+  end.
+
+Definition fo_nopf (p : program) :=
+  match (AstUtils.decompose_app p.2).1 with
+  | tInd i _ =>
+    let Σ := PCUICProgram.trans_env_env (trans_global_env p.1) in
+    PCUICFirstorder.plookup_env (PCUICFirstorderGen.firstorder_env_nopf Σ) (inductive_mind i)
   | _ => None
   end.
 
@@ -84,3 +95,31 @@ Example pev_fo : fo_gen p_pev = Some true. Proof. vm_compute. reflexivity. Qed.
 (** Only propositional parameters are free, [n : nat] is not. *)
 Example ntree_not_fo : fo_gen p_ntree = Some false. Proof. vm_compute. reflexivity. Qed.
 Example vfn_not_fo : fo_gen p_vfn = Some false. Proof. vm_compute. reflexivity. Qed.
+Example pwrap_fo : fo_gen p_pwrap = Some true. Proof. vm_compute. reflexivity. Qed.
+Example le5_fo : fo_gen p_le5 = Some true. Proof. vm_compute. reflexivity. Qed.
+
+(** Proof-free mode: accepted. *)
+Example llnat_nopf : fo_nopf p_llnat = Some true. Proof. vm_compute. reflexivity. Qed.
+Example rose_nopf : fo_nopf p_rose = Some true. Proof. vm_compute. reflexivity. Qed.
+Example tm_nopf : fo_nopf p_tm = Some true. Proof. vm_compute. reflexivity. Qed.
+Example pt_nopf : fo_nopf p_pt = Some true. Proof. vm_compute. reflexivity. Qed.
+Example prod_nopf : fo_nopf p_prod = Some true. Proof. vm_compute. reflexivity. Qed.
+Example vec_nopf : fo_nopf p_vec = Some true. Proof. vm_compute. reflexivity. Qed.
+Example tagged_nopf : fo_nopf p_tagged = Some true. Proof. vm_compute. reflexivity. Qed.
+Example vecs_nopf : fo_nopf p_vecs = Some true. Proof. vm_compute. reflexivity. Qed.
+Example vrec_nopf : fo_nopf p_vrec = Some true. Proof. vm_compute. reflexivity. Qed.
+(** Free propositional parameters are fine without proof fields. *)
+Example pwrap_nopf : fo_nopf p_pwrap = Some true. Proof. vm_compute. reflexivity. Qed.
+
+(** Proof-free mode: rejected, as they have proof fields. *)
+Example sig_nopf : fo_nopf p_sig = Some false. Proof. vm_compute. reflexivity. Qed.
+Example le5_nopf : fo_nopf p_le5 = Some false. Proof. vm_compute. reflexivity. Qed.
+Example sized_nopf : fo_nopf p_sized = Some false. Proof. vm_compute. reflexivity. Qed.
+Example ival_nopf : fo_nopf p_ival = Some false. Proof. vm_compute. reflexivity. Qed.
+Example pf_pair_nopf : fo_nopf p_pf_pair = Some false. Proof. vm_compute. reflexivity. Qed.
+Example sproof_nopf : fo_nopf p_sproof = Some false. Proof. vm_compute. reflexivity. Qed.
+Example bl_nopf : fo_nopf p_bl = Some false. Proof. vm_compute. reflexivity. Qed.
+Example ptree_nopf : fo_nopf p_ptree = Some false. Proof. vm_compute. reflexivity. Qed.
+Example pev_nopf : fo_nopf p_pev = Some false. Proof. vm_compute. reflexivity. Qed.
+Fail Check (eq_refl <: fo_nopf p_ival = Some true).
+Fail Check (eq_refl <: fo_nopf p_le5 = Some true).
