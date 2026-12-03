@@ -113,11 +113,11 @@ Proof.
   - split => //= hc.
     destruct Huctx as [hs ho].
     destruct he as [[l [inctx init]] | [h | h ]].
-    { cbn in init. apply LevelSet.singleton_spec in init. subst l. contradiction. }
+    { rewrite init_model_levels in init. apply LevelSet.singleton_spec in init. subst l. contradiction. }
     { elim h. red in ho. move=> c /ho.
       rewrite declared_univ_cstr_levels_spec. intros cdecl.
       rewrite declared_univ_cstr_levels_spec.
-      now rewrite (init_model_levels) -LevelSetProp.add_union_singleton /LS.Level.zero. }
+      now rewrite (init_model_levels) -LevelSetProp.add_union_singleton /UnivLS.Level.zero. }
     { elim h. destruct hc as [v hv].
       exists v. eapply satisfies_union. split => //.
       eapply satisfies_union; split => //.
@@ -320,9 +320,9 @@ Section CheckLeq.
 
   Definition wf_zero_valuation V v :=
     forall l, LevelSet.In l V ->
-    let zero := LS.Level.zero in
+    let zero := UnivLS.Level.zero in
     if l == zero then True
-    else if LS.Level.is_global l then v l > v zero
+    else if UnivLS.Level.is_global l then v l > v zero
     else v l >= v zero.
 
   Lemma wf_valuation_zero V v :
@@ -339,12 +339,12 @@ Section CheckLeq.
     interp_cstrs v (init_constraints_of_levels uctx.1) ->
     wf_zero_valuation (LevelSet.add Level.lzero uctx.1) v.
   Proof.
-    intros hi l hin. unfold LS.Level.zero.
+    intros hi l hin. unfold UnivLS.Level.zero.
     apply LevelSet.add_spec in hin as [->|hin].
     { rewrite eqb_refl //. }
     change (l == Level.lzero) with (eqb l Level.lzero).
     destruct (eqb_spec l Level.lzero) => //.
-    destruct LS.Level.is_global eqn:isg.
+    destruct UnivLS.Level.is_global eqn:isg.
     - specialize (hi (U1, Le, UnivLvl.singleton (l,0))).
       forward hi.
       eapply init_constraints_of_levels_spec. tea.
@@ -367,22 +367,22 @@ Section CheckLeq.
     wf_zero_valuation V v ->
     wf_valuation V (shift_valuation v).
   Proof.
-    move=> wfv l /wfv. cbn. unfold LS.Level.zero.
+    move=> wfv l /wfv. cbn. unfold UnivLS.Level.zero.
     change (l == Level.lzero) with (eqb l Level.lzero).
     have he : shift_valuation v Level.lzero = 0.
     rewrite /shift_valuation //. lia.
     destruct (eqb_spec l Level.lzero).
     - now subst l.
-    - destruct LS.Level.is_global eqn:isg; unfold shift_valuation; lia.
+    - destruct UnivLS.Level.is_global eqn:isg; unfold shift_valuation; lia.
   Qed.
 
   Lemma wf_valuation_neq V v :
     wf_zero_valuation V v ->
-    forall l, LevelSet.In l V -> v l >= v LS.Level.zero.
+    forall l, LevelSet.In l V -> v l >= v UnivLS.Level.zero.
   Proof.
     intros wfv l hin.
     move: (wfv l hin).
-    unfold LS.Level.zero in *.
+    unfold UnivLS.Level.zero in *.
     change (l == Level.lzero) with (eqb l Level.lzero).
     destruct (eqb_spec l Level.lzero) => //=. subst. lia.
     destruct l; cbn; try congruence; lia.
@@ -401,7 +401,7 @@ Section CheckLeq.
       specialize (wf l). forward wf.
       { apply hsub. unfold flip; cbn. lsets. }
       rewrite /shift_valuation in wf |- *.
-      move: wf. unfold LS.Level.zero.
+      move: wf. unfold UnivLS.Level.zero.
       change (l == Level.lzero) with (eqb l Level.lzero).
       destruct (eqb_spec l Level.lzero) => //=. subst. lia.
       destruct l; cbn. congruence. lia.
@@ -414,7 +414,7 @@ Section CheckLeq.
       move: (wf_valuation_neq _ _ wfv l) => /fwd.
       apply hsub. rewrite UnivLvl.levels_add //=. lsets.
       rewrite /UnivLvl.interp_expr //= /shift_valuation //=.
-      unfold LS.Level.zero; split; [lia|]. lia.
+      unfold UnivLS.Level.zero; split; [lia|]. lia.
   Qed.
 
   Lemma interp_cstr_shift {V v c} :
@@ -765,7 +765,7 @@ Qed.
 
 Lemma is_model_init : model_of_uctx init_model (LevelSet.singleton Level.lzero, UnivConstraintSet.empty).
 Proof.
-  red; cbn. split; unfold LS.Level.zero.
+  red; rewrite init_model_levels; cbn. split; unfold UnivLS.Level.zero.
   - intros l. lsets.
   - ucsets.
 Qed.
@@ -812,9 +812,7 @@ Lemma is_model_of_uctx m : model_of_uctx m (levels m, constraints m).
 Proof.
   split.
   - cbn => l. rewrite LevelSet.union_spec LevelSet.singleton_spec. firstorder. subst.
-    have hd := LoopCheck.zero_declared m.
-    have hm := LoopCheck.Impl.Abstract.model_levels m.(model) Level.lzero.
-    apply hm. destruct hd as [n hm']. now exists (Z.of_nat (S n)).
+    apply LoopCheck.zero_declared_in_levels.
   - cbn.
     have hs := init_constraints_subset m. ucsets.
 Qed.
@@ -870,8 +868,10 @@ Proof.
   move=> inv.
   rewrite push_uctx_model_unsat //.
   destruct inv; split.
-  intros l hin h. eapply LevelSet.singleton_spec in h. subst. contradiction.
-  cbn. rewrite LevelSetProp.union_sym -LevelSetProp.add_union_singleton.
+  intros l hin h. rewrite init_model_levels in h.
+  eapply LevelSet.singleton_spec in h. subst. contradiction.
+  rewrite init_model_levels; cbn.
+  rewrite LevelSetProp.union_sym -LevelSetProp.add_union_singleton.
   exact H0.
 Qed.
 

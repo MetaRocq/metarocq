@@ -165,6 +165,10 @@ Module Export Model := Models(LS).
 
 Local Open Scope Z_scope.
 
+(** The projections are primitive: [model_model] then extracts to an access to
+    the model, without the parameters [V W m cls], which OCaml would otherwise
+    compute at each use. *)
+#[projections(primitive)]
 Record valid_model_def (V W : LevelSet.t) (m : model) (cls : clauses) :=
   { model_model : model;
     model_of_V :> model_of V model_model;
@@ -209,6 +213,7 @@ Inductive result (V U : LevelSet.t) (cls : clauses) (m : model) :=
   | Model (w : LevelSet.t) (m : valid_model V w m cls) (prf : U ⊂_lset w).
 Arguments Loop {V U cls m}.
 Arguments Model {V U cls m}.
+
 Arguments lexprod {A B}.
 
 Definition v_minus_w_bound (W : LevelSet.t) (m : model) :=
@@ -513,6 +518,25 @@ Proof.
   eapply model_of_subset. exact mof. tea. exact tot.
 Qed.
 
+(** As [check_model_spec_diff], for buckets whose clauses have their
+    conclusions in [w]. *)
+Lemma check_models_spec_diff {bs w m w' m' w''} :
+  model_of w m ->
+  model_of w'' m ->
+  clauses_conclusions (unions bs) ⊂_lset w ->
+  check_models bs (w'', m) = Some (w', m') ->
+  [/\ w'' ⊂_lset w', w' ⊂_lset (w'' ∪ w),
+    exists cl : clause,
+      let cll := level (concl cl) in
+      [/\ Clauses.In cl (unions bs), ~~ valid_clause m cl, LevelSet.In cll w'
+        & (opt_le Z.lt (level_value m cll) (level_value m' cll))%Z]
+    & model_extension w' m m'].
+Proof.
+  move=> mof tot incl cm.
+  move: (check_models_spec_V mof incl tot cm) => [].
+  split => //. lsets.
+Qed.
+
 Lemma valid_model_only_model W W' m cls :
   forall vm : valid_model W W' m cls,
   only_model_of W m -> only_model_of W (model_model vm).
@@ -657,14 +681,23 @@ Qed.
 Section InnerLoop.
 
   Context (V : LevelSet.t) (U : LevelSet.t) (init_model : model)
-    (loop : forall (V' U' : LevelSet.t) (cls' : clauses) (minit m : model)
-    (prf : [/\ clauses_levels cls' ⊂_lset V', only_model_of V' minit &
-      is_update_of cls' U' minit m]),
-    lexprod_rel (loop_measure V' U') (loop_measure V U) -> result V' U' cls' minit).
+    (loop : forall (V' U' : LevelSet.t) (A : Type) (abs : A -> clauses) (a : A)
+    (cands : LevelSet.t -> list bucket) (minit m : model)
+    (hc : cands_spec (abs a) minit cands)
+    (prf : [/\ clauses_levels (abs a) ⊂_lset V', only_model_of V' minit &
+      is_update_of (abs a) U' minit m]),
+    lexprod_rel (loop_measure V' U') (loop_measure V U) ->
+    result V' U' (abs a) minit).
 
   Section innerloop_partition.
-    Context (W : LevelSet.t) (cls : clauses).
-    Context (premconclW conclW : clauses).
+    (** The clauses are the ones of the buckets [cW] with conclusion in [W],
+        partitioned bucket by bucket in [pbs] and [cbs]: their unions only
+        appear in the specifications. *)
+    Context (W : LevelSet.t) (cW : list bucket).
+    Context (pbs cbs : list bucket).
+    Local Notation cls := (unions cW ↓ W).
+    Local Notation premconclW := (unions pbs).
+    Local Notation conclW := (unions cbs).
     Context (prf : [/\ strict_subset W V, ~ LevelSet.Empty W, U ⊂_lset W, clauses_conclusions cls ⊂_lset W,
       Clauses.Equal premconclW (cls ⇂ W) & Clauses.Equal conclW (Clauses.diff (cls ↓ W) (cls ⇂ W))]).
 
@@ -672,12 +705,17 @@ Section InnerLoop.
     Equations? inner_loop_partition (m : model) (upd : strictly_updates cls W init_model m) :
       result W LevelSet.empty cls m
       by wf (measure W cls m) lt :=
-      inner_loop_partition m upd with loop W LevelSet.empty premconclW (restrict_model W m) (restrict_model W m) _ _ := {
+      inner_loop_partition m upd with
+        (let mW := restrict_model W m in
+         loop W LevelSet.empty (list bucket) unions pbs (fun _ => pbs) mW mW
+           (cands_spec_unions _ _) _ _) := {
         (* premconclW = cls ⇂ W , conclW = (Clauses.diff (cls ↓ W) (cls ⇂ W)) *)
         | Loop u incl isl => Loop u _ (loop_on_subset _ isl)
         (* We have a model for (cls ⇂ W), we try to extend it to a model of (csl ↓ W).
           By invariant Wr ⊂ W *)
-        | Model Wr mr empWr with inspect (check_model conclW (Wr, model_update m (model_model mr))) := {
+        | Model Wr mr empWr
+          with inspect (check_models cbs (Wr, model_update m (model_model mr)))
+          := {
           | exist None eqm => Model Wr {| model_model := model_update m (model_model mr) |} _
           | exist (Some (Wconcl, mconcl)) eqm with inner_loop_partition mconcl _ := {
             (* Here Wr ⊂ Wconcl by invariant *)
@@ -696,7 +734,6 @@ Section InnerLoop.
       all:auto.
       all:try destruct prf as [WV neW UW clsW eqprem eqconcl].
       all:try solve [intuition auto].
-      all:try rewrite eqconcl in eqm.
       - split => //.
         * rewrite eqprem. apply clauses_levels_restrict_clauses.
         * now eapply strictly_updates_restrict_only_model.
@@ -706,9 +743,10 @@ Section InnerLoop.
         eapply clauses_levels_mon. rewrite eqprem. apply restrict_clauses_subset.
       - rewrite eqprem. eapply restrict_clauses_subset.
       - have mu := model_updates mr.
-        setoid_rewrite eqprem at 1 in mu.
+        rewrite [X in is_update_of X _ _ _]eqprem in mu.
         eapply strictly_updates_is_update_of_restrict in upd; tea.
-        apply check_model_spec in eqm as [Wconcl' [sumr eqw]].
+        apply check_models_spec in eqm as [Wconcl' [sumr eqw]].
+        rewrite eqconcl in sumr.
         have tr := strictly_updates_trans upd sumr.
         eapply strictly_updates_clauses_W; tea.
         { intros ?. now rewrite ClausesProp.union_sym union_diff_cls. }
@@ -723,9 +761,14 @@ Section InnerLoop.
           intro. apply upd. }
         have tmr' : model_of W (model_update m (model_model mr)).
         { eapply update_total_model; tea. }
-        eapply (check_model_spec_diff tmr') in eqm as [subwwconcl subwconcl hm hext] => //.
+        have hcbs : clauses_conclusions conclW ⊂_lset W.
+        { rewrite eqconcl. apply clauses_conclusions_diff_left. }
+        eapply (check_models_spec_diff tmr') in eqm
+          as [subwwconcl subwconcl hm hext] => //.
         pose proof (clauses_conclusions_diff_left cls W (cls ⇂ W)).
-        destruct hm as [cll [hind nvalid inwconcl hl]].
+        destruct hm as [cll [hind' nvalid inwconcl hl]].
+        have hind : Clauses.In cll (Clauses.diff (cls ↓ W) (cls ⇂ W)) :=
+          proj1 (eqconcl cll) hind'.
         eapply Nat.lt_le_trans with (measure W cls (model_update m (model_model mr))).
         2:{ eapply measure_le; eauto; try eapply mr; tea.
             - eapply strictly_updates_defined_model; tea.
@@ -747,16 +790,18 @@ Section InnerLoop.
         exists (level (concl cll)).
         split => //.
         eapply clauses_conclusions_diff_left; tea.
-        eapply clauses_conclusions_spec. exists cll; split => //. exact hind.
+        eapply clauses_conclusions_spec. exists cll; split => //.
+        exact hind.
         have incl := model_incl mr. eapply model_of_subset; tea.
       - apply mr'.
       - have updm : is_update_of premconclW Wr m (model_update m (model_model mr)).
         { exact: valid_model_is_update_of_eq _ _ _ _ cls (strictly_updates_model_of upd) mr eqprem. }
-        eapply check_model_is_update_of in eqm as [eqm incl]. 2:eapply updm.
+        eapply check_models_is_update_of in eqm as [eqm incl]. 2:eapply updm.
         eapply strictly_updates_is_update_of in eqm. 2:eapply mr'.
         eapply is_update_of_strictly_updates in eqm.
         eapply is_update_of_weaken; tea.
-        now rewrite eqprem (ClausesProp.union_sym (cls ⇂ W)) union_diff ClausesProp.union_sym union_with_concl.
+        now rewrite eqprem eqconcl (ClausesProp.union_sym (cls ⇂ W)) union_diff
+          ClausesProp.union_sym union_with_concl.
       - apply mr'.
       - lsets.
       - have updm : is_update_of premconclW Wr m (model_update m (model_model mr)).
@@ -765,33 +810,39 @@ Section InnerLoop.
       - have updm : is_update_of premconclW Wr m (model_update m (model_model mr)).
         { exact: valid_model_is_update_of_eq _ _ _ _ cls (strictly_updates_model_of upd) mr eqprem. }
         eapply is_update_of_weaken. 2:apply updm. rewrite eqprem. apply restrict_clauses_subset.
-      - rewrite check_model_is_model in eqm.
+      - move/check_models_None: eqm => /= eqm.
+        rewrite eqconcl in eqm.
         have okm := (model_ok mr).
         have okupdm : is_model (model_update m (model_model mr)) premconclW.
-        { setoid_rewrite eqprem at 2. apply is_model_update. apply strictly_updates_model_of in upd; tea.
+        { rewrite [X in is_model _ X]eqprem. apply is_model_update. apply strictly_updates_model_of in upd; tea.
            eapply valid_model_only_model. now eapply strictly_updates_restrict_only_model.
-           now setoid_rewrite <- eqprem at 1. }
+           now rewrite -[X in is_model _ X]eqprem. }
         have mu := is_model_union okupdm eqm.
-        rewrite {2}eqprem in mu.
+        rewrite [X in Clauses.union X _]eqprem in mu.
         rewrite union_diff_eq in mu.
         rewrite union_restrict_with_concl in mu.
         now rewrite (clauses_conclusions_eq _ _ clsW).
     Qed.
   End innerloop_partition.
 
-  (* We first partition the clauses among those that mention only W and the ones that can mention other atoms.
-     We then call the loop on these two sets of clauses, which not need to change during the recursive calls.
-    *)
+  (* We first partition the clauses with conclusion in W, bucket by bucket,
+     among those that mention only W and the ones that can mention other
+     atoms. We then call the loop on these two lists of buckets, which do not
+     need to change during the recursive calls. *)
   #[tactic="idtac"]
-  Equations? inner_loop (W : LevelSet.t) (cls : clauses) (m : model)
-    (prf : [/\ strict_subset W V, ~ LevelSet.Empty W, U ⊂_lset W, clauses_conclusions cls ⊂_lset W &
-      strictly_updates cls W init_model m]) : result W LevelSet.empty cls m :=
-    inner_loop W cls m prf with inspect (Clauses.partition (premise_restricted_to W) cls) :=
-      | exist (premconclW, conclW) eqp => inner_loop_partition W cls premconclW conclW _ m _.
+  Equations? inner_loop (W : LevelSet.t) (cW : list bucket) (m : model)
+    (prf : [/\ strict_subset W V, ~ LevelSet.Empty W, U ⊂_lset W,
+      clauses_conclusions (unions cW ↓ W) ⊂_lset W &
+      strictly_updates (unions cW ↓ W) W init_model m]) :
+    result W LevelSet.empty (unions cW ↓ W) m :=
+    inner_loop W cW m prf with inspect (partition_buckets W cW) :=
+      | exist (pbs, cbs) eqp => inner_loop_partition W cW pbs cbs _ m _.
   Proof.
     - destruct prf as [subWV neW UW clsW mW].
-      eapply (clauses_partition_spec clsW) in eqp as [eqprem eqconcl].
-      split => //. now rewrite -(clauses_conclusions_eq _ _ clsW).
+      move/partition_buckets_spec: eqp => [eqprem eqconcl].
+      split => //. move=> cl.
+      rewrite eqconcl !Clauses.diff_spec !in_clauses_with_concl.
+      intuition auto.
     - apply prf.
   Qed.
 
@@ -827,74 +878,104 @@ Proof.
   now eexists.
 Qed.
 
+Lemma cands_concl_subset {cls minit cands}
+  (hc : cands_spec cls minit cands) W :
+  (unions (cands W) ↓ W) ⊂_clset (cls ↓ W).
+Proof.
+  move=> cl /in_clauses_with_concl [hW hin].
+  apply in_clauses_with_concl. split => //. now apply (proj1 (hc W)).
+Qed.
+
 Local Open Scope Z_scope.
 
+(** The clauses are given by a representation [a] and its meaning
+    [abs a], which only appears in the specifications: e.g. [id] and a set
+    of clauses, or [unions] and a list of buckets, whose union is never
+    computed. *)
 #[tactic="idtac"]
-Equations? loop (V : LevelSet.t) (U : LevelSet.t) (cls : clauses) (minit m : model)
-  (prf : [/\ clauses_levels cls ⊂_lset V, only_model_of V minit & is_update_of cls U minit m]) : result V U cls minit
+Equations? loop (V : LevelSet.t) (U : LevelSet.t) (A : Type)
+  (abs : A -> clauses) (a : A)
+  (cands : LevelSet.t -> list bucket) (minit m : model)
+  (hc : cands_spec (abs a) minit cands)
+  (prf : [/\ clauses_levels (abs a) ⊂_lset V, only_model_of V minit &
+    is_update_of (abs a) U minit m]) : result V U (abs a) minit
   by wf (loop_measure V U) lexprod_rel :=
-  loop V U cls minit m prf with inspect (check_model cls (U, m)) :=
+  loop V U A abs a cands minit m hc prf
+    with inspect (check_models (cands U) (U, m)) :=
     | exist None eqm => Model U {| model_model := m |} _
     | exist (Some (W, m')) eqm with inspect (LevelSet.equal W V) := {
-      | exist true eq := Loop (of_level_map minit (check_model_defined_init_map prf eqm)) _ _
-      (* Loop on cls ↓ W, with |W| < |V| *)
-      | exist false neq with inner_loop V U minit loop W (cls ↓ W) m' _ :=
+      | exist true eq := Loop (of_level_map minit
+        (check_model_defined_init_map_cands hc prf eqm)) _ _
+      (* Loop, with |W| < |V|, on the clauses with conclusion in W and a
+         premise in W: the other clauses with conclusion in W are valid, as
+         their premises are not updated. The candidates [cW] for W are
+         computed once. *)
+      | exist false neq with inspect (cands W) := {
+        | exist cW eqcW
+        with inner_loop V U minit loop W cW m' _ :=
         { | Loop u incl isloop := Loop u _ (loop_on_subset _ isloop)
           | Model Wc mwc _
           (* We get a model for (cls ↓ W), we check if it extends to all clauses.
               By invariant |Wc| cannot be larger than |W|. *)
-            with inspect (check_model cls (W, mwc.(model_model))) :=
+            with inspect (check_models cW (W, mwc.(model_model))) :=
           { | exist None eqm' => Model (LevelSet.union W Wc) {| model_model := mwc.(model_model) |} _
             | exist (Some (Wcls, mcls)) eqm' with inspect (LevelSet.equal Wcls V) := {
-              | exist true _ := Loop (of_level_map minit (check_model_defined_init_map prf eqm)) _ _
-              | exist false neq' with loop V (LevelSet.union W Wcls) cls minit mcls _ := {
+              | exist true _ := Loop (of_level_map minit
+                (check_model_defined_init_map_cands hc prf eqm)) _ _
+              | exist false neq'
+                with loop V (LevelSet.union W Wcls) A abs a cands minit mcls hc _
+                := {
                 (* Here Wcls < V, we've found a model for all of the clauses with conclusion
                   in W, which can now be fixed. We concentrate on the clauses whose
                   conclusion is different. Clearly |W| < |V|, but |Wcls| is not
                   necessarily < |V| *)
                   | Loop u incl isloop := Loop u incl isloop
                   | Model Wvw mcls' hsub := Model Wvw {| model_model := model_model mcls' |} _ } } }
-          }
+          } }
       }
     .
 Proof.
   all:cbn -[of_level_map cls_diff clauses_with_concl restrict_clauses]; clear loop.
+  all:try subst cW.
+  all:set (cls := abs a) in *.
   all:try solve [intuition auto].
   all:try eapply levelset_neq in neq.
   all:have cls_sub := clauses_conclusions_levels cls.
   all:destruct prf as [clsV mof isupd].
   - red. eapply LevelSet.equal_spec in eq0.
-    set (prf := check_model_defined_init_map _ _); clearbody prf.
-    eapply check_model_is_update_of in eqm; tea. rewrite eq0 in eqm.
-    destruct eqm. rewrite union_idem in H. eapply strictly_updates_incl in H.
+    set (prf := check_model_defined_init_map_cands _ _ _); clearbody prf.
+    eapply (check_model_cands_is_update_of hc) in eqm; tea. rewrite eq0 in eqm.
+    destruct eqm. eapply strictly_updates_incl in H.
     have heq : V =_lset clauses_levels cls.
     { intros l. split. move/H. apply clauses_conclusions_levels. apply clsV. }
     intros l. rewrite -heq.
     rewrite levels_spec => -[k].
     rewrite of_level_map_spec. specialize (mof l). rewrite mof. now eexists.
   - red. eapply LevelSet.equal_spec in eq0.
-    set (prf := check_model_defined_init_map _ _); clearbody prf.
-    eapply check_model_is_update_of in eqm; tea. rewrite eq0 in eqm.
-    destruct eqm as [eqm incl]. rewrite union_idem in eqm.
+    set (prf := check_model_defined_init_map_cands _ _ _); clearbody prf.
+    eapply (check_model_cands_is_update_of hc) in eqm; tea. rewrite eq0 in eqm.
+    destruct eqm as [eqm incl].
     unshelve eapply strictly_updates_entails_on_V in eqm; tea.
     eapply entails_all_clauses_subset; tea. apply clauses_with_concl_subset.
-  - eapply check_model_is_update_of in eqm as [eqm incl]; tea.
+  - eapply (check_model_cands_is_update_of hc) in eqm as [eqm incl]; tea.
     have hi := strictly_updates_incl eqm.
-    rewrite union_idem in hi, eqm.
     split => //.
     * split => //. lsets.
     * now eapply strictly_updates_non_empty.
     * apply clauses_conclusions_clauses_with_concl.
-    * eapply strictly_updates_strenghten. exact eqm.
-  - intros l; move/incl. apply clauses_levels_mon. apply clauses_with_concl_subset.
-  - now intros ?; rewrite in_clauses_with_concl.
+    * eapply strictly_updates_strenghten.
+      exact (strictly_updates_select (proj2 (hc W)) eqm).
+  - intros l; move/incl. apply clauses_levels_mon => cl.
+    move/(cands_concl_subset hc W). apply clauses_with_concl_subset.
+  - move=> cl /(cands_concl_subset hc W). apply clauses_with_concl_subset.
   - apply LevelSet.equal_spec in e.
-    set (ne := check_model_defined_init_map _ _). clearbody ne.
-    have hu := model_updates mwc.
-    eapply check_model_is_update_of in eqm as [eqm incl]; tea.
+    set (ne := check_model_defined_init_map_cands _ _ _). clearbody ne.
+    have hu := is_update_of_weaken (cands_concl_subset hc W)
+      (model_updates mwc).
+    eapply (check_model_cands_is_update_of hc) in eqm as [eqm incl]; tea.
     eapply strictly_updates_is_update_of in eqm; tea.
-    rewrite union_idem union_with_concl in eqm.
-    eapply check_model_update_of in eqm' as [wmcls [upd eq]].
+    rewrite union_with_concl in eqm.
+    eapply (check_model_cands_update_of hc) in eqm' as [wmcls [upd eq]].
     intros l. rewrite levels_spec => -[k hin].
     eapply of_level_map_spec in hin.
     specialize (mof l) as [_ incl'].
@@ -903,16 +984,16 @@ Proof.
     eapply is_update_of_incl in upd.
     apply cls_sub. move: incl'; rewrite eq LevelSet.union_spec => -[] incl'.
     apply eqm. lsets. now apply upd.
-  - set (ne := check_model_defined_init_map _ _). clearbody ne.
+  - set (ne := check_model_defined_init_map_cands _ _ _). clearbody ne.
     apply LevelSet.equal_spec in e.
-    have hu := model_updates mwc.
-    eapply check_model_is_update_of in eqm as [eqm incl]; tea.
+    have hu := is_update_of_weaken (cands_concl_subset hc W)
+      (model_updates mwc).
+    eapply (check_model_cands_is_update_of hc) in eqm as [eqm incl]; tea.
     have inclW : W ⊂_lset V.
-    { rewrite union_idem in eqm.
-      have incl' := strictly_updates_incl eqm.
+    { have incl' := strictly_updates_incl eqm.
       etransitivity; tea. etransitivity; tea. }
     eapply strictly_updates_is_update_of in eqm; tea.
-    rewrite union_idem union_with_concl in eqm.
+    rewrite union_with_concl in eqm.
     (* have isupd' : is_update_of cls (W ∪ Wc) minit (model_model mwc). *)
     have incl' := is_update_of_incl hu.
     rewrite clauses_conclusions_clauses_with_concl in incl'.
@@ -920,17 +1001,18 @@ Proof.
     { intros l; lsets. }
     rewrite hwwc in eqm.
     eapply strictly_updates_update_of in eqm.
-    eapply check_model_is_update_of in eqm' as [eqm' incl2]; tea.
-    rewrite union_idem in eqm'. rewrite e in eqm'.
+    eapply (check_model_cands_is_update_of hc) in eqm' as [eqm' incl2]; tea.
+    rewrite e in eqm'.
     eapply (strictly_updates_entails_on_V _ _ _ ne) in eqm'. red.
     eapply entails_all_clauses_subset; tea.
     eapply clauses_with_concl_subset. exact mof.
-  - eapply check_model_is_update_of in eqm as [eqm incl]; tea.
-    have hu := model_updates mwc.
+  - eapply (check_model_cands_is_update_of hc) in eqm as [eqm incl]; tea.
+    have hu := is_update_of_weaken (cands_concl_subset hc W)
+      (model_updates mwc).
     have incl' := is_update_of_incl hu.
     eapply strictly_updates_is_update_of in hu; tea.
-    rewrite union_idem union_with_concl in hu.
-    eapply check_model_update_of in eqm' as [wmcls [upd ->]].
+    rewrite union_with_concl in hu.
+    eapply (check_model_cands_update_of hc) in eqm' as [wmcls [upd ->]].
     eapply is_update_of_strictly_updates in hu.
     have tr := is_update_of_trans_eq hu upd.
     rewrite clauses_conclusions_clauses_with_concl in incl'.
@@ -938,36 +1020,51 @@ Proof.
     { intros l. lsets. }
     split => //. apply tr. clsets. lsets.
   - right.
-    eapply check_model_spec_V in eqm' as eqm''. 3:etransitivity; [apply clauses_conclusions_levels|exact clsV]. cbn in eqm''.
+    eapply check_models_spec_V in eqm' as eqm''.
+    3:{ etransitivity; [apply clauses_conclusions_levels|].
+        etransitivity; [apply clauses_levels_mon, (proj1 (hc W))|exact clsV]. }
+    apply (check_model_invariants_weaken (proj1 (hc W))) in eqm''.
+    cbn in eqm''.
     2:{
-      eapply check_model_is_update_of in eqm as [eqm incl]; tea. rewrite union_idem in eqm.
+      eapply (check_model_cands_is_update_of hc) in eqm as [eqm incl]; tea.
       eapply strictly_updates_is_update_of in eqm; tea. 2:apply mwc.
       eapply strictly_updates_model_of_gen in eqm; tea. 2:exact mof.
       eapply model_of_subset; tea. lsets. }
     2:{ apply mwc. }
     destruct eqm'' as [Hwc Hwcls H1 mext tot].
-    eapply check_model_is_update_of in eqm as [eqm incl]; tea.
-    rewrite union_idem in eqm.
-    have hu := model_updates mwc.
+    eapply (check_model_cands_is_update_of hc) in eqm as [eqm incl]; tea.
+    have hu := is_update_of_weaken (cands_concl_subset hc W)
+      (model_updates mwc).
     have incl' := is_update_of_incl hu.
     rewrite clauses_conclusions_clauses_with_concl in incl'.
     have hwwc : W ∪ Wc =_lset W.
     { intros l. lsets. }
     eapply strictly_updates_is_update_of in hu; tea.
     rewrite union_with_concl hwwc in hu.
-    eapply check_model_is_update_of in eqm' as [eqm' incl2]; tea.
+    eapply (check_model_cands_is_update_of hc) in eqm' as [eqm' incl2]; tea.
     2:{ now eapply strictly_updates_update_of. }
     have WcW := model_incl mwc.
     have w_incl := strictly_updates_incl eqm.
     have wcls_incl := strictly_updates_incl eqm'.
     assert (exists l, LevelSet.In l Wcls /\ ~ LevelSet.In l W).
     { destruct H1 as [cl [clcls nvalid hcll hv]].
-      pose proof (model_ok mwc).
-      eapply is_model_invalid_clause in H; tea.
-      assert (~ LevelSet.In (level (concl cl)) W).
-      { intros hin. rewrite in_clauses_with_concl in H. intuition auto. }
-      exists (concl cl).1. split => //. }
-    rewrite -!diff_cardinal //. rewrite union_idem in wcls_incl.
+      (* The clause [cl] is invalid in [mwc]: its conclusion is not in [W],
+         as [mwc] is a model of [cands W ↓ W] and the other clauses with
+         conclusion in [W] are valid. *)
+      exists (concl cl).1. split => // hin.
+      destruct (Clauses.mem cl (unions (cands W))) eqn:hm.
+      - move/Clauses.mem_spec: hm => hcW.
+        move/is_modelP: (model_ok mwc) => hmod.
+        have := hmod cl (proj2 (in_clauses_with_concl _ _ _) (conj hin hcW)).
+        by rewrite (negbTE nvalid).
+      - have hn : ~ Clauses.In cl (unions (cands W)).
+        { move/Clauses.mem_spec. by rewrite hm. }
+        move: (proj2 (hc W) cl clcls hn) => [hvi hp].
+        have := valid_clause_update_outside (W := W)
+          (strictly_updates_ext _ _ _ _ hu)
+          (strictly_updates_outside _ _ _ _ hu) hp hvi.
+        by rewrite (negbTE nvalid). }
+    rewrite -!diff_cardinal //.
     clear -w_incl clsV incl wcls_incl.
     have hincl := clauses_conclusions_levels cls.
     { lsets. }
@@ -983,19 +1080,33 @@ Proof.
   - apply mcls'.
   - apply mcls'.
   - apply mcls'.
-  - eapply check_model_is_update_of in eqm as []; tea. lsets.
-  - eapply check_model_is_update_of in eqm as [suinit incl]; tea. rewrite union_idem in suinit.
-    have hupd := model_updates mwc.
+  - eapply (check_model_cands_is_update_of hc) in eqm as []; tea. lsets.
+  - eapply (check_model_cands_is_update_of hc) in eqm as [suinit incl]; tea.
+    have hupd := is_update_of_weaken (cands_concl_subset hc W)
+      (model_updates mwc).
     eapply (is_update_of_weaken (cls' := cls)) in hupd. 2:intros ? ; rewrite in_clauses_with_concl; clsets.
     eapply strictly_updates_is_update_of in suinit; tea. rewrite union_idem in suinit.
     eapply model_of_strictly_updates; tea. exact mof.
-  - eapply check_model_is_update_of in eqm as [suinit incl]; tea. rewrite union_idem in suinit.
-    have hupd := model_updates mwc.
+  - eapply (check_model_cands_is_update_of hc) in eqm as [suinit incl]; tea.
+    have hupd := is_update_of_weaken (cands_concl_subset hc W)
+      (model_updates mwc).
     eapply (is_update_of_weaken (cls' := cls)) in hupd. 2:intros ? ; rewrite in_clauses_with_concl; clsets.
     eapply is_update_of_trans_eq. eapply is_update_of_strictly_updates. tea. tea. clsets. lsets.
   - eapply clauses_levels_conclusions; assumption.
-  - now apply check_model_None in eqm'.
-  - eapply check_model_is_update_of in eqm as [suinit incl]; tea. lsets.
+  - eapply (check_model_cands_is_update_of hc) in eqm as [eqm incl]; tea.
+    have hu := is_update_of_weaken (cands_concl_subset hc W)
+      (model_updates mwc).
+    have incl' := is_update_of_incl hu.
+    eapply strictly_updates_is_update_of in eqm; tea.
+    rewrite union_with_concl in eqm.
+    rewrite clauses_conclusions_clauses_with_concl in incl'.
+    have hwwc : W ∪ Wc =_lset W.
+    { intros l; lsets. }
+    rewrite hwwc in eqm.
+    eapply strictly_updates_update_of in eqm.
+    exact (check_model_cands_None hc eqm eqm').
+  - eapply (check_model_cands_is_update_of hc) in eqm as [suinit incl]; tea.
+    lsets.
   - move: isupd. rewrite /is_update_of.
     destruct LevelSet.is_empty.
     * intros <-. exact mof.
@@ -1003,9 +1114,18 @@ Proof.
       eapply model_of_strictly_updates; tea. exact mof.
   - exact isupd.
   - apply clauses_levels_conclusions. assumption.
-  - now eapply check_model_None in eqm.
+  - exact (check_model_cands_None hc isupd eqm).
   - lsets.
 Qed.
+
+(** Loop checking from a model [m], i.e. with [minit = m] and no level
+    updated yet, checking all clauses. *)
+Definition loop_from (V : LevelSet.t) (cls : clauses) (m : model)
+  (prf : clauses_levels cls ⊂_lset V /\ only_model_of V m) :
+  result V LevelSet.empty cls m :=
+  loop V LevelSet.empty clauses id cls (fun _ => [(None, cls)]) m m
+    (cands_spec_all _ _)
+    (And3 (proj1 prf) (proj2 prf) (is_update_of_empty cls m)).
 
 Transparent lexprod_rel_wf.
 

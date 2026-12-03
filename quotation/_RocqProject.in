@@ -49,6 +49,7 @@ theories/ToPCUIC/QuotationOf/Common/Universes/ConstraintSetExtraDecide/Instances
 theories/ToPCUIC/QuotationOf/Common/Universes/ConstraintSetExtraOrdProp/Instances.v
 theories/ToPCUIC/QuotationOf/Common/Universes/ConstraintSetOrdProp/Instances.v
 theories/ToPCUIC/QuotationOf/Common/Universes/Instances.v
+theories/ToPCUIC/QuotationOf/Common/Universes/UGlobal/Instances.v
 theories/ToPCUIC/QuotationOf/Common/Universes/Level/Instances.v
 theories/ToPCUIC/QuotationOf/Common/Universes/LevelExpr/Instances.v
 theories/ToPCUIC/QuotationOf/Common/Universes/LevelExprSet/Instances.v
@@ -156,6 +157,7 @@ theories/ToTemplate/QuotationOf/Common/Universes/ConstraintSetExtraDecide/Instan
 theories/ToTemplate/QuotationOf/Common/Universes/ConstraintSetExtraOrdProp/Instances.v
 theories/ToTemplate/QuotationOf/Common/Universes/ConstraintSetOrdProp/Instances.v
 theories/ToTemplate/QuotationOf/Common/Universes/Instances.v
+theories/ToTemplate/QuotationOf/Common/Universes/UGlobal/Instances.v
 theories/ToTemplate/QuotationOf/Common/Universes/Level/Instances.v
 theories/ToTemplate/QuotationOf/Common/Universes/LevelExpr/Instances.v
 theories/ToTemplate/QuotationOf/Common/Universes/LevelExprSet/Instances.v

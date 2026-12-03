@@ -2,6 +2,7 @@
 From Stdlib Require Import OrdersTac Ascii ExtrOcamlBasic ExtrOCamlInt63 ExtrOCamlFloats.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.SafeChecker Require Import PCUICWfEnvImpl PCUICSafeChecker PCUICSafeConversion.
+From MetaRocq.Common Require Universes LoopChecking.IntLevels.
 From MetaRocq.SafeCheckerPlugin Require Import SafeTemplateChecker.
 
 (** * Extraction setup for the safechecker phase of MetaRocq.
@@ -28,6 +29,14 @@ Extract Constant Equations.Init.pr2 => "snd".
 Extraction Inline Equations.Init.pr1 Equations.Init.pr2.
 Extraction Inline Equations.Prop.Logic.transport Equations.Prop.Logic.transport_r MREquality.transport.
 Extraction Inline Equations.Prop.Logic.True_rect_dep Equations.Prop.Logic.False_rect_dep.
+
+(** Comparing interned universe levels: inline the comparison chain used by
+    the loop checker's maps, down to OCaml's [Uint63] primitives. *)
+Extract Inlined Constant PrimInt63.eqb => "Uint63.equal".
+Extract Inlined Constant PrimInt63.ltb => "Uint63.lt".
+Extraction Inline Levels.UGlobal.compare_uid
+  LoopChecking.IntLevels.IntLevel.compare
+  LoopChecking.IntLevels.IntLevelMap.OT.compare.
 
 (** This Inline is because of a problem of weak type variables (partial application?) *)
 Extraction Inline PCUICPrimitive.prim_val_reflect_eq.

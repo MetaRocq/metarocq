@@ -9,6 +9,7 @@ src/metarocq_loop_checking_plugin.mlpack
 
 theories/Loader.v
 test/test.v
+test/color_workload.v
 
 # Extracted modules not provided by the template plugin
 # (common2 is LoopChecking.Common)
@@ -34,9 +35,19 @@ gen-src/partialLoopChecking.mli
 gen-src/partialLoopChecking.ml
 gen-src/deciders.mli
 gen-src/deciders.ml
+gen-src/univLevelSets.mli
+gen-src/univLevelSets.ml
+gen-src/rename.mli
+gen-src/rename.ml
+gen-src/intLevels.mli
+gen-src/intLevels.ml
+gen-src/interned.mli
+gen-src/interned.ml
 gen-src/univLoopChecking.mli
 gen-src/univLoopChecking.ml
 gen-src/uGraph0.mli
 gen-src/uGraph0.ml
 gen-src/loopCheckingPlugin.mli
 gen-src/loopCheckingPlugin.ml
+gen-src/colorWorkload.mli
+gen-src/colorWorkload.ml

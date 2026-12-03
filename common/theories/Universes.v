@@ -971,7 +971,8 @@ End no_prop_leq_type.
 
 
 (* This level is a hack used in plugings to generate fresh levels *)
-Definition fresh_level : Level.t := Level.level     "__metarocq_fresh_level__".
+Definition fresh_level : Level.t :=
+  Level.level (UGlobal.make ["__metarocq_fresh_level__"%pstring] "" 0).
 (* This universe is a hack used in plugins to generate fresh universes *)
 Definition fresh_universe : UnivLvl.t := UnivLvl.of_level fresh_level.
 
@@ -1376,7 +1377,7 @@ Hint Resolve subst_instance_level_expr_closedu
 Definition string_of_level (l : Level.t) : string :=
   match l with
   | Level.lzero => "0"
-  | Level.level     s => s
+  | Level.level     s => UGlobal.to_string s
   | Level.lvar n => "(lvar" ^ string_of_nat n ^ ")"
   end.
 

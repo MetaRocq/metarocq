@@ -197,14 +197,28 @@ struct
     (* | Constr.DEFAULTcast -> Lazy.force kCast *)
     | _ -> (* FIXME *) Lazy.force kCast
 
-  let string_of_level s =
-    to_string (Univ.Level.to_string s)
+  (* Global levels are quoted as [UGlobal.make library process uid],
+     as Rocq's [Univ.UGlobal.t]. *)
+  let quote_library_name id =
+    match Pstring.of_string (Id.to_string id) with
+    | Some s -> Constr.mkString s
+    | None -> CErrors.anomaly (str "Library name too long.")
+
+  let quote_uglobal (g : Univ.UGlobal.t) =
+    let (dp, process, uid) = Univ.UGlobal.repr g in
+    let dp =
+      to_coq_listl tpstring (List.map quote_library_name (DirPath.repr dp)) in
+    constr_mkApp (tUGlobal_make,
+      [| dp; quote_string process; Constr.mkInt (Uint63.of_int uid) |])
 
   let quote_level l =
     if Level.is_set l then Lazy.force lzero
     else match Level.var_index l with
          | Some x -> constr_mkApp (tLevelVar, [| quote_int x |])
-         | None -> constr_mkApp (tLevel, [| string_of_level l |])
+         | None ->
+           match Level.name l with
+           | Some g -> constr_mkApp (tLevel, [| quote_uglobal g |])
+           | None -> CErrors.anomaly (str "Unexpected universe level.")
 
   let ulvl_of_level l = constr_mkApp (tof_level, [| l |])
 

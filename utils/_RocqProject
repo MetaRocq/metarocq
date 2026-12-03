@@ -27,7 +27,6 @@ theories/MRSquash.v
 theories/MRString.v
 theories/MRUtils.v
 theories/MR_ExtrOCamlInt63.v
-theories/MR_ExtrOCamlZPosInt.v
 theories/ReflectEq.v
 theories/monad_utils.v
 theories/ResultMonad.v

@@ -15,26 +15,39 @@ let pr_string l =
   (* We allow utf8 encoding *)
   str (caml_string_of_bytestring l)
 
-let check ~opaque_access env evm poly ~allow_eta (c, ustate) =
+(* The quoted program of [c], with the universe context to check it in. *)
+let quote_for_check ~opaque_access env evm poly (c, ustate) =
   debug (fun () -> str"Quoting");
-  let uctx = Evd.universe_context_set evm in
-  let env = if poly then env else Environ.push_context_set ~strict:true uctx env in
-  let prog = time (str"Quoting") (Ast_quoter.quote_term_rec ~bypass:true ~opaque_access ~with_universes:true env evm) (EConstr.to_constr evm c) in
-  let uctx =
+  (* The universes and constraints of the elaborated term, e.g. those of the
+     fresh instances of polymorphic constants. *)
+  let evm = Evd.merge_universe_context evm ustate in
+  let c = EConstr.to_constr evm c in
+  let env, c, uctx =
     if poly then
-      let uctx = Evd.to_universe_context evm in
-      let inst, auctx = UVars.abstract_universes uctx in
+      (* The term is abstracted over its universes, as a polymorphic
+         definition is. *)
+      let inst, auctx =
+        UVars.abstract_universes (Evd.to_universe_context evm) in
+      let c = Vars.subst_univs_level_constr (UVars.make_instance_subst inst) c in
+      env, c,
       Ast_quoter.mkPolymorphic_ctx (Ast_quoter.quote_abstract_univ_context auctx)
-    else Ast_quoter.mkMonomorphic_ctx ()
+    else
+      let uctx = Evd.universe_context_set evm in
+      Environ.push_context_set ~strict:true uctx env, c,
+      Ast_quoter.mkMonomorphic_ctx ()
   in
-  let check =
-    time (str"Checking")
-      (Extraction.infer_and_print_template_program_with_guard
-         Config0.{ default_checker_flags with with_eta = allow_eta }
-        (* Config0.type_in_type *)
-         prog)
-      uctx
-  in
+  let prog = time (str"Quoting") (Ast_quoter.quote_term_rec ~bypass:true ~opaque_access ~with_universes:true env evm) c in
+  prog, uctx
+
+let run_check ~allow_eta prog uctx =
+  Extraction.infer_and_print_template_program_with_guard
+    Config0.{ default_checker_flags with with_eta = allow_eta }
+    (* Config0.type_in_type *)
+    prog uctx
+
+let check ~opaque_access env evm poly ~allow_eta cu =
+  let prog, uctx = quote_for_check ~opaque_access env evm poly cu in
+  let check = time (str"Checking") (run_check ~allow_eta prog) uctx in
   match check with
   | Coq_inl s -> Feedback.msg_info (pr_string s)
   | Coq_inr s -> CErrors.user_err (pr_string s)
@@ -57,9 +70,15 @@ END
 
 {
 
+(* Retypechecks the constants [gr] depends on, returning their number and
+   the number of those that are not in the global environment (the
+   parameters of the functors [gr] is defined in), which are skipped. *)
 let retypecheck_term_dependencies ~opaque_access env gr =
   let typecheck env c = ignore (Typeops.infer env c) in
+  let nconstants = ref 0 and nskipped = ref 0 in
   let typecheck_constant c =
+    if not (Environ.mem_constant c env) then incr nskipped else begin
+    incr nconstants;
     let auctx = Environ.constant_context env c in
     let {UVars.quals = qnames; UVars.univs = unames} as names = UVars.AbstractContext.names auctx in
     let dp = Names.DirPath.make [Names.Id.of_string "MetaRocq"; Names.Id.of_string "Retypecheck"] in
@@ -75,6 +94,7 @@ let retypecheck_term_dependencies ~opaque_access env gr =
     let env' = Environ.push_context (UVars.UContext.make names (fake_inst, cstrs)) env in
     typecheck env' ctype;
     Option.iter (typecheck env') cbody
+    end
   in
   let st = Conv_oracle.get_transp_state (Environ.oracle (Global.env())) in
   let deps = Assumptions.assumptions ~add_opaque:true ~add_transparent:true opaque_access
@@ -93,11 +113,12 @@ let retypecheck_term_dependencies ~opaque_access env gr =
         | UIP _ -> ()
       end
     | Opaque c | Transparent c -> typecheck_constant c
-  in Printer.ContextObjectMap.iter process_object deps
+  in Printer.ContextObjectMap.iter process_object deps;
+  !nconstants, !nskipped
 
 let kern_check ~opaque_access env evm gr =
   try
-    let () = time (str"Rocq kernel checking") (retypecheck_term_dependencies ~opaque_access env) gr in
+    let _ : int * int = time (str"Rocq kernel checking") (retypecheck_term_dependencies ~opaque_access env) gr in
     Feedback.msg_info (Printer.pr_global gr ++ str " and all its dependencies are well-typed.")
   with e -> raise e
 }
@@ -107,5 +128,115 @@ VERNAC COMMAND EXTEND MetaRocqRocqCheck CLASSIFIED AS QUERY STATE opaque_access
     let env = Global.env () in
     let evm = Evd.from_env env in
     kern_check env evm (Nametab.global c)
+  }
+END
+
+{
+
+(** Benchmarking: the time and memory of a phase. The heap is compacted
+    before the phase, outside the measure. *)
+type measure = {
+  wall : float; (* s *)
+  cpu : float; (* s *)
+  alloc : float; (* bytes allocated during the phase *)
+  heap : float; (* bytes, major heap after the phase *)
+}
+
+let word_bytes = float_of_int (Sys.word_size / 8)
+
+let measure f =
+  Gc.compact ();
+  let words (s : Gc.stat) =
+    s.Gc.minor_words +. s.Gc.major_words -. s.Gc.promoted_words in
+  let s0 = Gc.quick_stat () in
+  let t0 = Unix.gettimeofday () and c0 = Sys.time () in
+  let r = f () in
+  let t1 = Unix.gettimeofday () and c1 = Sys.time () in
+  let s1 = Gc.quick_stat () in
+  r, { wall = t1 -. t0; cpu = c1 -. c0;
+       alloc = (words s1 -. words s0) *. word_bytes;
+       heap = float_of_int s1.Gc.heap_words *. word_bytes }
+
+(* Declarations (constants, inductives), universe levels and constraints of
+   a quoted program. *)
+let program_stats prog =
+  let genv = fst prog in
+  let ncst, nind =
+    List.fold_left (fun (c, i) (_, d) -> match d with
+      | Ast0.Env.ConstantDecl _ -> c + 1, i
+      | Ast0.Env.InductiveDecl _ -> c, i + 1)
+      (0, 0) (Ast0.Env.declarations genv) in
+  let levels, cstrs = Ast0.Env.ulvls genv in
+  ncst, nind,
+  Caml_nat.caml_int_of_nat (Levels.LevelSet.cardinal levels),
+  Caml_nat.caml_int_of_nat (Levels.UnivConstraintSet.cardinal cstrs)
+
+(* SafeCheck (or UnsafeCheck, with eta) and RocqCheck on [gr] and its
+   dependencies, with statistics and a table of their time and memory. *)
+let bench_check ~opaque_access ~allow_eta gr =
+  let env = Global.env () in
+  let evm = Evd.from_env env in
+  let evm', c = Evd.fresh_global env evm gr in
+  let poly = Environ.is_polymorphic env gr in
+  let (prog, uctx), quote = measure (fun () ->
+    quote_for_check ~opaque_access env evm poly (c, Evd.ustate evm')) in
+  let ncst, nind, nlevels, ncstrs = program_stats prog in
+  let res, check = measure (fun () -> run_check ~allow_eta prog uctx) in
+  let accepted = match res with
+    | Coq_inl _ -> true
+    | Coq_inr s -> Feedback.msg_warning (pr_string s); false in
+  let (nkern, nskipped), kern = measure (fun () ->
+    retypecheck_term_dependencies ~opaque_access env gr) in
+  let name = Pp.string_of_ppcmds (Printer.pr_global gr) in
+  let cmd = if allow_eta then "UnsafeCheck" else "SafeCheck" in
+  let mb x = x /. 1048576. in
+  let peak =
+    mb (float_of_int (Gc.quick_stat ()).Gc.top_heap_words *. word_bytes) in
+  let row label m =
+    Printf.sprintf "  %-12s %9.3f %9.3f %12.1f %11.1f"
+      label m.wall m.cpu (mb m.alloc) (mb m.heap) in
+  let ratio =
+    if kern.wall < 1e-3 then "n/a (RocqCheck under 1 ms)"
+    else Printf.sprintf "%.1fx" ((quote.wall +. check.wall) /. kern.wall) in
+  let csv_fields m = [ Printf.sprintf "%.3f" m.wall;
+    Printf.sprintf "%.3f" m.cpu; Printf.sprintf "%.1f" (mb m.alloc);
+    Printf.sprintf "%.1f" (mb m.heap) ] in
+  let csv_header m =
+    List.map (fun f -> m ^ "_" ^ f) ["wall_s"; "cpu_s"; "alloc_mb"; "heap_mb"] in
+  let lines = [
+    Printf.sprintf "BenchCheck %s (%s): %s" name cmd
+      (if accepted then "accepted" else "rejected");
+    Printf.sprintf "  MetaRocq: %d declarations (%d constants, %d \
+      inductives), %d universe levels, %d constraints"
+      (ncst + nind) ncst nind nlevels ncstrs;
+    Printf.sprintf "  Rocq: %d constants retypechecked (inductives are \
+      not), %d functor parameters skipped" nkern nskipped;
+    Printf.sprintf "  %-12s %9s %9s %12s %11s"
+      "phase" "wall (s)" "cpu (s)" "alloc (MB)" "heap (MB)";
+    row "quote" quote; row cmd check; row "RocqCheck" kern;
+    Printf.sprintf "  MetaRocq (quote + check) / Rocq, wall: %s; \
+      peak heap %.1f MB" ratio peak;
+    "csv-header: " ^ String.concat "," (["name"; "check"; "accepted";
+      "constants"; "inductives"; "levels"; "constraints";
+      "rocq_constants"; "rocq_skipped"] @ csv_header "quote" @ csv_header "check"
+      @ csv_header "rocq" @ ["peak_heap_mb"]);
+    "csv: " ^ String.concat "," ([name; cmd; string_of_bool accepted;
+      string_of_int ncst; string_of_int nind; string_of_int nlevels;
+      string_of_int ncstrs; string_of_int nkern;
+      string_of_int nskipped] @ csv_fields quote
+      @ csv_fields check @ csv_fields kern
+      @ [Printf.sprintf "%.1f" peak]) ] in
+  Feedback.msg_notice (v 0 (prlist_with_sep fnl str lines));
+  if not accepted then
+    CErrors.user_err (str "BenchCheck: " ++ Printer.pr_global gr ++
+      str " was rejected by " ++ str cmd ++ str ".")
+}
+
+VERNAC COMMAND EXTEND MetaRocqBenchCheck CLASSIFIED AS QUERY STATE opaque_access
+| [ "MetaRocq" "BenchCheck" "-" "unsafe" global(c) ] -> {
+    bench_check ~allow_eta:true (Nametab.global c)
+  }
+| [ "MetaRocq" "BenchCheck" global(c) ] -> {
+    bench_check ~allow_eta:false (Nametab.global c)
   }
 END

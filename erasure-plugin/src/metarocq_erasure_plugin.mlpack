@@ -20,6 +20,10 @@ Model
 Models
 PartialLoopChecking
 Deciders
+UnivLevelSets
+Rename
+IntLevels
+Interned
 UnivLoopChecking
 UGraph0
 EtaExpand

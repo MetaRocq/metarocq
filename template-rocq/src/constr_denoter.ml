@@ -62,6 +62,7 @@ struct
     else
       not_supported_verb trm "unquote_nat"
 
+
   let unquote_bool trm =
     if constr_equall trm ttrue then
       true
@@ -158,58 +159,67 @@ struct
     else
       not_supported_verb trm "unquote_aname"
 
-  let get_level evm s =
-    if CString.string_contains ~where:s ~what:"." then
-      match List.rev (CString.split_on_char '.' s) with
-      | [] -> CErrors.anomaly (str"Invalid universe name " ++ str s ++ str".")
-      | n :: dp ->
-        let num = int_of_string n in
-        let dp = DirPath.make (List.map Id.of_string dp) in
-        (* TODO handle univs created in workers *)
-        let l = Univ.Level.make (Univ.UGlobal.make dp "" num) in
-        try
-          let evm = Evd.add_forgotten_univ evm l in
-          if !strict_unquote_universe_mode then
-            CErrors.user_err (str ("Level "^s^" is not a declared level and you are in Strict Unquote Universe Mode."))
-          else (evm, l)
-        with
-        | UGraph.AlreadyDeclared -> evm, l
-    else
-      try
-        evm, Evd.universe_of_name evm (Id.of_string s)
-      with Not_found ->
-      try
-        let univ = Nametab.locate_universe (Libnames.qualid_of_string s) in
-        evm, Univ.Level.make univ
-      with Not_found ->
-        CErrors.user_err (str ("Level "^s^" is not a declared level."))
+  let unquote_library_name trm =
+    match Constr.kind trm with
+    | Constr.String s -> Id.of_string (Pstring.to_string s)
+    | _ -> not_supported_verb trm "unquote_uglobal (library)"
 
-  let is_fresh_level evm trm h args =
-    if constr_equall h tLevel then
+  (* Global levels are quoted as [UGlobal.make library process uid]. *)
+  let unquote_uglobal trm : Univ.UGlobal.t =
+    let (h,args) = app_full trm [] in
+    if constr_equall h tUGlobal_make then
       match args with
-      | s :: [] -> debug (fun () -> str "Unquoting level " ++ Printer.pr_constr_env (Global.env ()) evm trm);
-        let s = (unquote_string s) in
-        s = "__metarocq_fresh_level__"
-      | _ -> bad_term_verb trm "unquote_level"
-    else false
+      | dp :: process :: uid :: [] ->
+        let dp =
+          DirPath.make (List.map unquote_library_name (unquote_list dp)) in
+        let uid = match Constr.kind uid with
+          | Constr.Int i -> Uint63.to_int_min i max_int
+          | _ -> not_supported_verb uid "unquote_uglobal (uid)" in
+        Univ.UGlobal.make dp (unquote_string process) uid
+      | _ -> bad_term_verb trm "unquote_uglobal"
+    else
+      not_supported_verb trm "unquote_uglobal"
+
+  let fresh_level_library =
+    DirPath.make [Id.of_string "__metarocq_fresh_level__"]
+
+  let is_fresh_uglobal g =
+    let (dp, _, _) = Univ.UGlobal.repr g in
+    DirPath.equal dp fresh_level_library
+
+  let get_level evm (g : Univ.UGlobal.t) =
+    (* TODO handle univs created in workers *)
+    let l = Univ.Level.make g in
+    try
+      let evm = Evd.add_forgotten_univ evm l in
+      if !strict_unquote_universe_mode then
+        CErrors.user_err (str ("Level " ^ Univ.UGlobal.to_string g ^
+          " is not a declared level and you are in Strict Unquote Universe Mode."))
+      else (evm, l)
+    with
+    | UGraph.AlreadyDeclared -> evm, l
+
+  let fresh_level evm =
+    if !strict_unquote_universe_mode then
+      CErrors.user_err (str "It is not possible to unquote a fresh level in Strict Unquote Universe Mode.")
+    else
+      let evm, l = Evd.new_univ_level_variable (Evd.UnivFlexible false) evm in
+      debug (fun () -> str"Fresh level " ++ Univ.Level.raw_pr l ++ str" was added to the context.");
+      evm, l
 
   let unquote_level evm trm (* of type level *) : Evd.evar_map * Univ.Level.t =
     let (h,args) = app_full trm [] in
-    if is_fresh_level evm trm h args then
-      if !strict_unquote_universe_mode then
-        CErrors.user_err (str "It is not possible to unquote a fresh level in Strict Unquote Universe Mode.")
-      else
-        let evm, l = Evd.new_univ_level_variable (Evd.UnivFlexible false) evm in
-        debug (fun () -> str"Fresh level " ++ Univ.Level.raw_pr l ++ str" was added to the context.");
-        evm, l
+    if constr_equall h lfresh_level then fresh_level evm
     else if constr_equall h lzero then
       match args with
       | [] -> evm, Univ.Level.set
       | _ -> bad_term_verb trm "unquote_level"
     else if constr_equall h tLevel then
       match args with
-      | s :: [] -> debug (fun () -> str "Unquoting level " ++ Printer.pr_constr_env (Global.env ()) evm trm);
-        get_level evm (unquote_string s)
+      | g :: [] ->
+        debug (fun () -> str "Unquoting level " ++ Printer.pr_constr_env (Global.env ()) evm trm);
+        let g = unquote_uglobal g in
+        if is_fresh_uglobal g then fresh_level evm else get_level evm g
       | _ -> bad_term_verb trm "unquote_level"
     else if constr_equall h tLevelVar then
       match args with

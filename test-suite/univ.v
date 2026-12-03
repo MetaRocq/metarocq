@@ -30,18 +30,29 @@ MetaRocq Unquote Definition univ_foo_back := univ_foo_syn.
 
 (* Print univ_foo_back. *)
 
-Fail MetaRocq Unquote Definition t1 := (tUniv (uType (UnivLvl.of_level (Level.level "Top.400")))).
+Fail MetaRocq Unquote Definition t1 := (tUniv (uType (UnivLvl.of_level (Level.level (UGlobal.of_string "Top.400"))))).
 (* Fails with "Level Top.<something> not a declared level and you are in Strict Unquote Universe Mode." *)
 
 Unset MetaRocq Strict Unquote Universe Mode.
 MetaRocq Unquote Definition t2 := (tUniv (uType fresh_universe)).
-MetaRocq Unquote Definition t3 := (tUniv (uType (UnivLvl.of_level (Level.level "Top.400")))).
+MetaRocq Unquote Definition t3 := (tUniv (uType (UnivLvl.of_level (Level.level (UGlobal.of_string "Top.400"))))).
 
 Monomorphic Universe i j.
 
+(* Named universes are obtained by quoting. *)
+Definition level_of_sort_term (t : term) : Level.t :=
+  match t with
+  | tUniv s => match Universe.get_is_level s with Some l => l | None => Level.lzero end
+  | _ => Level.lzero
+  end.
+MetaRocq Quote Definition qi := Type@{i}.
+MetaRocq Quote Definition qj := Type@{j}.
+Definition li := Eval compute in level_of_sort_term qi.
+Definition lj := Eval compute in level_of_sort_term qj.
+
 Set MetaRocq Strict Unquote Universe Mode.
 MetaRocq Quote Definition testij := (Type@{j} -> Type@{i}).
-MetaRocq Unquote Definition T'' := (tUniv (uType (UnivLvl.of_level (Level.level "j")))).
+MetaRocq Unquote Definition T'' := (tUniv (uType (UnivLvl.of_level lj))).
 Unset MetaRocq Strict Unquote Universe Mode.
 
 
@@ -57,7 +68,7 @@ MetaRocq Quote Definition selfpidq := @selfpid.
 Constraint i < j.
 
 MetaRocq Unquote Definition yuyu :=
-  (tConst (cp "selfpid") (Instance.of_level_instance [Level.level "j"; Level.level "i"])).
+  (tConst (cp "selfpid") (Instance.of_level_instance [lj; li])).
 
 
 MetaRocq Quote Definition t0 := nat.
@@ -195,7 +206,7 @@ Definition nNamedR (s : string) := mkBindAnn (nNamed s) Relevant.
 Definition nAnonR := mkBindAnn nAnon Relevant.
 
 Unset MetaRocq Strict Unquote Universe Mode.
-MetaRocq Unquote Definition bla' := (tLambda (nNamedR "T") (tUniv (uType (UnivLvl.of_level (Level.level "Top.46")))) (tLambda (nNamedR "T2") (tUniv (uType (UnivLvl.of_level (Level.level "Top.477")))) (tProd nAnonR (tRel 1) (tRel 1)))).
+MetaRocq Unquote Definition bla' := (tLambda (nNamedR "T") (tUniv (uType (UnivLvl.of_level (Level.level (UGlobal.of_string "Top.46"))))) (tLambda (nNamedR "T2") (tUniv (uType (UnivLvl.of_level (Level.level (UGlobal.of_string "Top.477"))))) (tProd nAnonR (tRel 1) (tRel 1)))).
 
 (*
 Set Printing Universes.

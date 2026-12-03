@@ -81,6 +81,20 @@ let reduce_fix_types_opt =
   | None ->
     match declare_bool_option_and_ref ~key ~value:false () with { get } -> get
 
+(* Restrict the quoted universe graph to the universes of the quoted terms
+   (on by default). Unset, the whole universe graph is quoted. *)
+let restrict_universes_opt =
+  let open Goptions in
+  let key = ["MetaRocq"; "Quote"; "Restrict"; "Universes"] in
+  match get_option_value key with
+  | Some get -> fun () ->
+      begin match get () with
+      | BoolValue b -> b
+      | _ -> assert false
+      end
+  | None ->
+    match declare_bool_option_and_ref ~key ~value:true () with { get } -> get
+
 let debug (m : unit ->Pp.t) =
   if debug_opt () then
     Feedback.(msg_debug (m ()))
@@ -305,6 +319,64 @@ module RetypeMindEntry =
     in ctx, mind
 end
 
+(* The constraints of [g] between the levels of [kept], as
+   [UGraph.constraints_for ~kept g] computes them: the kept levels equal to
+   each other, and the strict or large constraints between kept levels
+   through paths of levels that are not kept. Rocq's implementation explores
+   every such path, exponentially many in some graphs (e.g. with the
+   universes of the Stdlib's FSets and MSets). Here, from each kept level,
+   a level is explored at most twice: once through a path of large
+   constraints, and again only if a path with a strict constraint reaches
+   it; a large path reaching a level explored through a strict one only
+   gives implied constraints. *)
+let constraints_for ~kept (g : UGraph.t) =
+  let open Univ in
+  let graph = UGraph.repr g in
+  let rec canon l = match Level.Map.find_opt l graph with
+    | Some (UGraph.Alias l') -> canon l'
+    | _ -> l
+  in
+  let succs l = match Level.Map.find_opt l graph with
+    | Some (UGraph.Node m) -> m
+    | _ -> Level.Map.empty
+  in
+  (* rmap: the kept level representing each canonical level of [kept] *)
+  let rmap, cstrs = Level.Set.fold (fun u (rmap, cstrs) ->
+      let c = canon u in
+      if Level.Set.mem c kept then
+        let cstrs =
+          if Level.equal u c then cstrs else Constraints.add (u, Eq, c) cstrs in
+        Level.Map.add c c rmap, cstrs
+      else match Level.Map.find_opt c rmap with
+        | Some v -> rmap, Constraints.add (u, Eq, v) cstrs
+        | None -> Level.Map.add c u rmap, cstrs)
+      kept (Level.Map.empty, Constraints.empty)
+  in
+  (* [seen] maps the explored levels to whether a strict path reached them *)
+  let rec add_from u cstrs seen = function
+    | [] -> cstrs
+    | (v, strict) :: todo ->
+      let v = canon v in
+      match Level.Map.find_opt v rmap with
+      | Some w ->
+        let d = if strict then Lt else Le in
+        add_from u (Constraints.add (u, d, w) cstrs) seen todo
+      | None ->
+        match Level.Map.find_opt v seen with
+        | Some true -> add_from u cstrs seen todo
+        | Some false when not strict -> add_from u cstrs seen todo
+        | _ ->
+          let seen = Level.Map.add v strict seen in
+          let todo = Level.Map.fold (fun v' strict' todo ->
+              (v', strict || strict') :: todo) (succs v) todo in
+          add_from u cstrs seen todo
+  in
+  Level.Set.fold (fun u cstrs ->
+      let todo = Level.Map.fold (fun v strict todo -> (v, strict) :: todo)
+          (succs (canon u)) [] in
+      add_from u cstrs Level.Map.empty todo)
+    kept cstrs
+
 let ugraph_contextset ?kept (g : UGraph.t) =
   debug Pp.(fun () -> str"Turning universe graph into universe context set");
   let levels, cstrs, eqs =
@@ -318,7 +390,7 @@ let ugraph_contextset ?kept (g : UGraph.t) =
       let dom = UGraph.domain g in
       let kept = Univ.Level.Set.inter dom l in
       let kept = Univ.Level.Set.remove Univ.Level.set kept in
-      let cstrs = time Pp.(str"Computing graph restriction") (UGraph.constraints_for ~kept) g in
+      let cstrs = time Pp.(str"Computing graph restriction") (constraints_for ~kept) g in
       l, cstrs, []
   in
   let levels, cstrs =
