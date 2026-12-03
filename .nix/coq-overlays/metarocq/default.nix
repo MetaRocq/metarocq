@@ -111,7 +111,13 @@ let
           "dune"
           "${opamName package}.opam"
         ]
-        ++ lib.optional (package == "all") "rocq-metarocq-test-suite.opam";
+        # The template plugin's directories (see packageDirs) declare
+        # libraries of rocq-metarocq-template, which dune only accepts with
+        # its opam file (`-p` then leaves the package out of the build).
+        ++ lib.optionals (package == "all") [
+          "rocq-metarocq-test-suite.opam"
+          "rocq-metarocq-template.opam"
+        ];
       inDirs = rel: lib.any (d: rel == d || lib.hasPrefix "${d}/" rel) dirs;
     in
     builtins.path {
