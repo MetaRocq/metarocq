@@ -11,6 +11,14 @@
 
   no-rocq-yet = true;
 
+  ## The attribute whose environment `nix-shell` (and `nix-build` without
+  ## `--argstr job`) gives: metarocq-utils, the MetaRocq package depending
+  ## on no other one, so that the shell has the dependencies of MetaRocq
+  ## (Stdlib, Equations, ExtLib) and none of the MetaRocq packages, which
+  ## are built in the shell with dune (metarocq's shell would build them all
+  ## with Nix first).  See shell.nix, which nix-shell uses.
+  shell-attribute = "metarocq-utils";
+
   ## Maybe the shortname of the library is different from
   ## the name of the nixpkgs attribute, if so, set it here:
   # pname = "{{shortname}}";

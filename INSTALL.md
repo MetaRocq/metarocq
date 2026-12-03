@@ -115,16 +115,13 @@ the sources:
 
     # nix-shell
 
-This builds the `rocq-dev` bundle of `.nix/config.nix` (Rocq `master`,
-Stdlib, Equations and ExtLib, as in the Nix CI) along with the VsRocq
-language server `vsrocqtop` of the `main` branch of
-[VsRocq](https://github.com/rocq-prover/vsrocq) and
-[rocq-lsp](https://github.com/rocq-community/rocq-lsp) (`coq-lsp` and its
-`pet` server) of its `main` branch, and opens a shell where `rocq`, `dune`,
-`vsrocqtop` and `pet` are available. The first run builds Rocq
-`master` and the other dependencies, which takes a while (the `metacoq`
-Cachix cache filled by the Nix CI may provide some of them, see
-`cachix use metacoq`). Then build MetaRocq with `dune build` in that
+This builds the `rocq-9.1` bundle of `.nix/config.nix` (Rocq 9.1, Stdlib,
+Equations and ExtLib, as in the Nix CI) along with the VsRocq language
+server `vsrocqtop` and [coq-lsp](https://github.com/rocq-community/rocq-lsp)
+(`coq-lsp` and its `pet` server) of nixpkgs, and opens a shell where `rocq`,
+`dune`, `vsrocqtop` and `pet` are available. The first run fetches or builds
+them (the `metacoq` Cachix cache filled by the Nix CI may provide some of
+them, see `cachix use metacoq`). Then build MetaRocq with `dune build` in that
 shell, as described below.
 
 The Nix shell and an `opam` switch build different Rocq binaries, but both
@@ -135,10 +132,10 @@ Tools started by an editor or an agent cannot run in a `nix-shell`
 themselves: `.nix/env-exec cmd args` runs a command in the environment of
 the Nix shell, e.g. `.nix/env-exec dune build`. It saves this environment
 in `.nix/shell-env` the first time, and reuses it to start quickly. It
-recomputes it when `shell.nix` or `.nix/config.nix` change. To pick up newer
-versions of Rocq `master`, VsRocq `main` or rocq-lsp `main`, run
-`.nix/env-exec --update-env`. The environment leaves out the variables of
-the `opam` switch active when it is computed or used, if any.
+recomputes it when `shell.nix` or `.nix/config.nix` change; run
+`.nix/env-exec --update-env` to recompute it by hand. The environment leaves
+out the variables of the `opam` switch active when it is computed or used,
+if any.
 
 For instance, a Rocq [MCP](https://modelcontextprotocol.io) server based on
 `pet` can be started with `.nix/env-exec` as its command, followed by the

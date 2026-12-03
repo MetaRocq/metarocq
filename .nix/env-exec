@@ -9,13 +9,12 @@
 # run inside a nix-shell themselves: the VsRocq language server (see
 # .nix/vsrocqtop) or a Rocq MCP server needing `rocq` and `pet`.
 #
-# Evaluating the nix-shell at each start would be slow and, Rocq master and
-# the other development versions being fetched from their branches, could
-# trigger rebuilds.  So the environment is saved once in .nix/shell-env and
-# reused.  It is recomputed when it is missing, when shell.nix or
-# .nix/config.nix are newer than it, or when its store paths have been
-# garbage collected.  Run `.nix/env-exec --update-env` (or delete
-# .nix/shell-env) to recompute it, e.g. to pick up a newer Rocq master.
+# Evaluating the nix-shell at each start would be slow.  So the environment
+# is saved once in .nix/shell-env and reused.  It is recomputed when it is
+# missing, when shell.nix or .nix/config.nix are newer than it, or when its
+# store paths have been garbage collected.  Run `.nix/env-exec --update-env`
+# (or delete .nix/shell-env) to recompute it, e.g. after a change of the
+# files under .nix/ that the shell uses.
 #
 # Nothing is written to stdout but by the command, which may talk a protocol
 # on it (LSP, MCP).
