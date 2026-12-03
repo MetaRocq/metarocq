@@ -26,7 +26,7 @@
   ## /!\ Remove this field as soon as the package is available on nixpkgs.
   ## /!\ Manual overlays in `.nix/coq-overlays` should be preferred then.
   # buildInputs = [ ];
-  buildInputs = [ "equations" ];
+  buildInputs = [ "equations" "ExtLib" ];
   nativeBuildInputs = [ "equations" ];
 
   ## Indicate the relative location of your _CoqProject
@@ -38,13 +38,9 @@
   default-bundle = "rocq-9.1";
 
   # MetaRocq is expected to be compatible with a single coq version
-  # The name of the bundle should finish with the coq version to use
-  # cachedMake.sh
   bundles."rocq-9.1" = {
     rocqPackages.rocq-core.override.version = "9.1";
-    # coqPackages.metarocq.override.version = ;
-    # rocqPackages.stdlib.override.version = "9.0.0";
-    coqPackages.equations.override.version = "v1.3.1-9.1";
+    coqPackages.equations.override.version = "1.3.1+9.1";
     coqPackages.equations.job = false;
     coqPackages.ExtLib.override.version = "0.13.0";
     coqPackages.ExtLib.job = false;
@@ -52,20 +48,38 @@
     coqPackages.stdlib.override.version = "9.0.0";
     coqPackages.stdlib.job = false;
 
+    ## CertiRocq, the main client of the erasure pipeline, built from its
+    ## main branch, which follows Rocq 9.1 and MetaRocq 9.1, using the
+    ## overlay in .nix/coq-overlays/CertiRocq, adapted from the one on that
+    ## branch.  CompCert and WasmCert do not depend on MetaRocq: their own
+    ## jobs build (and cache) them in parallel with MetaRocq's.  Their other
+    ## dependencies are built inside these jobs.
+    coqPackages.CertiRocq.override.version = "main";
+    coqPackages.compcert.override.version = "3.17";
+    coqPackages.wasmcert.override.version = "v2.2.1";
+
+    ## One job per MetaRocq package, as on main: each is built once, in
+    ## parallel when possible, and CertiRocq waits for the ones it uses.
+    coqPackages.metarocq-utils.job = true;
+    coqPackages.metarocq-common.job = true;
+    coqPackages.metarocq-template.job = true;
+    coqPackages.metarocq-pcuic.job = true;
+    coqPackages.metarocq-safechecker.job = true;
+    coqPackages.metarocq-template-pcuic.job = true;
+    coqPackages.metarocq-erasure.job = true;
+    coqPackages.metarocq-quotation.job = true;
+    coqPackages.metarocq-safechecker-plugin.job = true;
+    coqPackages.metarocq-erasure-plugin.job = true;
+    coqPackages.metarocq-translations.job = true;
+
     push-branches = ["9.1"];
+    ## genNixActions makes the workflow run on pull_request_target, and on
+    ## pull_request only for changes to the workflow file.  After regenerating
+    ## .github/workflows/nix-action-rocq-9.1.yml, replace its pull_request and
+    ## pull_request_target triggers by a plain, unfiltered pull_request one,
+    ## as on main, so that each PR runs the workflow of its base branch (fork
+    ## PRs then cannot push to the metacoq cache, but are still built).
   };
-
-  bundles."rocq-dev" = {
-    rocqPackages.rocq-core.override.version = "master";
-    rocqPackages.stdlib.override.version = "master";
-    coqPackages.equations.override.version = "main";
-    coqPackages.ExtLib.override.version = "master";
-    coqPackages.coq.override.version = "master";
-    coqPackages.stdlib.override.version = "master";
-
-    push-branches = ["main"];
-  };
-
 
   ## Cachix caches to use in CI
   ## Below we list some standard ones

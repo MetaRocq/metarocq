@@ -194,21 +194,9 @@ cleanplugins:
 	$(MAKE) -C safechecker-plugin cleanplugin
 	$(MAKE) -C erasure cleanplugin
 
-ci-local-noclean:
-	./configure.sh local
-	$(MAKE) all translations test-suite TIMED=pretty-timed
-
-ci-local: ci-local-noclean
-	$(MAKE) clean
-
 ci-quick:
 	./configure.sh --enable-quick
 	time $(MAKE) quick TIMED=pretty-timed
-
-ci-opam:
-# Use -v so that regular output is produced
-	opam install --with-test -v -y .
-	opam remove -y rocq-metarocq rocq-metarocq-template
 
 checktodos:
 	sh checktodos.sh
