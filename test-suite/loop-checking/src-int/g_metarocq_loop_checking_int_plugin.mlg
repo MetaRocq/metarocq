@@ -1,5 +1,7 @@
 {
 open Stdarg
+(* The extracted modules of this plugin, bundled in one module (see dune) *)
+open Loop_checking_int_extracted
 open LoopCheckingPlugin
 
 let vtopaqueaccessprog f =
@@ -9,7 +11,7 @@ let vtopaqueaccessprog f =
 
 }
 
-DECLARE PLUGIN "rocq-metarocq-loop-checking-int.plugin"
+DECLARE PLUGIN "rocq-metarocq-test-suite.loop-checking-int"
 
 VERNAC COMMAND EXTEND Check_universes CLASSIFIED AS QUERY STATE CUSTOM
    | [ "MetaRocq" "Check" "Universes" ] ->

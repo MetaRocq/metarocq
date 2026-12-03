@@ -1,12 +1,13 @@
 (** Extraction directives shared by the two variants of the plugin's
-    extraction: [Extraction] (binary integers, as in the template plugin)
-    and [ExtractionInt] (OCaml integers, see [MR_ExtrOCamlZPosInt]). *)
+    extraction: ../src/ExtractLoopChecking.v (binary integers, as in the
+    template plugin) and ../src-int/gen-src-int/ExtractLoopCheckingInt.v
+    (OCaml integers, see [MR_ExtrOCamlZPosInt]). *)
 From MetaRocq.Template Require Import Extraction.
 From MetaRocq.LoopChecking Require Import LoopCheckingPlugin ColorWorkload.
 From MetaRocq.Common Require Universes LoopChecking.IntLevels.
 
 (** Same setup as the erasure and safechecker plugins: the extracted modules already
-    provided by the template plugin are not part of this plugin (see _PluginProject.in). *)
+    provided by the template plugin are not part of this plugin (see ../src/dune). *)
 Extraction Blacklist Classes config uGraph Universes Ast String List Nat Int Init
            UnivSubst Typing Checker Retyping OrderedType Logic Common Common0 Equality Classes
            Uint63 Induction Monad.

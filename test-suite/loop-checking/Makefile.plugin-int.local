@@ -1,2 +1,0 @@
-# Same flags as the plugin with binary integers.
-include Makefile.plugin.local

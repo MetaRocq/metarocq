@@ -48,13 +48,14 @@
     coqPackages.stdlib.override.version = "9.0.0";
     coqPackages.stdlib.job = false;
 
-    ## CertiRocq, the main client of the erasure pipeline, built from its
-    ## main branch, which follows Rocq 9.1 and MetaRocq 9.1, using the
-    ## overlay in .nix/coq-overlays/CertiRocq, adapted from the one on that
-    ## branch.  CompCert and WasmCert do not depend on MetaRocq: their own
-    ## jobs build (and cache) them in parallel with MetaRocq's.  Their other
-    ## dependencies are built inside these jobs.
-    coqPackages.CertiRocq.override.version = "main";
+    ## CertiRocq, the main client of the erasure pipeline, built with dune
+    ## from its dune-9.1 branch (back to main, which follows Rocq 9.1 and
+    ## MetaRocq 9.1, once that branch is merged), using a copy of that
+    ## branch's overlay in .nix/coq-overlays/CertiRocq.  CompCert and
+    ## WasmCert do not depend on MetaRocq: their own jobs build (and cache)
+    ## them in parallel with MetaRocq's.  Their other dependencies are built
+    ## inside these jobs.
+    coqPackages.CertiRocq.override.version = "dune-9.1";
     coqPackages.compcert.override.version = "3.17";
     coqPackages.wasmcert.override.version = "v2.2.1";
 
@@ -68,8 +69,6 @@
     coqPackages.metarocq-template-pcuic.job = true;
     coqPackages.metarocq-erasure.job = true;
     coqPackages.metarocq-quotation.job = true;
-    coqPackages.metarocq-safechecker-plugin.job = true;
-    coqPackages.metarocq-erasure-plugin.job = true;
     coqPackages.metarocq-translations.job = true;
 
     push-branches = ["9.1"];
