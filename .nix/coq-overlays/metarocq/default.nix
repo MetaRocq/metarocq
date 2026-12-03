@@ -60,6 +60,21 @@ let
 
   corePackages = map opamName (lib.remove "all" (lib.attrNames packages));
 
+  # A dune command, printed in the log, with one line per command it runs
+  # (`progress` prints nothing without a terminal), except the dependency
+  # computations (ocamldep, and rocq dep, shown as `rocq <dir>/.<lib>.d`).
+  # On a terminal, dune keeps its colors through the pipe (CLICOLOR_FORCE),
+  # so the pattern allows for color codes ($c) around the command names.
+  dune = args: ''
+    ( if [ -t 1 ]; then export CLICOLOR_FORCE=1; fi
+      esc=$'\e'; c="($esc\[[0-9;]*m)?"
+      set -x -o pipefail
+      dune ${args} --display=short ''${enableParallelBuilding:+-j $NIX_BUILD_CORES} 2>&1 \
+        | { grep --line-buffered -vE \
+              "^$c +(ocamldep|rocqdep|coqdep)$c |^$c +rocq$c [^ ]+\.d$" \
+            || true; } )
+  '';
+
   # The plugins are now part of the safechecker and erasure packages; the
   # attributes are kept for the users of the former plugin packages.
   # nixpkgs' rocqPackages names the template package [template].
@@ -90,6 +105,11 @@ let
           useDune = true;
           opam-name = opamName package;
           mlPlugin = true;
+          buildPhase = ''
+            runHook preBuild
+            ${dune "build -p ${opamName package}"}
+            runHook postBuild
+          '';
           propagatedBuildInputs = [
             equations
             ExtLib
@@ -106,7 +126,7 @@ let
           # Build and install all the packages at once
           buildPhase = ''
             runHook preBuild
-            dune build -p ${lib.concatStringsSep "," corePackages} ''${enableParallelBuilding:+-j $NIX_BUILD_CORES}
+            ${dune "build -p ${lib.concatStringsSep "," corePackages}"}
             runHook postBuild
           '';
           installPhase = ''
@@ -134,7 +154,7 @@ let
           doCheck = true;
           checkPhase = ''
             runHook preCheck
-            dune build -p rocq-metarocq,rocq-metarocq-test-suite @runtest ''${enableParallelBuilding:+-j $NIX_BUILD_CORES}
+            ${dune "build -p rocq-metarocq,rocq-metarocq-test-suite @runtest"}
             runHook postCheck
           '';
         }
