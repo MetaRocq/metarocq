@@ -177,6 +177,8 @@ struct
   let tlevelProp = ast "level.lprop"
   let tlevel = ast "level.t"
   let tLevel = ast "level.Level"
+  let tUGlobal_make = ast "uglobal.make"
+  let tpstring = resolve "strings.pstring.type"
   let tLevelVar = ast "level.Var"
   let tunivLe = ast "constraints.Le"
   let tunivEq = ast "constraints.Eq"

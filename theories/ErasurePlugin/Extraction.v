@@ -16,6 +16,7 @@ Set Warnings "-extraction-reserved-identifier".
 
 From MetaRocq.Erasure Require Import EAst EAstUtils EInduction ELiftSubst EGlobalEnv Extract ErasureFunction.
 From MetaRocq.ErasurePlugin Require Import Erasure.
+From MetaRocq.Common Require Universes LoopChecking.IntLevels.
 
 Extraction Inline Equations.Prop.Classes.noConfusion.
 Extraction Inline Equations.Prop.Logic.eq_elim.
@@ -36,3 +37,11 @@ Extraction Inline Equations.Init.pr1 Equations.Init.pr2.
 
 (* Extract Constant PCUICWfEnvImpl.guard_impl => "(fun _ _ _ _ -> true)".
 Extract Constant PCUICTyping.guard_checking => "(fun _ _ _ _ -> true)". *)
+
+(** Comparing interned universe levels: inline the comparison chain used by
+    the loop checker's maps, down to OCaml's [Uint63] primitives. *)
+Extract Inlined Constant PrimInt63.eqb => "Uint63.equal".
+Extract Inlined Constant PrimInt63.ltb => "Uint63.lt".
+Extraction Inline Levels.UGlobal.compare_uid
+  LoopChecking.IntLevels.IntLevel.compare
+  LoopChecking.IntLevels.IntLevelMap.OT.compare.

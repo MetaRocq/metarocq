@@ -13,14 +13,15 @@
   ERemapInductives ERemoveParams EReorderCstrs ESpineView EtaExpand ETransform
   EUnboxing EWcbvEval EWellformed ExAst Extract ExtractionCorrectness Fin
   GuardedToUnguardedFix HornClauses HornSemilatticeEquiv InitialSemilattice
-  InlineProjections Inlining Interfaces Model Models MRInstances Optimize
-  OptimizeCorrectness OptimizePropDiscr PartialLoopChecking PCUICAst
-  PCUICAstUtils PCUICCases PCUICEqualityDec PCUICErrors PCUICExpandLets
-  PCUICGlobalEnv PCUICNormal PCUICPosition PCUICPrimitive PCUICProgram
-  PCUICSafeReduce PCUICSafeRetyping PCUICTransform PCUICTyping PCUICWfEnv
-  PCUICWfEnvImpl PushForce RebuildWfEnv RemoveMatchOnBox RemoveParams
-  ReorderCstrs ResultMonad ssrbool TemplateToPCUIC uGraph0 Unboxing
-  UnivLoopChecking Utils Vector VectorDef)
+  InlineProjections Inlining Interfaces Interned IntLevels Model Models
+  MRInstances Optimize OptimizeCorrectness OptimizePropDiscr
+  PartialLoopChecking PCUICAst PCUICAstUtils PCUICCases PCUICEqualityDec
+  PCUICErrors PCUICExpandLets PCUICGlobalEnv PCUICNormal PCUICPosition
+  PCUICPrimitive PCUICProgram PCUICSafeReduce PCUICSafeRetyping PCUICTransform
+  PCUICTyping PCUICWfEnv PCUICWfEnvImpl PushForce RebuildWfEnv
+  RemoveMatchOnBox RemoveParams Rename ReorderCstrs ResultMonad ssrbool
+  TemplateToPCUIC uGraph0 Unboxing UnivLevelSets UnivLoopChecking Utils Vector
+  VectorDef)
  (theories
   Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
   MetaRocq.Template MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC MetaRocq.Erasure MetaRocq.ErasurePlugin))

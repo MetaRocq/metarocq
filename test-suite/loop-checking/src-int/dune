@@ -1,0 +1,35 @@
+; The plugin with binary integers extracted to OCaml integers, loaded by
+; theories/LoaderInt.v. Its extracted modules (gen-src-int) are only known
+; after extraction (see bundle.sh), so they are bundled in one module.
+
+(rule
+ (targets loop_checking_int_extracted.ml)
+ (deps
+  bundle.sh
+  (glob_files gen-src/*.ml)
+  (glob_files gen-src-int/*.ml)
+  (glob_files %{workspace_root}/src/template-extractable/*.ml))
+ (action
+  (with-stdout-to
+   %{targets}
+   (run
+    bash
+    bundle.sh
+    gen-src
+    gen-src-int
+    %{workspace_root}/src/template-extractable
+    %{ocaml_bin}/ocamldep))))
+
+(library
+ (name metarocq_loop_checking_int_plugin)
+ (public_name rocq-metarocq-test-suite.loop-checking-int)
+ (modules loop_checking_int_extracted g_metarocq_loop_checking_int_plugin)
+ (flags
+  (-strict-sequence
+   -w -a+1..3-4+5..8-9+10..26-27+28..39-40-41-42+43-44-45+46..47-48+49..57-58+59..66-67-68+69-70
+   -w -8-20-26-32-33-34-39-56-60
+   -open Metarocq_template_plugin))
+ (libraries rocq-runtime.plugins.ltac rocq-metarocq-template.extractable))
+
+(rocq.pp
+ (modules g_metarocq_loop_checking_int_plugin))

@@ -13,15 +13,15 @@
   Extractable FloatClass FloatOps FMapAVL FMapFacts FMapInterface FMapList
   Functor Hexadecimal Induction0 Init Int0 IntDef Kernames Levels LiftSubst
   List0 ListDef Logic0 Logic1 Logic2 Monad0 monad_utils MonadExc MonadPlus
-  MonadReader MonadState MonadTrans MonadZero MRClasses MRCompare MRFSets MRList
-  MRMSets MROption MRPrelude MRProd MRReflect MRRelations MRString MRUtils
-  MSetAVL MSetDecide MSetFacts MSetInterface MSetList MSetProperties Nat0 NatDef
-  NoConfusion NonEmptyLevelExprSet Number OptionMonad OrderedType0
+  MonadReader MonadState MonadTrans MonadZero MRClasses MRCompare MRFSets
+  MRList MRMSets MROption MRPrelude MRProd MRReflect MRRelations MRString
+  MRUtils MSetAVL MSetDecide MSetFacts MSetInterface MSetList MSetProperties
+  Nat0 NatDef NoConfusion NonEmptyLevelExprSet Number OptionMonad OrderedType0
   OrderedTypeAlt Orders OrdersAlt OrdersFacts OrdersLists OrdersTac PeanoNat
   PosDef Pretty PrimFloat PrimInt63 Primitive PrimString PrimStringAxioms
   Reflect ReflectEq Relation SemiLattice Show Signature Sint63Axioms Sorts0
-  SpecFloat Specif String0 TemplateEnvMap TemplateProgram TermEquality Transform
-  Typing0 Uint63Axioms UnivConstraintType Universes0 Wf)
+  SpecFloat Specif String0 TemplateEnvMap TemplateProgram TermEquality
+  Transform Typing0 Uint0 Uint63Axioms UnivConstraintType Universes0 Wf)
  (theories Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template))
 
 (library

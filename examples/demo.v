@@ -379,7 +379,7 @@ Inductive T : Type :=
 MetaRocq Quote Recursively Definition TT := T.
 
 Unset MetaRocq Strict Unquote Universe Mode.
-MetaRocq Unquote Definition t := (tUniv (uType (UnivLvl.of_level (Level.level "Top.20000")))).
+MetaRocq Unquote Definition t := (tUniv (uType (UnivLvl.of_level (Level.level (UGlobal.of_string "Top.20000"))))).
 MetaRocq Unquote Definition t' := (tUniv (uType fresh_universe)).
 MetaRocq Unquote Definition myProp := (tUniv uProp).
 MetaRocq Unquote Definition mySet := (tUniv (uType (UnivLvl.of_level Level.lzero))).

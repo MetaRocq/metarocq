@@ -691,7 +691,7 @@ struct
         univs oib.mind_user_lc)
       univs mib.mind_packets
 
-  let quote_term_rec ~bypass ~opaque_access ?(with_universes=true) ?(with_restriction=true) env sigma trm =
+  let quote_term_rec ~bypass ~opaque_access ?(with_universes=true) ?(with_restriction=restrict_universes_opt ()) env sigma trm =
     let visited_terms = ref Names.KNset.empty in
     let visited_types = ref Mindset.empty in
     let universes = ref Univ.Level.Set.empty in

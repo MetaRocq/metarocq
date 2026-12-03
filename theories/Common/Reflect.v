@@ -246,10 +246,43 @@ Proof.
   - f_equal. apply IHl.
 Qed.
 
+Scheme pdirpath_lt_ind_dep := Induction for PDirPathOT.lt_ Sort Prop.
+Scheme uglobal_lt_ind_dep := Induction for UGlobal.lt_ Sort Prop.
+
+#[local] Instance uint63_eqdec : EqDec PrimInt63.int := Uint63.eqs.
+
+Lemma lt_pdirpath_irrel {x y : PDirPathOT.t} (l l' : PDirPathOT.lt_ x y) :
+  l = l'.
+Proof.
+  induction l using pdirpath_lt_ind_dep; depelim l'; auto;
+    try solve [exfalso; match goal with
+    | h : PStringOT.compare ?x ?x = Lt |- _ =>
+      now rewrite PStringOT.compare_refl in h
+    end].
+  - f_equal. apply uip.
+  - f_equal. apply IHl.
+Qed.
+
+Lemma lt_uglobal_irrel {x y : UGlobal.t} (l l' : UGlobal.lt_ x y) : l = l'.
+Proof.
+  induction l using uglobal_lt_ind_dep; depelim l'.
+  all: try solve [exfalso; match goal with
+    | h : UGlobal.compare_uid ?x ?x = Lt |- _ =>
+      now rewrite UGlobal.compare_uid_refl in h
+    | h : PDirPathOT.lt ?x ?x |- _ =>
+      now eapply (RelationClasses.irreflexivity (R := PDirPathOT.lt)) in h
+    | h : StringOT.lt ?x ?x |- _ =>
+      now eapply (RelationClasses.irreflexivity (R := StringOT.lt)) in h
+    end].
+  - f_equal. apply uip.
+  - f_equal. apply lt_pdirpath_irrel.
+  - f_equal. apply uip.
+Qed.
+
 Lemma lt_level_irrel {x y : Level.t} (l l' : Level.lt_ x y) : l = l'.
 Proof.
   induction l using level_lt_ind_dep; depelim l'; auto.
-  - now replace l with l0 by apply uip.
+  - f_equal. apply lt_uglobal_irrel.
   - f_equal. apply nat_le_irrel.
 Qed.
 

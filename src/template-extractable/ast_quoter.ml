@@ -85,11 +85,26 @@ struct
 
   let quote_pstring x = x
 
+  (* Global levels are quoted as Rocq's [Univ.UGlobal.t]. *)
+  let quote_uglobal (g : Univ.UGlobal.t) : Levels.UGlobal.t =
+    let (dp, process, uid) = Univ.UGlobal.repr g in
+    let quote_library_name id =
+      match Pstring.of_string (Id.to_string id) with
+      | Some s -> s
+      | None -> CErrors.anomaly (Pp.str "Library name too long.") in
+    { Levels.UGlobal.library =
+        List.map quote_library_name (DirPath.repr dp);
+      Levels.UGlobal.process = quote_string process;
+      Levels.UGlobal.uid = Uint63.of_int uid }
+
   let quote_level (l : Univ.Level.t) : Levels.Level.t =
     if Univ.Level.is_set l then Levels.Level.Coq_lzero
     else match Univ.Level.var_index l with
          | Some x -> Levels.Level.Coq_lvar (quote_int x)
-         | None -> Levels.Level.Coq_level (quote_string (Univ.Level.to_string l))
+         | None ->
+           match Univ.Level.name l with
+           | Some g -> Levels.Level.Coq_level (quote_uglobal g)
+           | None -> CErrors.anomaly (Pp.str "Unexpected universe level.")
 
   let quote_level_expr (lvl, shft) : Levels.LevelExpr.t = quote_level lvl, quote_int shft
 

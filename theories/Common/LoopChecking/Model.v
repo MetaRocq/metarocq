@@ -126,16 +126,6 @@ Module Model (LS : LevelSets).
     - constructor. constructor.
   Qed.
 
-  Inductive findSpec {A} l (m : LevelMap.t A) : option A -> Prop :=
-    | inm k : LevelMap.MapsTo l k m -> findSpec l m (Some k)
-    | ninm : ~ LevelMap.In l m -> findSpec l m None.
-
-  Lemma find_spec {A} l (m : LevelMap.t A) : findSpec l m (LevelMap.find l m).
-  Proof.
-    destruct (LevelMap.find l m) eqn:heq; constructor.
-    now apply LevelMap.find_2.
-    now apply LevelMapFact.F.not_find_in_iff in heq.
-  Qed.
 
   Variant level_value_spec (m : model) (l : Level.t) : option Z -> Prop :=
   | level_value_in k : LevelMap.MapsTo l k m -> level_value_spec m l k
@@ -162,8 +152,10 @@ Module Model (LS : LevelSets).
     end.
 
   Definition min_premise (m : model) (l : premises) : option Z :=
-    let (hd, tl) := to_nonempty_list l in
-    fold_left (fun min atom => option_map2 Z.min (min_atom_value m atom) min) tl (min_atom_value m hd).
+    fold_ne (min_atom_value m)
+      (fun min atom => option_map2 Z.min (min_atom_value m atom) min) l.
+  (* Unfolded on demand: [cbn] would otherwise expose [fold_ne]. *)
+  Arguments min_premise : simpl never.
 
   Definition satisfiable_atom (m : model) (atom : Level.t * Z) : bool :=
     let '(l, k) := atom in
@@ -281,7 +273,7 @@ Module Model (LS : LevelSets).
   #[export] Instance min_premise_proper : Proper (LevelMap.Equal ==> Logic.eq ==> Logic.eq) min_premise.
   Proof.
     intros m m' eq ? ? ->.
-    unfold min_premise.
+    unfold min_premise; rewrite !fold_ne_spec.
     destruct to_nonempty_list.
     now setoid_rewrite eq.
   Qed.
@@ -995,7 +987,7 @@ Module Model (LS : LevelSets).
     (forall x, LevelExprSet.In x s -> (k ≤ min_atom_value m x)) /\
     (exists x, LevelExprSet.In x s /\ k = min_atom_value m x).
   Proof.
-    unfold min_premise.
+    unfold min_premise; rewrite fold_ne_spec.
     move: (to_nonempty_list_spec s).
     destruct (to_nonempty_list s). intros heq.
     setoid_rewrite In_elements. rewrite -heq. clear s heq.
@@ -1070,7 +1062,7 @@ Module Model (LS : LevelSets).
   Lemma min_premise_add {m le prems} : min_premise m (add le prems) =
     option_map2 Z.min (min_atom_value m le) (min_premise m prems).
   Proof.
-    rewrite {1}/min_premise.
+    rewrite {1}/min_premise fold_ne_spec.
     have hs' := to_nonempty_list_spec (add le prems).
     destruct to_nonempty_list.
     have eqf : (fold_left (fun (min : option Z) (atom : LevelExpr.t) => option_map2 Z.min (min_atom_value m atom) min) l (min_atom_value m p)) =
@@ -1097,7 +1089,7 @@ Module Model (LS : LevelSets).
         apply InA_In_eq in hin. depelim hin. now left.
         eapply LevelExprSet.elements_spec1 in hin. now right. }
     rewrite option_map2_comm.
-    rewrite /min_premise.
+    rewrite /min_premise fold_ne_spec.
     destruct (to_nonempty_list prems) eqn:he.
     rewrite fold_left_map.
     rewrite (fold_left_comm_f _ _ (List.map _ l0)). intros. apply option_map2_comm.
@@ -1114,7 +1106,7 @@ Module Model (LS : LevelSets).
   Proof.
     intros hs hadd.
     eapply elim.
-    - intros le. rewrite /min_premise.
+    - intros le. rewrite /min_premise fold_ne_spec.
       rewrite singleton_to_nonempty_list. cbn. apply hs.
     - intros le prems hp. now rewrite min_premise_add.
   Qed.
@@ -1145,7 +1137,7 @@ Module Model (LS : LevelSets).
 
   Lemma min_premise_singleton m u : min_premise m (singleton u) = min_atom_value m u.
   Proof.
-    now rewrite /min_premise singleton_to_nonempty_list; cbn.
+    now rewrite /min_premise fold_ne_spec singleton_to_nonempty_list; cbn.
   Qed.
 
   Lemma min_atom_value_add m e x n :
@@ -1593,7 +1585,7 @@ Module Model (LS : LevelSets).
     min_premise m prem = Some k ->
     exists k', max_premise_value m prem = Some k'.
   Proof.
-    unfold min_premise, max_premise_value.
+    unfold min_premise, max_premise_value; rewrite fold_ne_spec.
     destruct to_nonempty_list.
     assert (forall l k, fold_left
     (fun (min : option Z) (atom : LevelExpr.t) =>
@@ -1898,14 +1890,14 @@ Module Model (LS : LevelSets).
     now setoid_rewrite <-eqcls.
   Qed.
 
-  Lemma check_model_has_invariants {cls w m w' m'} :
+  Lemma updates_have_invariants {cls w m w' m'} :
     model_of (clauses_conclusions cls) m ->
     model_of w m ->
-    check_model cls (w, m) = Some (w', m') ->
+    (exists w'', strictly_updates cls w'' m m' /\
+      w' =_lset LevelSet.union w w'') ->
     check_model_invariants cls w m w' m' true.
   Proof.
-    intros mof tot.
-    move/check_model_spec => [w'' [su eq]].
+    intros mof tot [w'' [su eq]].
     cbn. split.
     - lsets.
     - apply strictly_updates_incl in su. lsets.
@@ -1937,6 +1929,15 @@ Module Model (LS : LevelSets).
         apply IHsu2. intros l hin. specialize (mof _ hin). now apply IHsu1 in mof.
       * eapply model_map_outside_weaken. now eapply strictly_updates_outside. lsets.
     - eapply strictly_updates_model_of_gen in su; tea. now rewrite eq.
+  Qed.
+
+  Lemma check_model_has_invariants {cls w m w' m'} :
+    model_of (clauses_conclusions cls) m ->
+    model_of w m ->
+    check_model cls (w, m) = Some (w', m') ->
+    check_model_invariants cls w m w' m' true.
+  Proof.
+    move=> mof tot /check_model_spec. exact: updates_have_invariants.
   Qed.
 
   Definition infers_atom (m : model) (l : Level.t) (k : Z) := Some k ≤ level_value m l.
@@ -2005,14 +2006,40 @@ Module Model (LS : LevelSets).
     eapply trans_update; tea; eapply strictly_updates_weaken; tea; clsets.
   Qed.
 
-  Definition restrict_model W (m : model) :=
-    LevelMapFact.filter (fun l k => LevelSet.mem l W) m.
+  (** The restriction of [m] to [W], computed by looking up the levels of
+      [W] (usually much smaller than [m]). *)
+  Definition restrict_model W (m : model) : model :=
+    LevelSet.fold (fun l acc =>
+      match LevelMap.find l m with
+      | Some k => LevelMap.add l k acc
+      | None => acc
+      end) W (LevelMap.empty _).
 
   Lemma restrict_model_spec W m :
-    forall l k, LevelMap.MapsTo l k (restrict_model W m) <-> LevelMap.MapsTo l k m /\ LevelSet.In l W.
+    forall l k, LevelMap.MapsTo l k (restrict_model W m) <->
+      LevelMap.MapsTo l k m /\ LevelSet.In l W.
   Proof.
-    intros l k; rewrite /restrict_model.
-    now rewrite LevelMapFact.filter_iff LevelSet.mem_spec.
+    rewrite /restrict_model. apply LevelSetProp.fold_rec.
+    - move=> s he l k. rewrite LevelMapFact.F.empty_mapsto_iff.
+      split => // -[_ hl]. now apply he in hl.
+    - move=> x a s' s'' hx hnx hadd ih l k. rewrite (hadd l).
+      destruct (LevelMap.find x m) as [v|] eqn:hf.
+      + rewrite LevelMapFact.F.add_mapsto_iff ih.
+        split.
+        * move=> [[e <-]|[ne [hm hl]]].
+          -- hnf in e; subst l. split; [now apply LevelMap.find_2|now left].
+          -- split => //. now right.
+        * move=> [hm [e|hl]].
+          -- hnf in e; subst l. left. split; [exact eq_refl|].
+             apply LevelMap.find_1 in hm. congruence.
+          -- destruct (Level.eq_dec x l) as [e|ne].
+             ++ subst l. left. split; [exact eq_refl|].
+                apply LevelMap.find_1 in hm. congruence.
+             ++ right. split; [exact ne|by split].
+      + rewrite ih. split.
+        * move=> [hm hl]. split => //. now right.
+        * move=> [hm [e|hl]]; [|by split].
+          hnf in e; subst l. apply LevelMap.find_1 in hm. congruence.
   Qed.
 
   (* Updates the entries in m with the values in m' if any *)
@@ -2079,7 +2106,7 @@ Module Model (LS : LevelSets).
     min_premise m prems = min_premise m' prems.
   Proof.
     intros hcl.
-    unfold min_premise.
+    unfold min_premise; rewrite !fold_ne_spec.
     funelim (to_nonempty_list prems). bang. clear H.
     rw_in levels_spec hcl.
     have -> : min_atom_value m e = min_atom_value m' e.
@@ -3019,6 +3046,628 @@ Module Model (LS : LevelSets).
     now eapply strictly_updates_defined_init_map in su.
   Qed.
 
+  (** * Checking a model on candidate clauses
+
+      When [m] is an update of [minit] on the levels [U], a clause that is
+      valid in [minit] and has no premise in [U] is still valid in [m]: its
+      premises have the same values, and its conclusion can only have
+      increased. It is hence enough to check the clauses selected by a
+      candidate function [cands], e.g. those having a premise in [U]. *)
+
+  (** * Checking a set of clauses under one of their premises
+
+      The clauses of a bucket of the premise index have the bucket's level
+      [l] among their premises. Its value [vl] is read once for the bucket,
+      instead of once per clause, and refreshed only when a clause of the
+      bucket raises [l] itself. [l] is only a hint: the evaluation is the
+      same for clauses that do not mention it. *)
+
+  Definition min_atom_value_at (m : model) (l : Level.t) (vl : option Z)
+    (atom : LevelExpr.t) : option Z :=
+    let '(l', k) := atom in
+    if eqb l' l then
+      match vl with
+      | None => None
+      | Some val => Some (val - k)%Z
+      end
+    else min_atom_value m atom.
+
+  Definition min_premise_at (m : model) (l : Level.t) (vl : option Z)
+    (prems : premises) : option Z :=
+    fold_ne (min_atom_value_at m l vl)
+      (fun min atom => option_map2 Z.min (min_atom_value_at m l vl atom) min)
+      prems.
+  Arguments min_premise_at : simpl never.
+
+  Lemma min_atom_value_at_eq m l atom :
+    min_atom_value_at m l (level_value m l) atom = min_atom_value m atom.
+  Proof.
+    destruct atom as [l' k]; rewrite /min_atom_value_at.
+    by destruct (eqb_spec l' l) as [->|].
+  Qed.
+
+  Lemma min_premise_at_eq m l prems :
+    min_premise_at m l (level_value m l) prems = min_premise m prems.
+  Proof.
+    rewrite /min_premise_at /min_premise !fold_ne_spec.
+    destruct to_nonempty_list as [hd tl].
+    rewrite min_atom_value_at_eq.
+    elim: tl (min_atom_value m hd) => [|a tl ih] acc //=.
+    by rewrite min_atom_value_at_eq ih.
+  Qed.
+
+  Definition update_value_at (m : model) (l : Level.t) (vl : option Z)
+    (cl : clause) : option model :=
+    match min_premise_at m l vl (premise cl) with
+    | None => None
+    | Some k0 =>
+      let (l', k) := concl cl in
+      if level_value_above m l' (k + k0) then None
+      else Some (update_model m l' (k + k0))
+    end.
+
+  Lemma update_value_at_eq m l cl :
+    update_value_at m l (level_value m l) cl = update_value m cl.
+  Proof. by rewrite /update_value_at /update_value min_premise_at_eq. Qed.
+
+  Lemma update_value_level_value {m cl m'} x :
+    update_value m cl = Some m' -> x <> clause_conclusion cl ->
+    level_value m' x = level_value m x.
+  Proof.
+    rewrite /update_value /clause_conclusion.
+    destruct cl as [prems [c k]]; cbn.
+    destruct min_premise => //.
+    destruct level_value_above => //.
+    move=> [= <-] hne.
+    rewrite /level_value /update_model LevelMapFact.F.add_neq_o //.
+    by move=> e; apply hne.
+  Qed.
+
+  Definition check_clause_model_at (l : Level.t) (cl : clause)
+    (acc : (list Level.t × model) × option Z) :=
+    let '(modified, m, vl) := acc in
+    match update_value_at m l vl cl with
+    | None => (modified, m, vl)
+    | Some m' =>
+      (clause_conclusion cl :: modified, m',
+        if eqb (clause_conclusion cl) l then level_value m' l else vl)
+    end.
+
+  Lemma check_clause_model_at_eq l cl modified m :
+    check_clause_model_at l cl (modified, m, level_value m l) =
+    let '(modified', m') := check_clause_model cl (modified, m) in
+    (modified', m', level_value m' l).
+  Proof.
+    rewrite /check_clause_model_at /check_clause_model update_value_at_eq.
+    destruct update_value as [m'|] eqn:hu => //.
+    destruct (eqb_spec (clause_conclusion cl) l) as [e|ne] => //.
+    by rewrite (update_value_level_value l hu) //; move=> e; apply ne.
+  Qed.
+
+  (** The candidate clauses are given as a list of buckets, sets of clauses
+      with an optional level as hint, e.g. the buckets of the premise index,
+      and checked one bucket after the other, without computing their union:
+      a clause in several buckets is checked several times. *)
+  Definition bucket := (option Level.t × clauses)%type.
+
+  Definition check_bucket (b : bucket) (wm : list Level.t × model) :
+    list Level.t × model :=
+    match b.1 with
+    | None => check_model_aux b.2 wm
+    | Some l =>
+      let '(modified, m) := wm in
+      let '(modified', m', _) :=
+        Clauses.fold (check_clause_model_at l) b.2
+          (modified, m, level_value m l) in
+      (modified', m')
+    end.
+
+  Lemma check_bucket_eq b wm : check_bucket b wm = check_model_aux b.2 wm.
+  Proof.
+    destruct b as [[l|] cls]; rewrite /check_bucket /=; last by [].
+    destruct wm as [modified m].
+    rewrite /check_model_aux !Clauses.fold_spec.
+    elim: (Clauses.elements cls) modified m => [|cl tl ih] modified m //.
+    cbn [fold_left]. rewrite /flip check_clause_model_at_eq.
+    destruct check_clause_model as [modified' m'].
+    exact: ih.
+  Qed.
+
+  Definition unions (bs : list bucket) : clauses :=
+    List.fold_right (fun b acc => Clauses.union b.2 acc) Clauses.empty bs.
+
+  Lemma unions_nil : unions [] = Clauses.empty.
+  Proof. reflexivity. Qed.
+
+  Lemma unions_cons b bs : unions (b :: bs) = Clauses.union b.2 (unions bs).
+  Proof. reflexivity. Qed.
+
+  Lemma unions_spec bs cl :
+    Clauses.In cl (unions bs) <-> exists b, List.In b bs /\ Clauses.In cl b.2.
+  Proof.
+    elim: bs => [|b bs ih].
+    - rewrite unions_nil.
+      split; [by move/Clauses.empty_spec|by move=> [? []]].
+    - rewrite unions_cons Clauses.union_spec ih. split.
+      + move=> [h|[b' [hin h]]].
+        * exists b. split => //. now left.
+        * exists b'. split => //. now right.
+      + move=> [b' [[<-|hin] h]]; [left|right; exists b'] => //.
+  Qed.
+
+  Definition check_models_aux (bs : list bucket)
+    (wm : list Level.t × model) : list Level.t × model :=
+    List.fold_left (fun acc b => check_bucket b acc) bs wm.
+
+  Lemma check_models_aux_spec {bs w m w' m'} :
+    check_models_aux bs (w, m) = (w', m') ->
+    (w = w' -> m = m' /\ is_model m (unions bs)) /\
+    (w <> w' -> exists pref, w' = pref ++ w /\
+      strictly_updates (unions bs) (LevelSetProp.of_list pref) m m').
+  Proof.
+    elim: bs w m => [|b bs ih] w m /=.
+    - move=> [= <- <-]. split => // _.
+    - rewrite check_bucket_eq.
+      destruct (check_model_aux b.2 (w, m)) as [w1 m1] eqn:e1.
+      move/check_model_aux_spec: e1 => [e1a e1b] /ih [iha ihb].
+      have hsb : Clauses.Subset b.2 (unions (b :: bs)).
+      { move=> x hx. rewrite unions_cons. clsets. }
+      have hsbs : Clauses.Subset (unions bs) (unions (b :: bs)).
+      { move=> x hx. rewrite unions_cons. clsets. }
+      have len : forall pref (l : list Level.t), pref <> [] ->
+        l = pref ++ l -> False.
+      { move=> pref l hp /(f_equal (@List.length _)).
+        rewrite length_app. destruct pref => //=. lia. }
+      split.
+      + move=> eww'. subst w'.
+        destruct (eqb_spec w w1) as [e|ne].
+        * subst w1. move: (e1a eq_refl) (iha eq_refl) => [em hb] [em' hbs].
+          subst m1 m'. split => //. exact: is_model_union.
+        * exfalso. move: (e1b ne) => [pref1 [e1 _]].
+          have hp1 : pref1 <> [] by move=> h; subst pref1; apply ne.
+          destruct (eqb_spec w1 w) as [e|ne'].
+          -- apply (len pref1 w hp1). by rewrite -e1 e.
+          -- move: (ihb ne') => [pref2 [e2 _]].
+             apply (len (pref2 ++ pref1) w).
+             ++ destruct pref1 => //. by destruct pref2.
+             ++ by rewrite -app_assoc -e1 -e2.
+      + move=> neww'.
+        destruct (eqb_spec w w1) as [e|ne].
+        * subst w1. move: (e1a eq_refl) => [em _]. subst m1.
+          move: (ihb neww') => [pref [-> su]]. exists pref. split => //.
+          exact: strictly_updates_weaken _ _ _ hsbs _ _ su.
+        * move: (e1b ne) => [pref1 [e1 su1]]. subst w1.
+          destruct (eqb_spec (pref1 ++ w) w') as [e|ne'].
+          -- subst w'. move: (iha eq_refl) => [em _]. subst m1.
+             exists pref1. split => //.
+             exact: strictly_updates_weaken _ _ _ hsb _ _ su1.
+          -- move: (ihb ne') => [pref2 [-> su2]].
+             exists (pref2 ++ pref1). split; first by rewrite app_assoc.
+             eapply trans_update_eq.
+             ++ exact: strictly_updates_weaken _ _ _ hsb _ _ su1.
+             ++ exact: strictly_updates_weaken _ _ _ hsbs _ _ su2.
+             ++ move=> x. rewrite LevelSet.union_spec !LevelSetProp.of_list_1
+                  !InA_In_eq in_app_iff. tauto.
+  Qed.
+
+  (** As [check_model], on the union of [bs]. *)
+  Definition check_models (bs : list bucket) (wm : LevelSet.t × model) :
+    option (LevelSet.t × model) :=
+    let '(modified, m) := check_models_aux bs ([], wm.2) in
+    match modified return option (LevelSet.t × model) with
+    | [] => None
+    | l => Some ((LevelSet.union (LevelSetProp.of_list l) wm.1), m)
+    end.
+
+  Lemma check_models_spec {bs w m w' m'} :
+    check_models bs (w, m) = Some (w', m') ->
+    exists w'', strictly_updates (unions bs) w'' m m' /\
+      w' =_lset LevelSet.union w w''.
+  Proof.
+    rewrite /check_models.
+    destruct check_models_aux eqn:cm.
+    apply check_models_aux_spec in cm as [].
+    destruct l => //. forward H0. auto with datatypes.
+    intros [= <- <-]. destruct H0 as [pref [heq su]].
+    rewrite app_nil_r in heq. subst pref.
+    exists (LevelSetProp.of_list (t0 :: l)). split => //.
+    intros ?. cbn. lsets.
+  Qed.
+
+  Lemma check_models_None {bs acc} :
+    check_models bs acc = None <-> is_model acc.2 (unions bs).
+  Proof.
+    rewrite /check_models.
+    destruct check_models_aux eqn:cm.
+    apply check_models_aux_spec in cm as [ne ex].
+    destruct l => //. split => // _. now specialize (ne eq_refl) as [].
+    split => //. forward ex by auto with datatypes.
+    destruct ex as [pref [eq su]].
+    rewrite app_nil_r in eq; subst pref.
+    intros ism. eapply strictly_updates_invalid in su.
+    now rewrite ism in su.
+  Qed.
+
+  Lemma check_models_is_update_of {cls bs U W minit m m'} :
+    is_update_of cls U minit m ->
+    check_models bs (U, m) = Some (W, m') ->
+    strictly_updates (Clauses.union cls (unions bs)) W minit m' /\
+    U ⊂_lset W.
+  Proof.
+    move=> hu /check_models_spec [w'' [su eq]].
+    move/is_update_of_case: hu => [[he eqm]|hs].
+    - split; last by move=> x /he.
+      have eW : W =_lset w''.
+      { move=> x. rewrite eq LevelSet.union_spec.
+        split; [by move=> [/he|]|by right]. }
+      rewrite eW eqm. eapply strictly_updates_weaken; tea. clsets.
+    - split; last by rewrite eq; lsets.
+      rewrite eq. eapply strictly_updates_trans; tea.
+  Qed.
+
+  Lemma check_models_update_of {bs U m W m'} :
+    check_models bs (U, m) = Some (W, m') ->
+    exists W', is_update_of (unions bs) W' m m' /\
+      W =_lset LevelSet.union U W'.
+  Proof.
+    move/check_models_spec => [w'' [su eq]]. exists w''. split => //.
+    now eapply is_update_of_strictly_updates.
+  Qed.
+
+  Lemma check_models_spec_V {V bs w m w' m'} :
+    model_of V m -> clauses_conclusions (unions bs) ⊂_lset V ->
+    model_of w m ->
+    check_models bs (w, m) = Some (w', m') ->
+    check_model_invariants (unions bs) w m w' m' true.
+  Proof.
+    move=> mof incl tot /check_models_spec h.
+    apply updates_have_invariants => //.
+    eapply model_of_subset. exact mof. tea.
+  Qed.
+
+  Definition cands_spec (cls : clauses) (minit : model)
+    (cands : LevelSet.t -> list bucket) :=
+    forall U, Clauses.Subset (unions (cands U)) cls /\
+      forall cl, Clauses.In cl cls -> ~ Clauses.In cl (unions (cands U)) ->
+      valid_clause minit cl /\
+      forall x, LevelSet.In x (levels (premise cl)) -> ~ LevelSet.In x U.
+
+  (** Checking all clauses. *)
+  (** Checking all the buckets [bs]. *)
+  Lemma cands_spec_unions bs minit : cands_spec (unions bs) minit (fun _ => bs).
+  Proof.
+    move=> U; split; first by [].
+    by move=> cl hin hn; exfalso; apply hn.
+  Qed.
+
+  (** The clauses of the buckets [bs] with conclusion in [W], partitioned
+      bucket by bucket between those with all their premises in [W] and the
+      others: the clauses of the inner loop on [W], without computing their
+      union. *)
+  Definition partition_buckets (W : LevelSet.t) (bs : list bucket) :
+    list bucket × list bucket :=
+    List.fold_right (fun b acc =>
+      let '(p, c) := Clauses.partition (premise_restricted_to W) (b.2 ↓ W) in
+      ((b.1, p) :: acc.1, (b.1, c) :: acc.2)) ([], []) bs.
+
+  Lemma partition_buckets_spec W bs ps cs :
+    partition_buckets W bs = (ps, cs) ->
+    unions ps =_clset ((unions bs ↓ W) ⇂ W) /\
+    unions cs =_clset Clauses.diff (unions bs ↓ W) ((unions bs ↓ W) ⇂ W).
+  Proof.
+    have inrw : forall X cl, Clauses.In cl ((X ↓ W) ⇂ W) <->
+      LevelSet.In (level (concl cl)) W /\
+      LevelSet.Subset (levels (premise cl)) W /\ Clauses.In cl X.
+    { move=> X cl. rewrite in_restrict_clauses in_clauses_with_concl.
+      split; [move=> [? ? [? ?]]|move=> [? [? ?]]]; by []. }
+    have pb_cons : forall b bs, partition_buckets W (b :: bs) =
+      let '(p, c) := Clauses.partition (premise_restricted_to W) (b.2 ↓ W) in
+      ((b.1, p) :: (partition_buckets W bs).1,
+       (b.1, c) :: (partition_buckets W bs).2).
+    { by []. }
+    elim: bs ps cs => [|b bs ih] ps cs.
+    - move=> [= <- <-]. rewrite unions_nil.
+      split => cl; rewrite ?Clauses.diff_spec ?inrw ?in_clauses_with_concl;
+      split; try (move/Clauses.empty_spec => []); intuition auto with clsets.
+    - rewrite pb_cons.
+      destruct (partition_buckets W bs) as [ps' cs'] eqn:e.
+      move: (ih ps' cs' erefl) => [ihp ihc].
+      destruct (Clauses.partition (premise_restricted_to W) (b.2 ↓ W))
+        as [p c] eqn:ep.
+      move/(clauses_partition_spec
+        (clauses_conclusions_clauses_with_concl _ _)): ep => [hp hc].
+      move=> [= <- <-]. rewrite !unions_cons. cbn [fst snd].
+      split => cl.
+      + rewrite Clauses.union_spec hp ihp !inrw Clauses.union_spec.
+        intuition auto.
+      + rewrite Clauses.union_spec hc ihc !Clauses.diff_spec !inrw
+          !in_clauses_with_concl !Clauses.union_spec.
+        intuition auto.
+  Qed.
+
+  Lemma cands_spec_all cls minit :
+    cands_spec cls minit (fun _ => [(None, cls)]).
+  Proof.
+    move=> U; split.
+    - move=> cl. rewrite unions_cons unions_nil. clsets.
+    - move=> cl hin hn. exfalso. apply hn.
+      rewrite unions_cons Clauses.union_spec. now left.
+  Qed.
+
+  Lemma level_value_map_outside {W m m' x} :
+    model_map_outside W m m' -> ~ LevelSet.In x W ->
+    level_value m x = level_value m' x.
+  Proof.
+    move=> hout hx. rewrite /level_value.
+    have e : forall o, LevelMap.find x m = Some o <->
+      LevelMap.find x m' = Some o.
+    { move=> o. rewrite -!LevelMapFact.F.find_mapsto_iff. exact (hout x hx o). }
+    destruct (LevelMap.find x m) eqn:h1.
+    - by rewrite (proj1 (e _) eq_refl).
+    - destruct (LevelMap.find x m') eqn:h2 => //.
+      discriminate (proj2 (e o) eq_refl).
+  Qed.
+
+  Lemma valid_clause_update_outside {W m m' cl} :
+    m ⩽ m' -> model_map_outside W m m' ->
+    (forall x, LevelSet.In x (levels (premise cl)) -> ~ LevelSet.In x W) ->
+    valid_clause m cl -> valid_clause m' cl.
+  Proof.
+    move=> le out hp. destruct cl as [prems [concl k]].
+    rewrite /valid_clause /=.
+    rewrite (@min_premise_preserved m m' prems).
+    { move=> x hx. exact (level_value_map_outside out (hp x hx)). }
+    destruct (min_premise m' prems) => //.
+    by apply level_value_above_mon.
+  Qed.
+
+  Lemma is_update_of_outside {cls W m m'} :
+    is_update_of cls W m m' -> model_map_outside W m m'.
+  Proof.
+    move/is_update_of_case => [[_ eqm]|su].
+    - move=> l _ k. exact (proj1 (LevelMapFact.F.Equal_mapsto_iff _ _) eqm l k).
+    - exact (strictly_updates_outside _ _ _ _ su).
+  Qed.
+
+  (** The clauses used by an update are in [cls'] when the other clauses
+      of [cls] are valid and have no premise among the updated levels. *)
+  Lemma strictly_updates_select {cls cls' W m m'} :
+    (forall cl, Clauses.In cl cls -> ~ Clauses.In cl cls' ->
+      valid_clause m cl /\
+      forall x, LevelSet.In x (levels (premise cl)) -> ~ LevelSet.In x W) ->
+    strictly_updates cls W m m' -> strictly_updates cls' W m m'.
+  Proof.
+    move=> h su. move: h. induction su => h.
+    - destruct (Clauses.mem cl cls') eqn:hm.
+      + eapply update_one; tea. now apply Clauses.mem_spec.
+      + have hn : ~ Clauses.In cl cls'.
+        { move/Clauses.mem_spec. by rewrite hm. }
+        move: (h cl H hn) => [hv _].
+        move/strict_update_invalid: H1. by rewrite hv.
+    - eapply update_trans; [| |exact H].
+      + apply IHsu1 => cl hin hn. move: (h cl hin hn) => [hv hp].
+        split => // x hx hls. apply (hp x hx), H, LevelSet.union_spec.
+        now left.
+      + apply IHsu2 => cl hin hn. move: (h cl hin hn) => [hv hp].
+        split.
+        * apply (valid_clause_update_outside (W := ls)
+            (strictly_updates_ext _ _ _ _ su1)
+            (strictly_updates_outside _ _ _ _ su1)) => //.
+          move=> x hx hls. apply (hp x hx), H, LevelSet.union_spec.
+          now left.
+        * move=> x hx hls. apply (hp x hx), H, LevelSet.union_spec.
+          now right.
+  Qed.
+
+  Section Cands.
+  Context {cls minit cands} (hc : cands_spec cls minit cands).
+
+  Lemma check_model_cands_None {U m} :
+    is_update_of cls U minit m ->
+    check_models (cands U) (U, m) = None -> is_model m cls.
+  Proof.
+    move=> hu /check_models_None /= hm.
+    have [_ hout] := hc U.
+    apply Clauses.for_all_spec; tc => cl hin.
+    destruct (Clauses.mem cl (unions (cands U))) eqn:hmem.
+    - move/Clauses.mem_spec: hmem => hcd.
+      move/Clauses.for_all_spec: hm => hm. exact (hm _ hcd).
+    - have hcd : ~ Clauses.In cl (unions (cands U)).
+      { move/Clauses.mem_spec. by rewrite hmem. }
+      move: (hout cl hin hcd) => [hv hp].
+      eapply valid_clause_update_outside; tea.
+      + exact (is_update_of_ext hu).
+      + exact (is_update_of_outside hu).
+  Qed.
+
+  Lemma check_model_cands_is_update_of {U m W m'} :
+    is_update_of cls U minit m ->
+    check_models (cands U) (U, m) = Some (W, m') ->
+    strictly_updates cls W minit m' /\ U ⊂_lset W.
+  Proof.
+    move=> hu he. have [hsub _] := hc U.
+    eapply check_models_is_update_of in he as [su incl]; tea.
+    split => //. apply: (strictly_updates_weaken _ _ _ _ _ _ su).
+    move=> cl /Clauses.union_spec [] //. exact: hsub.
+  Qed.
+
+  Lemma check_model_cands_update_of {U m W m'} :
+    check_models (cands U) (U, m) = Some (W, m') ->
+    exists W', is_update_of cls W' m m' /\ W =_lset LevelSet.union U W'.
+  Proof.
+    move/check_models_update_of => [W' [hu eq]]. exists W'. split => //.
+    eapply is_update_of_weaken; tea. exact (proj1 (hc U)).
+  Qed.
+
+  Lemma check_model_defined_init_map_cands {V U m W m'} :
+    [/\ clauses_levels cls ⊂_lset V, only_model_of V minit &
+      is_update_of cls U minit m] ->
+    check_models (cands U) (U, m) = Some (W, m') ->
+    defined_map minit.
+  Proof.
+    move=> [_ _ isupd] check.
+    eapply check_model_cands_is_update_of in check as [su _]; tea.
+    now eapply strictly_updates_defined_init_map in su.
+  Qed.
+  End Cands.
+
+  Lemma check_model_invariants_weaken {cls cls' w m w' m'} :
+    Clauses.Subset cls' cls ->
+    check_model_invariants cls' w m w' m' true ->
+    check_model_invariants cls w m w' m' true.
+  Proof.
+    move=> hs [h1 h2 [cl [hin hv hl hlt]] h4 h5]. split => //.
+    - move=> x /h2. rewrite !LevelSet.union_spec => -[|hx]; [now left|right].
+      move: hx; rewrite !clauses_conclusions_spec => -[cl' [hin' heq]].
+      exists cl'. split => //. now apply hs.
+    - exists cl. split => //. now apply hs.
+  Qed.
+
+  (** * Indexing clauses by the levels of their premises *)
+
+  Definition premise_index := LevelMap.t Clauses.t.
+
+  Definition index_find (idx : premise_index) (l : Level.t) : Clauses.t :=
+    match LevelMap.find l idx with
+    | Some s => s
+    | None => Clauses.empty
+    end.
+
+  Lemma index_find_add_eq idx l s : index_find (LevelMap.add l s idx) l = s.
+  Proof. by rewrite /index_find LevelMapFact.F.add_eq_o. Qed.
+
+  Lemma index_find_add_neq idx l l' s :
+    l' <> l -> index_find (LevelMap.add l' s idx) l = index_find idx l.
+  Proof.
+    move=> ne. by rewrite /index_find LevelMapFact.F.add_neq_o.
+  Qed.
+
+  Definition index_add (cl : clause) (idx : premise_index) : premise_index :=
+    LevelSet.fold
+      (fun l acc => LevelMap.add l (Clauses.add cl (index_find acc l)) acc)
+      (levels (premise cl)) idx.
+
+  Lemma index_add_spec cl idx l cl' :
+    Clauses.In cl' (index_find (index_add cl idx) l) <->
+    Clauses.In cl' (index_find idx l) \/
+    (cl' = cl /\ LevelSet.In l (levels (premise cl))).
+  Proof.
+    rewrite /index_add. move: l cl'.
+    apply LevelSetProp.fold_rec.
+    - move=> s he l cl'. split; [now left|].
+      move=> [//|[_ hin]]. now apply he in hin.
+    - move=> x a s' s'' hx hnx hadd ih l cl'.
+      destruct (Level.eq_dec x l) as [<-|ne].
+      + rewrite index_find_add_eq Clauses.add_spec ih.
+        have hx'' : LevelSet.In x s'' by apply hadd; left.
+        split.
+        * move=> [e|[h|[e h]]];
+            [right; split => //|now left|right; split => //].
+        * move=> [h|[e h]]; [right; now left|left; exact e].
+      + rewrite index_find_add_neq // ih (hadd l).
+        split.
+        * move=> [h|[e h]]; [now left|right; split => //; now right].
+        * move=> [h|[e [h|h]]];
+            [now left|exfalso; exact (ne h)|right; by split].
+  Qed.
+
+  Definition index_add_clauses (cls : clauses) (idx : premise_index) :=
+    Clauses.fold index_add cls idx.
+
+  Definition index_spec (idx : premise_index) (cls : clauses) :=
+    forall l cl, Clauses.In cl (index_find idx l) <->
+      Clauses.In cl cls /\ LevelSet.In l (levels (premise cl)).
+
+  Lemma index_spec_empty : index_spec (LevelMap.empty _) Clauses.empty.
+  Proof.
+    move=> l cl. rewrite /index_find LevelMapFact.F.empty_o.
+    split => [h|[h _]]; exfalso; exact (Clauses.empty_spec h).
+  Qed.
+
+  Lemma index_add_clauses_spec {idx cls} cls' :
+    index_spec idx cls ->
+    index_spec (index_add_clauses cls' idx) (Clauses.union cls cls').
+  Proof.
+    move=> hi. rewrite /index_add_clauses.
+    apply (ClausesProp.fold_rec
+      (P := fun s acc => index_spec acc (Clauses.union cls s))).
+    - move=> s he l cl. rewrite hi Clauses.union_spec.
+      split; [move=> [h hl]; split => //; now left|].
+      move=> [[h|h] hl]; [by split|exfalso; exact (he _ h)].
+    - move=> x a s' s'' hx hnx hadd ih l cl.
+      rewrite index_add_spec ih !Clauses.union_spec (hadd cl).
+      split.
+      * move=> [[[h|h] hl]|[e hl]].
+        -- split => //. now left.
+        -- split => //. right; now right.
+        -- subst cl. split => //. right; now left.
+      * move=> [[h|[e|h]] hl].
+        -- left. split => //. now left.
+        -- right. hnf in e. subst x. by split.
+        -- left. split => //. now right.
+  Qed.
+
+  Lemma index_add_clause_spec {idx cls} cl :
+    index_spec idx cls ->
+    index_spec (index_add cl idx) (Clauses.add cl cls).
+  Proof.
+    move=> hi l cl'. rewrite index_add_spec hi Clauses.add_spec.
+    split.
+    - move=> [[h hl]|[e hl]]; [split => //; now right|subst cl'; split => //].
+      now left.
+    - move=> [[e|h] hl]; [right; hnf in e; by subst cl'|left; by split].
+  Qed.
+
+  (** The candidates for clauses [P] added to indexed clauses: [P] and the
+      indexed clauses with a premise in [U], the bucket of each level of [U]
+      with that level as hint. *)
+  Definition index_cands (idx : premise_index) (P : clauses) (U : LevelSet.t)
+    : list bucket :=
+    LevelSet.fold (fun l acc => (Some l, index_find idx l) :: acc) U
+      [(None, P)].
+
+  Lemma index_cands_spec idx P U cl :
+    Clauses.In cl (unions (index_cands idx P U)) <->
+    Clauses.In cl P \/
+    exists l, LevelSet.In l U /\ Clauses.In cl (index_find idx l).
+  Proof.
+    rewrite /index_cands. move: cl. apply LevelSetProp.fold_rec.
+    - move=> s he cl. rewrite unions_cons unions_nil Clauses.union_spec.
+      split.
+      + move=> [h|/Clauses.empty_spec []]. now left.
+      + move=> [h|[l [hl _]]]; [now left|]. now apply he in hl.
+    - move=> x a s' s'' hx hnx hadd ih cl.
+      rewrite unions_cons Clauses.union_spec ih.
+      split.
+      + move=> [h|[h|[l [hl h]]]].
+        * right. exists x. split => //.
+          exact (proj2 (hadd x) (or_introl eq_refl)).
+        * now left.
+        * right. exists l. split => //. apply hadd. now right.
+      + move=> [h|[l [hl h]]]; [right; now left|].
+        move/hadd: hl => [e|hl].
+        * left. hnf in e. now subst l.
+        * right; right. now exists l.
+  Qed.
+
+  Lemma cands_spec_index {cls P minit idx} :
+    index_spec idx cls -> is_model minit cls ->
+    cands_spec (Clauses.union cls P) minit (index_cands idx P).
+  Proof.
+    move=> hi hm U. split.
+    - move=> cl /index_cands_spec [h|[l [_ /hi [h _]]]];
+        apply Clauses.union_spec; [now right|now left].
+    - move=> cl /Clauses.union_spec hin hn.
+      have hnP : ~ Clauses.In cl P.
+      { move=> h. apply hn, index_cands_spec. now left. }
+      have hcl : Clauses.In cl cls.
+      { by destruct hin as [h|h]. }
+      split.
+      + move/Clauses.for_all_spec: hm => hm. exact (hm _ hcl).
+      + move=> x hx hU. apply hn, index_cands_spec. right.
+        exists x. split => //. apply hi. by split.
+  Qed.
+
   Lemma check_model_defined_map {cls U m W m'} :
     check_model cls (U, m) = Some (W, m') ->
     defined_map m'.
@@ -3347,13 +3996,6 @@ Module Model (LS : LevelSets).
 
 
 
-  Definition to_val (v : LevelMap.t nat) l :=
-    match LevelMap.find l v with
-    | Some n => n
-    | None => 0%nat
-    end.
-
-  Definition to_Z_val (v : Level.t -> nat) := fun l => Z.of_nat (v l).
 
   Definition valuation m := to_val (Model.valuation_of_model m).
 
@@ -3391,11 +4033,7 @@ Module Model (LS : LevelSets).
   Definition Z_valuation_of_model model :=
     to_Z_val (to_val (Model.valuation_of_model model)).
 
-  Definition positive_opt_valuation (v : Level.t -> option Z) :=
-    forall l k, v l = Some k -> k >= 0.
 
-  Definition positive_valuation (v : Level.t -> Z) :=
-    forall l, v l >= 0.
 
   Lemma opt_valuation_of_model_pos {m} : positive_opt_valuation (opt_valuation_of_model m).
   Proof.
@@ -3410,7 +4048,6 @@ Module Model (LS : LevelSets).
     intros l. rewrite /Z_valuation_of_model /to_Z_val /to_val. lia.
   Qed.
 
-  Definition Zopt_semi := opt_semi Zsemilattice.
   Existing Instance Zopt_semi.
   Import Semilattice.
 

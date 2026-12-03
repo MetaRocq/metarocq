@@ -1,0 +1,26 @@
+; The extraction of the plugin with binary integers (../../src), here with
+; all its modules, including those of the template plugin: bundle.sh compares
+; them with ../gen-src-int.
+
+(copy_files ../../src/ExtractLoopChecking.v)
+
+(rocq.extraction
+ (prelude ExtractLoopChecking)
+ (extracted_modules
+  All_Forall Ascii Ast0 BasicAst Basics BinInt BinNat BinNums BinPos Bool Byte
+  Byte0 ByteCompare bytestring Classes0 ColorWorkload Common1 Common2
+  CRelationClasses Datatypes DecidableClass DecidableType Deciders Decimal
+  Environment EqDecInstances Equalities Extractable FMapFacts Hexadecimal
+  HornClauses HornSemilatticeEquiv Init0 InitialSemilattice Int0 IntDef
+  Interfaces Interned IntLevels Kernames Levels List0 ListDef
+  LoopCheckingPlugin Model Models MRClasses MRCompare MRInstances MRList
+  MROption MRPrelude MRProd MRString MSetAVL MSetDecide MSetFacts
+  MSetInterface MSetProperties Nat0 NatDef NonEmptyLevelExprSet Number
+  OrderedType0 OrderedTypeAlt Orders OrdersFacts OrdersLists OrdersTac
+  PartialLoopChecking PeanoNat PosDef PrimFloat PrimInt63 Primitive PrimString
+  PrimStringAxioms ReflectEq Rename SemiLattice Show Signature Sorts0 Specif
+  ssrbool String0 uGraph0 Uint63Axioms UnivConstraintType Universes0
+  UnivLevelSets UnivLoopChecking)
+ (theories
+  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
+  MetaRocq.Template MetaRocq.LoopChecking))

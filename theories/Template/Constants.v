@@ -111,6 +111,7 @@ Register MetaRocq.Common.Levels.UnivLvl.from_kernel_repr as metarocq.ast.univers
 Register MetaRocq.Common.Levels.LevelSetProp.of_list as metarocq.ast.universe.of_list.
 Register MetaRocq.Common.Levels.Level.t as metarocq.ast.level.t.
 Register MetaRocq.Common.Levels.Level.level as metarocq.ast.level.Level.
+Register MetaRocq.Common.Levels.UGlobal.make as metarocq.ast.uglobal.make.
 Register MetaRocq.Common.Levels.PropLevel.t as metarocq.ast.level.prop_level_type.
 Register MetaRocq.Common.Levels.PropLevel.lProp as metarocq.ast.level.lprop.
 Register MetaRocq.Common.Levels.PropLevel.lSProp as metarocq.ast.level.lsprop.
