@@ -18,7 +18,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICTactics
      BDTyping BDFromPCUIC BDToPCUIC.
 
 From MetaRocq.SafeChecker Require Import PCUICEqualityDec PCUICSafeReduce PCUICErrors
-  PCUICSafeConversion PCUICWfReduction PCUICWfEnv PCUICTypeChecker.
+  PCUICSafeConversion PCUICWfReduction PCUICWfEnv PCUICTypeChecker
+  PCUICNestedPositivity.
 
 From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool ssrfun.
@@ -1249,164 +1250,37 @@ Section CheckEnv.
 
     Context {X_ext : X_env_ext_type}.
 
-    Context {normalization_in : forall Σ, wf_ext Σ -> Σ ∼_ext X_ext -> NormalizationIn Σ}.
-
     Obligation Tactic := Program.Tactics.program_simpl.
 
-    Program Definition isRel (t : term) : typing_result (∑ n, t = tRel n) :=
-      match t with
-      | tRel k => ret (k; _)
-      | _ => raise (Msg "isRel: not a variable")
-      end.
+    (** The inductive types of a well-formed environment are accessible
+        for nesting. *)
+    Lemma abstract_env_nested_acc kn m :
+      abstract_env_lookup X_ext kn = Some (InductiveDecl m) ->
+      Acc (nested_in (abstract_env_lookup X_ext)) m.
+    Proof using Type.
+      intros hl.
+      destruct (abstract_env_ext_exists X_ext) as [[Σ hΣ]].
+      destruct (abstract_env_ext_wf X_ext hΣ) as [wfΣ].
+      eapply (nested_in_acc_ext (lookup_env Σ)).
+      { intros kn'. now eapply abstract_env_lookup_correct'. }
+      eapply (wf_nested_acc Σ wfΣ.1 kn).
+      now rewrite (abstract_env_lookup_correct' X_ext kn hΣ).
+    Qed.
 
-    (** Positivity checking involves reducing let-ins, so it can only be applied to
-        already well-typed terms to ensure termination.
-
-        We could also intersperse weak-head normalizations to reduce the types.
-        This would need to be done in sync with a change in the spec in EnvironmentTyping though. *)
-
-    Program Fixpoint check_positive_cstr_arg
-      mdecl Γ t (wt : forall Σ, abstract_env_ext_rel X_ext Σ -> welltyped Σ Γ t) Δ
-      {measure (Γ; t; wt) (@redp_subterm_rel cf _ X_ext)} : typing_result (forall Σ, abstract_env_ext_rel X_ext Σ -> ∥ positive_cstr_arg mdecl Δ t ∥) :=
-      if closedn #|Δ| t then ret _
-      else
-      match prod_letin_viewc t in prod_letin_view t' with
-      | prod_letin_tProd na ty t =>
-        posarg <- check_eq_true (closedn #|Δ| ty) (Msg "Non-positive occurrence.");;
-        post <- check_positive_cstr_arg mdecl (vass na ty :: Γ) t _ (vass na ty :: Δ) ;;
-        ret _
-      | prod_letin_tLetIn na b ty t =>
-        post <- check_positive_cstr_arg mdecl Γ (subst0 [b] t) _ Δ ;;
-        ret _
-      | prod_letin_other t nprodlet =>
-        let '(hd, args) := decompose_app t in
-        '(hdrel; eqr) <- isRel hd ;;
-        isind <- check_eq_true ((#|Δ| <=? hdrel) && (hdrel <? #|Δ| + #|ind_bodies mdecl|)) (Msg "Conclusion is not an inductive type") ;;
-        (** Actually this is the only necessary check *)
-        check_closed <- check_eq_true (forallb (closedn #|Δ|) args) (Msg "Conclusion arguments refer to the inductive type being defined") ;;
-        match nth_error (List.rev mdecl.(ind_bodies)) (hdrel - #|Δ|) with
-        | Some i =>
-          check_eq_true (eqb (ind_realargs i) #|args|) (Msg "Partial application of inductive") ;;
-          ret _
-        | None => False_rect _ _
-        end
-      end.
-
-      Next Obligation. sq.
-        now constructor; rewrite -Heq_anonymous.
-      Qed.
-
-      Next Obligation.
-        pose proof (abstract_env_ext_wf _ H); specialize_Σ H. sq.
-        clear check_positive_cstr_arg.
-        apply (welltyped_prod_inv wt).
-      Qed.
-
-      Next Obligation.
-        sq. right. unshelve eexists. repeat constructor. now reflexivity.
-      Qed.
-
-      Next Obligation.
-        pose proof (abstract_env_ext_wf _ H); specialize_Σ H. sq. constructor 4.
-        now rewrite posarg.
-        apply post.
-      Qed.
-
-      Next Obligation.
-        pose proof (abstract_env_ext_wf _ H);  specialize_Σ H. sq.
-        eapply (welltyped_letin_red wt).
-      Qed.
-
-      Next Obligation.
-        sq; left. split; auto. repeat constructor.
-      Qed.
-
-      Next Obligation. pose proof (abstract_env_ext_wf _ H); specialize_Σ H. sq.
-        now constructor 3.
-      Qed.
-
-      Next Obligation.
-        clear eqr.
-        move/andP: isind => [/Nat.leb_le le /Nat.ltb_lt lt].
-        eapply forallb_All in check_closed. sq.
-        symmetry in Heq_anonymous2; eapply decompose_app_inv in Heq_anonymous2.
-        subst t0. econstructor 2; repeat constructor; eauto.
-        match goal with [ H : is_true (eqb _ _) |- _ ] => now apply eqb_eq in H end.
-      Qed.
-
-      Next Obligation.
-        clear eqr.
-        move/andP: isind => [/Nat.leb_le le /Nat.ltb_lt lt].
-        eapply forallb_All in check_closed. sq.
-        symmetry in Heq_anonymous2; eapply decompose_app_inv in Heq_anonymous2.
-        subst t0. symmetry in Heq_anonymous.
-        eapply nth_error_None in Heq_anonymous.
-        len in Heq_anonymous.
-      Qed.
-
-      Next Obligation.
-        eapply Wf.measure_wf.
-        unshelve eapply wf_redp_subterm; eauto.
-      Defined.
-
-    (** We already assume that constructor types are of the form `it_mkProd_or_LetIn (params,,, args) concl` so
-        we don't need to reduce further. *)
-    Program Fixpoint check_positive_cstr mdecl n Γ t
-      (wt : forall Σ, abstract_env_ext_rel X_ext Σ -> welltyped Σ Γ t) Δ
-      { measure (Γ; t; wt) (@redp_subterm_rel cf _ X_ext) }
-      : typing_result (forall Σ, abstract_env_ext_rel X_ext Σ -> ∥ positive_cstr mdecl n Δ t ∥) :=
-      match prod_letin_viewc t in prod_letin_view t' with
-      | prod_letin_tProd na ty t =>
-        posarg <- check_positive_cstr_arg mdecl Γ ty _ Δ ;;
-        post <- check_positive_cstr mdecl n (vass na ty :: Γ) t _ (vass na ty :: Δ) ;;
-        ret _
-      | prod_letin_tLetIn na b ty t =>
-        (* Do reduction *)
-        post <- check_positive_cstr mdecl n Γ (subst0 [b] t) _ Δ ;;
-        ret _
-      | prod_letin_other t Ht =>
-        let '(hd, indices) := decompose_app t in
-        eqhd <- check_eq_true (eqb hd (tRel (#|ind_bodies mdecl| - S n + #|Δ|)))
-          (Msg "Conclusion of constructor is not the right inductive type") ;;
-          (* actually impossible with prior typing checks. *)
-        closedargs <- check_eq_true (forallb (closedn #|Δ|) indices)
-          (Msg "Arguments of the inductive in the conclusion of a constructor mention the inductive itself");;
-        ret _
-      end.
-
-      Next Obligation.
-        pose proof (abstract_env_ext_wf _ H);  specialize_Σ H. sq. eapply (welltyped_prod_inv wt).
-      Qed.
-      Next Obligation.
-        pose proof (abstract_env_ext_wf _ H);  specialize_Σ H. sq. eapply (welltyped_prod_inv wt).
-      Qed.
-      Next Obligation.
-        pose proof (abstract_env_ext_wf _ wfΣ); specialize_Σ wfΣ. sq. right. unshelve eexists. repeat constructor. reflexivity.
-      Qed.
-      Next Obligation.
-        pose proof (abstract_env_ext_wf _ H); specialize_Σ H. sq. constructor 3; eauto.
-      Qed.
-      Next Obligation.
-        pose proof (abstract_env_ext_wf _ H); specialize_Σ H. sq. eapply (welltyped_letin_red wt).
-      Qed.
-      Next Obligation.
-        sq. left. repeat constructor.
-      Qed.
-      Next Obligation.
-        pose proof (abstract_env_ext_wf _ H); specialize_Σ H. sq. now constructor 2.
-      Qed.
-      Next Obligation.
-        pose proof (abstract_env_ext_wf _ H); specialize_Σ H. rename Heq_anonymous into eqa.
-        symmetry in eqa; eapply decompose_app_inv in eqa.
-        subst t0.
-        move: eqhd; case: eqb_spec => // -> _.
-        sq. constructor.
-        now eapply forallb_All in closedargs.
-      Qed.
-      Next Obligation.
-        eapply Wf.measure_wf.
-        unshelve eapply wf_redp_subterm; eauto.
-      Defined.
+    (** See [PCUICNestedPositivity]. The generator lets the check compute
+        in Rocq through the opaque [abstract_env_nested_acc]. *)
+    Program Definition check_positive_cstr mdecl n t
+      : typing_result (forall Σ, abstract_env_ext_rel X_ext Σ ->
+          ∥ positive_cstr Σ mdecl [] false n 0 [] t ∥) :=
+      if positive_cstrb (abstract_env_lookup X_ext)
+        (nested_acc_gen _ 64 abstract_env_nested_acc) mdecl n t
+      then ret _
+      else raise (Msg "Non-positive constructor type").
+    Next Obligation.
+      sq. symmetry in Heq_anonymous.
+      eapply (positive_cstrb_sound (abstract_env_lookup X_ext)); tea.
+      intros kn d hl. now eapply abstract_env_lookup_correct.
+    Qed.
   End PositivityCheck.
 
   Definition wt_indices Σ mdecl indices cs :=
@@ -1806,8 +1680,7 @@ Section CheckEnv.
     posc <- wrap_error _ X_ext (string_of_kername id)
       (monad_All_All
        (fun x px =>
-        @check_positive_cstr X_ext _ mdecl n
-          (arities_context mdecl.(ind_bodies)) (cstr_type x) _ [])
+        @check_positive_cstr X_ext mdecl n (cstr_type x))
         idecl.(ind_ctors) (wt_cstrs (cs:=cs) X_ext Hcs)) ;;
     var <- (monad_All_All
               (fun cs px => @monad_lift_ext X X_ext (EnvCheck X_env_ext_type) _ _ _
@@ -1823,7 +1696,6 @@ Section CheckEnv.
         (Msg "No lets in constructor types allowed, you need to set the checker flag lets_in_constructor_types to [true].")  ))
     ) idecl.(ind_ctors) ;;
     ret (cs; _).
-    Next Obligation. specialize_Σ H. now sq. Qed.
     Next Obligation. destruct HX as [? HX]; eauto. Qed.
     Next Obligation. specialize_Σ H. destruct HX as [? ?].
           specialize_Σ H. now pose proof (abstract_env_ext_wf _ H0). Qed.

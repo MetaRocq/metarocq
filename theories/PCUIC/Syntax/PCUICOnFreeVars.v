@@ -1660,3 +1660,99 @@ Proof.
   - destruct n => /=; eauto.
     now eapply on_free_vars_impl; tea.
 Qed.
+
+(** Relating [noccur_between] and [on_free_vars]. *)
+
+Lemma shiftnP_noccur (P : nat -> bool) k n m :
+  (forall i, P i -> (i <? k) || (k + n <=? i)) ->
+  forall i, shiftnP m P i -> (i <? m + k) || (m + k + n <=? i).
+Proof.
+  intros HP i. rewrite /shiftnP.
+  destruct (Nat.ltb_spec i m).
+  - intros _. apply/orP; left. apply Nat.ltb_lt. lia.
+  - cbn. move/HP/orP => [/Nat.ltb_lt|/Nat.leb_le] h; apply/orP;
+      [left; apply Nat.ltb_lt|right; apply Nat.leb_le]; lia.
+Qed.
+
+Lemma closedP_noccur k n :
+  forall i, closedP k xpredT i -> (i <? k) || (k + n <=? i).
+Proof.
+  intros i; rewrite /closedP. destruct (Nat.ltb_spec i k) => //.
+Qed.
+
+Lemma on_free_vars_noccur_between (P : nat -> bool) k n t :
+  (forall i, P i -> (i <? k) || (k + n <=? i)) ->
+  on_free_vars P t -> noccur_between k n t.
+Proof.
+  induction t in P, k |- * using term_forall_list_ind; intros HP; cbn;
+    intros H; rtoProp.
+  all:try solve [repeat split; eauto;
+    match goal with H : _ |- _ => solve [eapply H; tea;
+      now eapply (shiftnP_noccur _ _ _ 1)] end].
+  all:try solve [solve_all].
+  all:try match goal with X : tCasePredProp _ _ _ |- _ =>
+    destruct X as [? [? ?]]; rewrite /test_predicate_k end.
+  all:rtoProp; intuition eauto; solve_all;
+    unfold test_def, test_branch_k in *; rtoProp; repeat split.
+  all:try solve [eapply test_context_k_eqP_id_spec; tea;
+    intros ? ? IH h; eapply IH; [apply closedP_noccur|exact h]].
+  all:match goal with H : _ |- _ => solve [eapply H; cycle 1;
+    [eassumption|first [exact HP|apply closedP_noccur
+      |now eapply shiftnP_noccur]]]
+    end.
+Qed.
+
+Lemma shiftnP_noccur_inv (P : nat -> bool) m k n j :
+  (forall i, i < m -> (i <? k) || (k + n <=? i) -> P i) ->
+  forall i, i < j + m -> (i <? j + k) || (j + k + n <=? i) -> shiftnP j P i.
+Proof.
+  intros HP i hi. rewrite /shiftnP.
+  destruct (Nat.ltb_spec i j) => //= h. apply HP; [lia|].
+  move/orP: h => [/Nat.ltb_lt|/Nat.leb_le] h; apply/orP;
+    [left; apply Nat.ltb_lt|right; apply Nat.leb_le]; lia.
+Qed.
+
+Lemma closedn_ctx_on_free_vars_k k Γ :
+  closedn_ctx k Γ ->
+  test_context_k (fun k => on_free_vars (closedP k xpredT)) k Γ.
+Proof.
+  intros h. rewrite (test_context_k_eq_spec _ closedn k k) //.
+  intros ??. now rewrite closedP_on_free_vars.
+Qed.
+
+Lemma closedn_noccur_between_on_free_vars (P : nat -> bool) m k n t :
+  (forall i, i < m -> (i <? k) || (k + n <=? i) -> P i) ->
+  closedn m t -> noccur_between k n t -> on_free_vars P t.
+Proof.
+  induction t in P, m, k |- * using term_forall_list_ind; intros HP; cbn;
+    intros H H'; rtoProp.
+  all:try solve [repeat split; eauto;
+    match goal with H : _ |- _ => solve [eapply H; tea;
+      now eapply (shiftnP_noccur_inv _ _ _ _ 1)] end].
+  all:try solve [solve_all].
+  all:try solve [apply HP => //; now apply Nat.ltb_lt].
+  all:try match goal with X : tCasePredProp _ _ _ |- _ =>
+    destruct X as [? [? ?]]; unfold test_predicate_k in * end.
+  all:rtoProp; intuition eauto.
+  all:try solve [now apply closedn_ctx_on_free_vars_k].
+  all:solve_all; unfold test_def, test_branch_k in *; rtoProp; repeat split.
+  all:try solve [now apply closedn_ctx_on_free_vars_k].
+  all:match goal with H : _ |- _ => solve [eapply H; tea;
+    first [exact HP|now eapply shiftnP_noccur_inv]] end.
+Qed.
+
+Lemma closedn_noccur_between k n t : closedn k t -> noccur_between k n t.
+Proof.
+  rewrite closedP_on_free_vars.
+  apply on_free_vars_noccur_between, closedP_noccur.
+Qed.
+
+Lemma closedn_ctx_noccur_between k n Γ :
+  closedn_ctx k Γ -> test_context_k (fun k => noccur_between k n) k Γ.
+Proof.
+  induction Γ as [|d Γ IH]; cbn => //. move/andP=> [hΓ hd].
+  apply/andP; split; [now apply IH|]. move: hd. rewrite /test_decl.
+  destruct (decl_body d) => /=.
+  - move/andP => [hb ht]; apply/andP; split; now apply closedn_noccur_between.
+  - now apply closedn_noccur_between.
+Qed.

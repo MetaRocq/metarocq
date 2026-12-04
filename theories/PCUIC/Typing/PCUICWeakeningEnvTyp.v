@@ -160,6 +160,14 @@ Proof.
     destruct l => //.
     intros [univs' [i [i' []]]]. exists univs', i, i'. split => //.
     all:eapply weakening_env_consistent_instance; tea; eauto.
+  - intros kn' d' hin. cbn in *.
+    destruct (HRext _ _ Hext) as [_ hext _].
+    move/lookup_globals_In: hin => hin.
+    apply/lookup_globals_In.
+    destruct (hext kn') as [decls eq].
+    change (lookup_globals (declarations Σ') kn' =
+      decls ++ lookup_globals (declarations Σ) kn') in eq.
+    rewrite eq. apply in_or_app. now right.
 Qed.
 
 Definition weakening_on_global_decl `{checker_flags} P Σ Σ' φ kn decl :

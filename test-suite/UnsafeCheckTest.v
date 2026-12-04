@@ -22,8 +22,9 @@ Set MetaRocq Quote Reduce Fix Types.
 MetaRocq BenchCheck -unsafe color.palette.
 
 (** These depend on Stdlib.micromega.ZMicromega.ZArithProof, a nested
-    inductive type, through lia: they need the positivity of nested
-    inductive types. *)
+    inductive type, through lia. They also need pattern-matchings at
+    different universe instances to be convertible up to the variance of
+    their inductive type (in [Stdlib.micromega.Refl.make_conj_cons]). *)
 Fail MetaRocq BenchCheck -unsafe color.main.
 Fail MetaRocq BenchCheck -unsafe vs.main.
 Fail MetaRocq BenchCheck -unsafe polynomials.correctness_classical.
