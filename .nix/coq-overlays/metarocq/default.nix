@@ -35,17 +35,11 @@ let
       "safechecker"
       "template-pcuic"
     ];
-    "quotation" = [
-      "template-rocq"
-      "pcuic"
-      "template-pcuic"
-    ];
     "translations" = [ "template-rocq" ];
     "all" = [
       "safechecker"
       "erasure"
       "translations"
-      "quotation"
     ];
   };
 
@@ -83,7 +77,6 @@ let
       "theories/ErasurePlugin"
       "src/erasure-plugin"
     ];
-    "quotation" = [ "theories/Quotation" ];
     "translations" = [ "theories/Translations" ];
     # The loop-checking test-suite bundles the modules of the extractable
     # template plugin, extracted again from the installed theories.
