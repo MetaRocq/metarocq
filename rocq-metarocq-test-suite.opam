@@ -29,7 +29,6 @@ depends: [
   "rocq-metarocq-safechecker" {= version}
   "rocq-metarocq-erasure" {= version}
   "rocq-metarocq-translations" {= version}
-  "rocq-metarocq-quotation" {= version}
 ]
 synopsis: "The test-suite of MetaRocq"
 description: """

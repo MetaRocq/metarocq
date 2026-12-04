@@ -15,7 +15,8 @@ let
   defaultVersion = null;
   releaseRev = v: "v${v}";
 
-  # list of core MetaRocq packages and their dependencies
+  # list of core MetaRocq packages and their dependencies (the quotation
+  # library is now in its own repository, see ../metarocq-quotation)
   packages = {
     "utils" = [ ];
     "common" = [ "utils" ];
@@ -35,17 +36,11 @@ let
       "safechecker"
       "template-pcuic"
     ];
-    "quotation" = [
-      "template-rocq"
-      "pcuic"
-      "template-pcuic"
-    ];
     "translations" = [ "template-rocq" ];
     "all" = [
       "safechecker"
       "erasure"
       "translations"
-      "quotation"
     ];
   };
 

@@ -1,1 +1,0 @@
-(* squash is not quotable *)
