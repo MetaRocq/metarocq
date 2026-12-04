@@ -35,9 +35,6 @@ MetaRocq is split into multiple packages that get all installed using the
    untyped lambda-calculus and the extracted verified erasure plugin
  - `rocq-metarocq-translations` for example translations from type theory
    to type theory: e.g. variants of parametricity.
- - `rocq-metarocq-quotation` for a quotation library, allowing to
-   quote MetaRocq terms and typing derivations as MetaRocq terms,
-   with a work-in-progress proof of Löb's theorem.
 
 There are also `.dev` packages available in the `extra-dev` repository
 of Rocq, to get those you will need to activate the following repositories:
@@ -132,8 +129,7 @@ To have Nix build MetaRocq instead, as the Nix CI does, name the job to
 build. The jobs are the MetaRocq packages (`metarocq-utils`,
 `metarocq-common`, `metarocq-template`, `metarocq-pcuic`,
 `metarocq-template-pcuic`, `metarocq-safechecker`, `metarocq-erasure`,
-`metarocq-quotation`, `metarocq-translations`) and `metarocq`, which
-depends on all of them:
+`metarocq-translations`) and `metarocq`, which depends on all of them:
 
     # nix-build --argstr job metarocq
 
@@ -176,7 +172,7 @@ MetaRocq is built with [`dune`](https://dune.build) (see `dune-project`):
 
 - `dune build` (or `make`) compiles the `template-rocq` plugins, the `pcuic`
   development, the `safechecker` and `erasure` libraries and plugins,
-  and the `translations` and `quotation` libraries.
+  and the `translations` library.
   You can also selectively build a part, e.g. `dune build theories/PCUIC`.
   The Rocq sources are in `theories/<Name>`, for the `MetaRocq.<Name>`
   libraries, and the OCaml sources of the plugins in `src`.

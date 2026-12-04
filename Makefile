@@ -38,7 +38,6 @@ html: all examples
 	  -R theories/SafeCheckerPlugin MetaRocq.SafeCheckerPlugin \
 	  -R theories/Erasure MetaRocq.Erasure \
 	  -R theories/ErasurePlugin MetaRocq.ErasurePlugin \
-	  -R theories/Quotation MetaRocq.Quotation \
 	  -R theories/Translations MetaRocq.Translations \
 	  -R examples MetaRocq.Examples \
 	  -d $(CURDIR)/html theories/*/*.v theories/*/*/*.v examples/*.v

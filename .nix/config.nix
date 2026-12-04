@@ -73,7 +73,6 @@
     coqPackages.metarocq-safechecker.job = true;
     coqPackages.metarocq-template-pcuic.job = true;
     coqPackages.metarocq-erasure.job = true;
-    coqPackages.metarocq-quotation.job = true;
     coqPackages.metarocq-translations.job = true;
 
     push-branches = ["9.1"];
