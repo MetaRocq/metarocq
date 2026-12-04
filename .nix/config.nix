@@ -69,6 +69,11 @@
     rocqPackages.rocq-elpi.job = false;
     rocqPackages.rocq-elpi.override.version = "master";
 
+    ## The quotation library, from the main branch of its own repository,
+    ## using the overlay in .nix/coq-overlays/metarocq-quotation, shared with
+    ## that repository.
+    rocqPackages.metarocq-quotation.override.version = "main";
+
     push-branches = ["main"];
     ## genNixActions makes the workflow run on pull_request_target, which
     ## GitHub always takes from the default branch (9.1), not from the PR's

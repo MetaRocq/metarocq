@@ -18,7 +18,6 @@
 -Q _build/default/theories/ErasurePlugin MetaRocq.ErasurePlugin
 -R _build/default/examples MetaRocq.Examples
 -R _build/default/test-suite MetaRocq.TestSuite
--R _build/default/theories/Quotation MetaRocq.Quotation
 -R _build/default/theories/PCUIC MetaRocq.PCUIC
 -R _build/default/theories/SafeCheckerPlugin MetaRocq.SafeCheckerPlugin
 -R _build/default/theories/Template MetaRocq.Template

@@ -175,19 +175,13 @@ Examples of translations built on top of this:
 
 - a plugin to negate functional extensionality in [theories/Translations/times_bool_fun.v](https://github.com/MetaRocq/metarocq/blob/-/theories/Translations/times_bool_fun.v)
 
-### [Quotation](https://github.com/MetaRocq/metarocq/blob/-/theories/Quotation)
+### [Quotation](https://github.com/MetaRocq/quotation)
 
-The `Quotation` module is geared at providing functions `□T → □□T` for
-`□T := Ast.term` (currently implemented) and for `□T := { t : Ast.term
-& Σ ;;; [] |- t : T }` (still in the works).
-
-Ultimately the goal of this development is to prove that `□` is a lax monoidal
-semicomonad (a functor with `cojoin : □T → □□T` that codistributes over `unit`
-and `×`), which is sufficient for proving Löb's theorem.
-
-The public-facing interface of this development is provided in [`MetaRocq.Quotation.ToTemplate.All`](./quotation/theories/ToTemplate/All.v) and [`MetaRocq.Quotation.ToPCUIC.All`](./quotation/theories/ToPCUIC/All.v).
-
-See the Quotation [README](https://github.com/MetaRocq/metarocq/blob/-/theories/Quotation/README.md) for a more detailed view of the development.
+The `Quotation` library, geared at providing functions `□T → □□T` for
+`□T := Ast.term` and, ultimately, at proving Löb's theorem, is now
+developed in its own repository,
+[MetaRocq/quotation](https://github.com/MetaRocq/quotation), against
+MetaRocq's `main` branch.
 
 ### Examples
 

@@ -24,7 +24,6 @@ depends: [
   "rocq-metarocq-safechecker" {= version}
   "rocq-metarocq-erasure" {= version}
   "rocq-metarocq-translations" {= version}
-  "rocq-metarocq-quotation" {= version}
 ]
 synopsis: "A meta-programming framework for Rocq"
 description: """
