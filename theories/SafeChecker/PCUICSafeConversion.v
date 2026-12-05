@@ -5933,7 +5933,7 @@ Qed.
         | exist (Some π1') _ := isconv_red leq t2 π1' t2 π2 aux ;
         | exist None _ :=
           no (
-              HeadMismatch
+              head_mismatch
                 leq
                 (Γ ,,, stack_context π1) t1
                 (Γ ,,, stack_context π2) t2
@@ -6016,7 +6016,7 @@ Qed.
           | exist true we := isconv_eta Γ leq t1 π1 _ t2 π2 _ ir1 ir2 hx we (eta_conv_view t1 t2) aux ;
           | exist false we :=
             no (
-              HeadMismatch
+              head_mismatch
                 leq
                 (Γ ,,, stack_context π1) t1
                 (Γ ,,, stack_context π2) t2
