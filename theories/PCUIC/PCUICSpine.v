@@ -2888,6 +2888,106 @@ Section WfEnv.
 
   Hint Resolve is_closed_context_smash_end : fvs.
 
+  Lemma ws_cumul_pb_expand_lets_untyped {pb} {Γ Δ T T'} :
+    Σ ;;; Γ ,,, Δ ⊢ T ≤[pb] T' ->
+    Σ ;;; Γ ,,, smash_context [] Δ ⊢ expand_lets Δ T ≤[pb] expand_lets Δ T'.
+  Proof using wfΣ.
+    intros cum.
+    have cl : is_closed_context (Γ ,,, Δ) by eauto with fvs.
+    have cls : is_closed_context (Γ ,,, smash_context [] Δ)
+      by eauto with fvs.
+    eapply (weakening_ws_cumul_pb (Γ'' := smash_context [] Δ)) in cum; tea.
+    rewrite /expand_lets /expand_lets_k.
+    eapply (untyped_substitution_ws_cumul_pb (Γ'' := [])) in cum.
+    all: cycle 1.
+    - rewrite smash_context_length /=. apply untyped_subslet_extended_subst.
+    - move: cls. rewrite -is_closed_ctx_closed closedn_ctx_app
+        => /andP[] clΓ _.
+      move: cl. rewrite -is_closed_ctx_closed closedn_ctx_app
+        => /andP[] _ clΔ.
+      eapply forallb_impl;
+        [|exact (closedn_extended_subst_gen Δ #|Γ| 0 clΔ)].
+      intros x _ hx. rewrite -is_open_term_closed. len.
+      now rewrite Nat.add_comm.
+    - move: cum. cbn. rewrite smash_context_length subst_context_nil /= //.
+  Qed.
+
+  Lemma untyped_subslet_irrel {Γ Γ' s Δ} :
+    untyped_subslet Γ s Δ -> untyped_subslet Γ' s Δ.
+  Proof using Type. induction 1; constructor; auto. Qed.
+
+  (** A variant of [ws_cumul_ctx_pb_rel_conv_extended_subst] that does not
+      need the contexts to be well-typed, only well-scoped. *)
+  Lemma ws_cumul_ctx_pb_rel_conv_extended_subst_untyped {pb} {Γ Δ Δ'} :
+    ws_cumul_ctx_pb_rel pb Σ Γ Δ Δ' ->
+    ws_cumul_pb_terms Σ (Γ ,,, smash_context [] Δ)
+      (extended_subst Δ 0) (extended_subst Δ' 0) ×
+    ws_cumul_ctx_pb_rel pb Σ Γ (smash_context [] Δ) (smash_context [] Δ').
+  Proof using wfΣ.
+    intros h.
+    have clr : is_closed_context (Γ ,,, Δ').
+    { now eapply ws_cumul_ctx_pb_rel_app, ws_cumul_ctx_pb_closed_right in h. }
+    have cll : is_closed_context (Γ ,,, Δ).
+    { now eapply ws_cumul_ctx_pb_rel_app, ws_cumul_ctx_pb_closed_left in h. }
+    destruct h as [clΓ cum].
+    induction cum in cll, clr |- *; simpl; auto.
+    - split; constructor => //. constructor.
+    - move: cll clr; rewrite /= !on_free_vars_ctx_snoc => /andP[cll cld]
+        /andP[clr cld'].
+      specialize (IHcum clr cll) as [conv cum'].
+      have cls : is_closed_context (Γ ,,, smash_context [] Γ0)
+        by eauto with fvs.
+      have hl : #|Γ0| = #|Γ'| by apply (All2_fold_length cum).
+      have hca : context_assumptions Γ0 = context_assumptions Γ'.
+      { exact (ws_cumul_ctx_pb_rel'_context_assumptions cum). }
+      have key : forall pb' x y, Σ ;;; Γ ,,, Γ0 ⊢ x ≤[pb'] y ->
+        Σ ;;; Γ ,,, smash_context [] Γ0 ⊢ expand_lets Γ0 x ≤[pb']
+          expand_lets Γ' y.
+      { intros pb' x y hxy. etransitivity.
+        1: eapply ws_cumul_pb_expand_lets_untyped, hxy.
+        rewrite /expand_lets /expand_lets_k /=.
+        change (Γ ,,, smash_context [] Γ0) with
+          (Γ ,,, smash_context [] Γ0 ,,, []).
+        eapply (substitution_ws_cumul_pb_subst_conv (Δ := [])).
+        1,2: exact (untyped_subslet_irrel
+          (untyped_subslet_extended_subst [] _)).
+        1: exact conv.
+        - relativize (context_assumptions Γ').
+          1: eapply is_closed_context_lift; tea.
+          len.
+        - rewrite -hl -hca. eapply ws_cumul_pb_refl.
+          1: rewrite -[context_assumptions Γ0](smash_context_length []);
+            eapply is_closed_context_lift; tea.
+          have hy : is_open_term (Γ ,,, Γ0) y by eauto with fvs.
+          rewrite -[context_assumptions Γ0](smash_context_length []).
+          relativize #|Γ0|; [eapply is_open_term_lift|]; tea. now len. }
+      depelim p; simpl.
+      * rewrite !(smash_context_acc _ [_]) /=.
+        have ht := key _ _ _ eqt.
+        have clsd : is_closed_context (Γ ,,, smash_context [] Γ0 ,,,
+          [vass na (expand_lets Γ0 t)]).
+        { rewrite /= on_free_vars_ctx_snoc cls /=.
+          eapply ws_cumul_pb_is_open_term_left, ht. }
+        split.
+        + constructor.
+          1: eapply ws_cumul_pb_refl => //; cbn; len.
+          rewrite !(lift_extended_subst _ 1).
+          eapply (ws_cumul_pb_terms_lift (Δ := [_])) => //.
+        + constructor; [apply cum'|].
+          constructor; [apply cum'|constructor; auto].
+      * rewrite subst_context_nil. split; auto.
+        constructor; auto.
+        rewrite !extended_subst_length !Nat.add_0_r.
+        exact (key _ _ _ eqb).
+  Qed.
+
+  Lemma ws_cumul_ctx_pb_rel_smash_untyped {pb} {Γ Δ Δ'} :
+    ws_cumul_ctx_pb_rel pb Σ Γ Δ Δ' ->
+    ws_cumul_ctx_pb_rel pb Σ Γ (smash_context [] Δ) (smash_context [] Δ').
+  Proof using wfΣ.
+    now intros; apply ws_cumul_ctx_pb_rel_conv_extended_subst_untyped.
+  Qed.
+
   Lemma ws_cumul_pb_expand_lets_ws_cumul_ctx {pb le'} {Γ} {Δ Δ'} {T T'} :
     wf_local Σ (Γ ,,, Δ) ->
     wf_local Σ (Γ ,,, Δ') ->

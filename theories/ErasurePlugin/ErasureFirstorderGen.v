@@ -549,31 +549,27 @@ Qed.
 
 
 Lemma isPropositional_trans_eq (Σ : global_env) i :
+  PCUICTyping.wf Σ ->
   PCUICFirstorder.isPropositional (PCUICExpandLets.trans_global_env Σ) i =
   PCUICFirstorder.isPropositional Σ i.
-Proof.
-  rewrite /PCUICFirstorder.isPropositional.
-  rewrite /lookup_inductive /lookup_inductive_gen /lookup_minductive_gen
-    PCUICExpandLetsCorrectness.trans_lookup.
-  destruct lookup_env => //. destruct g => //. cbn. rewrite nth_error_mapi.
-  destruct nth_error => //=.
-  rewrite /PCUICFirstorder.isPropositionalArity.
-  rewrite (PCUICExpandLetsCorrectness.trans_destArity []).
-  destruct destArity as [[]|] => //.
-Qed.
+Proof. exact (isPropositional_trans_eq_wf Σ i). Qed.
 
 Lemma fo_erased_trans (Σ : global_env) t :
+  PCUICTyping.wf Σ ->
   fo_erased Σ t -> fo_erased (PCUICExpandLets.trans_global_env Σ) (PCUICExpandLets.trans t).
 Proof.
+  intros wfΣ.
   rewrite /fo_erased. move: (PCUICExpandLetsCorrectness.trans_decompose_app t).
   destruct decompose_app as [hd args] => /= ->. cbn.
   destruct hd => //=. now rewrite isPropositional_trans_eq.
 Qed.
 
 Lemma fo_erased_trans_env (Σ : global_env) t :
+  PCUICTyping.wf Σ ->
   fo_erased Σ t -> fo_erased (PCUICExpandLets.trans_global_env Σ) t.
 Proof.
-  rewrite /fo_erased. destruct (decompose_app t).1 => //. now rewrite isPropositional_trans_eq.
+  intros wfΣ. rewrite /fo_erased. destruct (decompose_app t).1 => //.
+  now rewrite isPropositional_trans_eq.
 Qed.
 
 Lemma firstorder_value_gen_trans_gen (Σ : global_env) v :
@@ -610,7 +606,7 @@ Lemma compile_value_gen_trans (Σ : global_env_ext) v :
 Proof.
   intros wfΣ fo.
   rewrite -(compile_value_gen_ext (PCUICExpandLets.trans_global_env Σ.1) Σ.1).
-  { apply isPropositional_trans_eq. }
+  { intros i. now apply isPropositional_trans_eq. }
   { intros i. apply pcuic_lookup_inductive_pars_expand_lets. }
   move: v fo. apply: firstorder_value_gen_inds.
   intros i n ui args mdecl idecl cdecl hd _ _ IH hp _.
@@ -619,7 +615,7 @@ Proof.
   { have := pcuic_lookup_inductive_pars_declared Σ i n mdecl idecl cdecl wfΣ hd.
     rewrite /pcuic_lookup_inductive_pars PCUICExpandLetsCorrectness.trans_lookup.
     destruct PCUICAst.PCUICEnvironment.lookup_env as [[]|] => //=. }
-  have hp' := isPropositional_trans _ _ hp.
+  have hp' := isPropositional_trans _ _ wfΣ hp.
   rewrite PCUICExpandLetsCorrectness.trans_mkApps /=
     !(compile_value_gen_construct _ _ _ _ _ _ hp' hnp).
   f_equal. rewrite map_map !skipn_map.

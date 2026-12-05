@@ -295,7 +295,9 @@ Section Typecheck.
           (hu : forall Σ (wfΣ : abstract_env_ext_rel X Σ), welltyped Σ Γ u)
     : typing_result_comp (forall Σ (wfΣ : abstract_env_ext_rel X Σ), ∥ Σ ;;; Γ ⊢ t ≤[le] u ∥) :=
     convert le Γ t u ht hu
-      with inspect (eqb_term_upto_univ (abstract_env_compare_ulvl X) (abstract_env_compare_univ X) (abstract_env_compare_global_instance _ X) le t u) := {
+      with inspect (eqb_term_upto_univ (abstract_env_compare_ulvl X)
+        (abstract_env_compare_univ X) (abstract_env_compare_global_instance _ X)
+        (abstract_env_compare_case_instance _ X) le t u) := {
         | @exist true He := ret _ ;
         | @exist false He with
           inspect (isconv_term _ X Γ le t ht u hu) := {

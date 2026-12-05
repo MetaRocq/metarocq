@@ -2462,6 +2462,28 @@ Proof.
     len. rewrite (All2_fold_length c) //. now len in H0.
 Qed.
 
+Lemma ws_cumul_ctx_pb_rel_cumulSpec {cf : checker_flags} {Σ : global_env_ext}
+  {wfΣ : wf Σ} {Γ Δ Δ'} :
+  ws_cumul_ctx_pb_rel Cumul Σ Γ Δ Δ' -> cumul_ctx_rel cumulSpec0 Σ Γ Δ Δ'.
+Proof.
+  intros [_ c]. induction c; constructor; auto.
+  red; destruct p; constructor; auto; now eapply cumulAlgo_cumulSpec.
+Qed.
+
+(** Smashing both sides of a cumulativity of context extensions: lets are
+    expanded on each side by its own let bodies. *)
+Lemma cumul_ctx_relSpec_smash {cf : checker_flags} {Σ : global_env_ext}
+  {wfΣ : wf Σ} {Γ Δ Δ'} :
+  cumul_ctx_rel cumulSpec0 Σ Γ Δ Δ' ->
+  is_closed_context (Γ ,,, Δ) ->
+  is_closed_context (Γ ,,, Δ') ->
+  cumul_ctx_rel cumulSpec0 Σ Γ (smash_context [] Δ) (smash_context [] Δ').
+Proof.
+  intros c cl cl'.
+  eapply cumul_ctx_relSpec_Algo in c; tea.
+  now eapply ws_cumul_ctx_pb_rel_cumulSpec, ws_cumul_ctx_pb_rel_smash_untyped.
+Qed.
+
 Lemma into_ws_cumul_ctx_pb_rel {cf} {Σ} {wfΣ : wf Σ} {Γ Δ Δ'}
   (c : cumul_ctx_rel cumulAlgo_gen Σ Γ Δ Δ') :
   is_closed_context (Γ ,,, Δ) ->
@@ -2569,19 +2591,24 @@ Proof.
     destruct variance_ulvls as [[[v i] i']|] eqn:vu => //.
     pose proof (onVariance onmind) as onvari.
     rewrite indv in onvari.
+    have clidx : is_closed_context (smash_context [] (ind_params mdecl) ,,,
+      expand_lets_ctx (ind_params mdecl) (ind_indices idecl)).
+    { have h := declared_inductive_closed_pars_indices decli.
+      move/(_ cf wfΣ): h. rewrite closedn_ctx_app => /andP[hp hi].
+      rewrite -is_closed_ctx_closed closedn_ctx_app closedn_smash_context //=.
+      rewrite smash_context_length.
+      exact (closedn_ctx_expand_lets 0 _ _ hp hi). }
     eapply cumul_ctx_relSpec_Algo in respv.
-    2:{ move/wf_local_closed_context: X.
-        rewrite - !(subst_instance_smash _ _ []).
-        rewrite - !subst_instance_app_ctx !is_closed_subst_inst //.
-        now rewrite expand_lets_smash_context. }
-    2:{ move/wf_local_closed_context: X.
-        rewrite - !(subst_instance_smash _ _ []).
-        rewrite - !subst_instance_app_ctx !is_closed_context_subst_instance !is_closed_subst_inst //.
-        rewrite !on_free_vars_ctx_app is_closed_subst_inst.
-        rewrite expand_lets_smash_context /= //. len. }
+    2:{ rewrite -subst_instance_app_ctx is_closed_subst_inst //. }
+    2:{ move: clidx. rewrite !on_free_vars_ctx_app => /andP[h1 h2].
+        rewrite !is_closed_subst_inst h1 /=. len.
+        rewrite on_free_vars_ctx_subst_instance. move: h2. now len. }
+    (* The variance relates the indices with their let-ins: it implies
+       the relation of the smashed indices. *)
+    apply ws_cumul_ctx_pb_rel_smash_untyped in respv.
+    rewrite -!(subst_instance_smash _ _ []) in respv.
     eapply All2_fold_inst in respv.
     7:eauto. all:eauto. move: respv.
-    rewrite !expand_lets_smash_context.
     autorewrite with pcuic.
     rewrite !subst_instance_smash /= => args. cbn in args.
     eapply (weaken_ws_cumul_ctx_pb_rel (Γ := Γ)) in args => //; eauto with fvs.
@@ -2803,19 +2830,24 @@ Proof.
       rewrite -app_context_assoc -(smash_context_app_expand []).
       eapply wf_local_smash_end.
       rewrite - !subst_instance_app_ctx app_context_assoc //. }
+    have clargs : is_closed_context (ind_arities mdecl ,,,
+      smash_context [] (ind_params mdecl) ,,,
+      expand_lets_ctx (ind_params mdecl) (cstr_args cdecl)).
+    { have wfa := on_constructor_wf_args declc.
+      move/(_ cf wfΣ): wfa => wfa.
+      eapply (wf_local_expand_lets (Σ := (Σ.1, ind_ulvls mdecl))) in wfa.
+      now eapply wf_local_closed_context in wfa. }
     apply cumul_ctx_relSpec_Algo in args; auto.
-    2:{ move/wf_local_closed_context: X.
-        rewrite - !(subst_instance_smash _ _ []).
-        rewrite - !subst_instance_app_ctx !is_closed_subst_inst //.
-        now rewrite expand_lets_smash_context. }
-    2:{ move/wf_local_closed_context: X.
-        rewrite - !(subst_instance_smash _ _ []).
-        rewrite - !subst_instance_app_ctx !is_closed_context_subst_instance !is_closed_subst_inst //.
-        rewrite !on_free_vars_ctx_app is_closed_subst_inst !on_free_vars_ctx_app.
-        rewrite expand_lets_smash_context /= //. len. }
+    2:{ rewrite -subst_instance_app_ctx is_closed_subst_inst //. }
+    2:{ move: clargs. rewrite !on_free_vars_ctx_app => /andP[h1 h2].
+        rewrite is_closed_subst_inst on_free_vars_ctx_app h1 /=.
+        rewrite on_free_vars_ctx_subst_instance. move: h2. now len. }
+    (* The variance relates the arguments with their let-ins: it implies
+       the relation of the smashed arguments. *)
+    apply ws_cumul_ctx_pb_rel_smash_untyped in args.
+    rewrite -!(subst_instance_smash _ _ []) in args.
     split.
     { eapply All2_fold_inst in args. 7:eauto. all:eauto.
-      rewrite !expand_lets_smash_context in args.
       autorewrite with pcuic in args.
       rewrite !subst_instance_smash /= in args.
       rewrite subst_instance_app_ctx in args.
@@ -3219,16 +3251,24 @@ Proof.
     rewrite -app_context_assoc -(smash_context_app_expand []).
     eapply wf_local_smash_end.
     rewrite - !subst_instance_app_ctx app_context_assoc //. }
+  have clargs : is_closed_context (ind_arities mdecl ,,,
+    smash_context [] (ind_params mdecl) ,,,
+    expand_lets_ctx (ind_params mdecl) (cstr_args cdecl)).
+  { have wfa := on_constructor_wf_args declp.
+    move/(_ cf wfΣ): wfa => wfa.
+    eapply (wf_local_expand_lets (Σ := (Σ.1, ind_ulvls mdecl))) in wfa.
+    now eapply wf_local_closed_context in wfa. }
   eapply cumul_ctx_relSpec_Algo in onctx; auto.
-  2:{ move/wf_local_closed_context: X.
-      rewrite - !(subst_instance_smash _ _ []).
-      rewrite - !subst_instance_app_ctx !is_closed_subst_inst //.
-      now rewrite expand_lets_smash_context. }
-  2:{ move/wf_local_closed_context: X.
-      rewrite - !(subst_instance_smash _ _ []).
-      rewrite - !subst_instance_app_ctx !is_closed_context_subst_instance !is_closed_subst_inst //.
-      rewrite !on_free_vars_ctx_app is_closed_subst_inst !on_free_vars_ctx_app.
-      rewrite expand_lets_smash_context /= //. len. }
+  2:{ rewrite -subst_instance_app_ctx is_closed_subst_inst //. }
+  2:{ move: clargs. rewrite !on_free_vars_ctx_app => /andP[h1 h2].
+      rewrite is_closed_subst_inst on_free_vars_ctx_app h1 /=.
+      rewrite on_free_vars_ctx_subst_instance. move: h2. now len. }
+  (* From the arguments with their let-ins to the smashed arguments. *)
+  apply ws_cumul_ctx_pb_rel_smash_untyped in onctx.
+  have esm : forall Γ Δ, smash_context [] (expand_lets_ctx Γ Δ) =
+    expand_lets_ctx Γ (smash_context [] Δ).
+  { intros. now rewrite expand_lets_smash_context. }
+  rewrite -!(subst_instance_smash _ _ []) !esm in onctx.
   eapply (All2_fold_inst  _ _ _ _ _ u u') in onctx; eauto.
   2:{ rewrite -eqv.
       eapply (onVariance p0). }

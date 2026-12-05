@@ -237,12 +237,13 @@ Proof using Type.
       all: eauto.
   - simpl. constructor. all: eauto.
     * rewrite /rename_predicate.
-      destruct X; destruct e as [? [? [ectx ?]]].
+      destruct X; destruct e as [? [ci [ectx ?]]].
       rewrite (All2_length ectx). red.
       intuition auto; simpl; solve_all.
     * red in X0. unfold eq_branches, eq_branch in *. solve_all.
       rewrite -(All2_length a1).
       now eapply b0.
+    * case_ctxs.
   - simpl. constructor. unfold eq_mfixpoint in *.
     apply All2_length in e as eq. rewrite <- eq.
     generalize #|m|. intro k.

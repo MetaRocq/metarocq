@@ -1437,6 +1437,359 @@ Proof.
     destruct nth_error => /= //.
 Qed.
 
+(** The universe variables used by a term or a context are the same after
+    the translation: the case variances agree. *)
+Lemma trans_global_variance Σ gref napp :
+  TermEquality.global_variance_gen (lookup_env (trans_global_env Σ)) gref
+    napp =
+  PCUICEquality.global_variance_gen (SE.lookup_env Σ) gref napp.
+Proof.
+  unfold PCUICEquality.global_variance_gen, TermEquality.global_variance_gen.
+  destruct gref; simpl; auto.
+  - unfold S.lookup_inductive_gen, S.lookup_minductive_gen.
+    unfold lookup_inductive_gen, lookup_minductive_gen.
+    rewrite trans_lookup. destruct SE.lookup_env => //; simpl.
+    destruct g => /= //.
+    rewrite nth_error_map.
+    destruct nth_error => /= //.
+    rewrite trans_destr_arity.
+    destruct PCUICAst.destArity as [[ctx ps]|] => /= //.
+    now rewrite context_assumptions_map.
+  - unfold S.lookup_constructor_gen, S.lookup_inductive_gen,
+      S.lookup_minductive_gen.
+    unfold lookup_constructor_gen, lookup_inductive_gen,
+      lookup_minductive_gen.
+    rewrite trans_lookup. destruct SE.lookup_env => //; simpl.
+    destruct g => /= //. rewrite nth_error_map.
+    destruct nth_error => /= //.
+    rewrite nth_error_map.
+    destruct nth_error => /= //.
+Qed.
+
+Lemma trans_ind_full_variance Σ ind :
+  TermEquality.ind_full_variance_gen (lookup_env (trans_global_env Σ)) ind =
+  PCUICEquality.ind_full_variance_gen (SE.lookup_env Σ) ind.
+Proof.
+  unfold PCUICEquality.ind_full_variance_gen,
+    TermEquality.ind_full_variance_gen.
+  unfold S.lookup_inductive_gen, S.lookup_minductive_gen.
+  unfold lookup_inductive_gen, lookup_minductive_gen.
+  rewrite trans_lookup. destruct SE.lookup_env => //; simpl.
+  destruct g => /= //.
+  rewrite nth_error_map.
+  destruct nth_error => /= //.
+Qed.
+
+(** ** Matches storing the contexts of their declaration
+
+  Template stores only the names of the contexts of a match, so it compares
+  the contexts of the declaration, instantiated at the instances of the
+  matches. Well-typed PCUIC matches store the contexts of their
+  declaration, up to names: [wf_casesb] states it of all the matches of a
+  term, hereditarily. *)
+
+Section CaseContexts.
+  Set Warnings "-notation-overridden".
+  Import PCUICAst PCUICEnvironment PCUICEquality PCUICCases PCUICTyping.
+  Set Warnings "notation-overridden".
+
+  Definition eqb_decl_upto_names (d d' : context_decl) : bool :=
+    [&& eqb_binder_annot d.(decl_name) d'.(decl_name),
+      d.(decl_body) == d'.(decl_body) & d.(decl_type) == d'.(decl_type)].
+
+  Lemma eqb_decl_upto_names_spec d d' :
+    eqb_decl_upto_names d d' -> eq_decl_upto_names d d'.
+  Proof.
+    rewrite /eqb_decl_upto_names.
+    destruct d as [na b ty], d' as [na' b' ty']; cbn.
+    move/and3P => [ha hb ht].
+    move/eqb_annot_reflect: ha => ha.
+    apply eqb_eq in hb, ht. subst.
+    destruct b'; constructor; auto.
+  Qed.
+
+  Lemma eq_decl_upto_names_eqb d d' :
+    eq_decl_upto_names d d' -> eqb_decl_upto_names d d'.
+  Proof.
+    rewrite /eqb_decl_upto_names.
+    intros []; cbn; rewrite !eqb_refl !andb_true_r;
+      now apply/eqb_annot_reflect.
+  Qed.
+
+  Definition eqb_context_upto_names (Γ Δ : context) :=
+    forallb2 eqb_decl_upto_names Γ Δ.
+
+  Lemma eqb_context_upto_names_spec Γ Δ :
+    eqb_context_upto_names Γ Δ -> eq_context_upto_names Γ Δ.
+  Proof.
+    move/forallb2_All2. intros a; eapply All2_impl; tea.
+    exact eqb_decl_upto_names_spec.
+  Qed.
+
+  Lemma eq_context_upto_names_eqb Γ Δ :
+    eq_context_upto_names Γ Δ -> eqb_context_upto_names Γ Δ.
+  Proof.
+    intros a. apply All2_forallb2. eapply All2_impl; tea.
+    exact eq_decl_upto_names_eqb.
+  Qed.
+
+  (** The stored contexts of a match are the declaration's, up to names. *)
+  Definition case_contexts_okb (Σ : global_env) (ci : case_info)
+    (p : predicate term) (brs : list (branch term)) : bool :=
+    match lookup_inductive_gen (lookup_env Σ) ci.(ci_ind) with
+    | Some (mdecl, idecl) =>
+      eqb_context_upto_names p.(pcontext)
+        (ind_predicate_context ci.(ci_ind) mdecl idecl) &&
+      forallb2 (fun cdecl br => eqb_context_upto_names br.(bcontext)
+        (cstr_branch_context ci.(ci_ind) mdecl cdecl)) idecl.(ind_ctors) brs
+    | None => true
+    end.
+
+  Fixpoint wf_casesb (Σ : global_env) (t : term) : bool :=
+    match t with
+    | tEvar _ l => forallb (wf_casesb Σ) l
+    | tLambda _ T M | tProd _ T M => wf_casesb Σ T && wf_casesb Σ M
+    | tApp u v => wf_casesb Σ u && wf_casesb Σ v
+    | tLetIn _ b t b' =>
+      [&& wf_casesb Σ b, wf_casesb Σ t & wf_casesb Σ b']
+    | tCase ci p c brs =>
+      [&& case_contexts_okb Σ ci p brs,
+        forallb (wf_casesb Σ) p.(pparams),
+        test_context (wf_casesb Σ) p.(pcontext),
+        wf_casesb Σ p.(preturn),
+        wf_casesb Σ c &
+        forallb (fun br => test_context (wf_casesb Σ) br.(bcontext) &&
+          wf_casesb Σ br.(bbody)) brs]
+    | tProj _ c => wf_casesb Σ c
+    | tFix mfix _ | tCoFix mfix _ =>
+      forallb (test_def (wf_casesb Σ) (wf_casesb Σ)) mfix
+    | tPrim pr => test_prim (wf_casesb Σ) pr
+    | tRel _ | tVar _ | tUniv _ | tConst _ _ | tInd _ _
+    | tConstruct _ _ _ => true
+    end.
+
+  Lemma case_contexts_okb_ext Σ ci p p' brs brs' :
+    p.(pcontext) = p'.(pcontext) -> map bcontext brs = map bcontext brs' ->
+    case_contexts_okb Σ ci p brs = case_contexts_okb Σ ci p' brs'.
+  Proof.
+    rewrite /case_contexts_okb => -> hb.
+    destruct lookup_inductive_gen as [[mdecl idecl]|] => //. f_equal.
+    elim: (ind_ctors idecl) brs brs' hb => [|cdecl ctors ih]
+      [|br brs] [|br' brs'] //= [=] hb hbs.
+    now rewrite hb (ih _ _ hbs).
+  Qed.
+
+  Lemma wf_casesb_subst_instance Σ u t :
+    wf_casesb Σ t@[u] = wf_casesb Σ t.
+  Proof.
+    induction t using term_forall_list_ind; cbn => //.
+    all: rewrite ?IHt ?IHt1 ?IHt2 ?IHt3 //.
+    - rewrite forallb_map. solve_all.
+    - destruct X as [hpars [hctx hret]].
+      rewrite (case_contexts_okb_ext _ _ _ p _ l) //.
+      { now rewrite map_map. }
+      rewrite hret forallb_map /= forallb_map /=.
+      f_equal. f_equal; [solve_all|]. do 3 f_equal. solve_all.
+    - rewrite forallb_map. solve_all. rewrite /test_def /=. now rewrite a b.
+    - rewrite forallb_map. solve_all. rewrite /test_def /=. now rewrite a b.
+    - destruct p as [? []]; cbn => //.
+      destruct a; destruct X as (hty & hdef & harr); cbn in *.
+      rewrite hty hdef forallb_map. f_equal. solve_all.
+  Qed.
+
+  Lemma test_context_wf_casesb_subst_instance Σ u Γ :
+    test_context (wf_casesb Σ) Γ@[u] = test_context (wf_casesb Σ) Γ.
+  Proof.
+    induction Γ as [|[na [b|] ty] Γ ih] => //=.
+    all: now rewrite /test_decl /= !wf_casesb_subst_instance ih.
+  Qed.
+
+  Lemma wf_casesb_subst_inv Σ s k t :
+    wf_casesb Σ (subst s k t) -> wf_casesb Σ t.
+  Proof.
+    induction t in k |- * using term_forall_list_ind; cbn => //.
+    all: try solve [move/andP => [] /IHt1 -> /IHt2 -> //].
+    - rewrite forallb_map. intros h; solve_all.
+    - move/and3P => [] /IHt1 -> /IHt2 -> /IHt3 -> //.
+    - destruct X as [hpars [hctx hret]].
+      move/and5P => [] hc hp hctx' hr /andP[] /IHt hc' hbrs.
+      rewrite (case_contexts_okb_ext Σ ind _ p _ l) in hc.
+      1: reflexivity.
+      1: now rewrite map_map.
+      rewrite hc hctx' hc' /=. apply/and3P; split.
+      + rewrite forallb_map in hp. solve_all.
+      + now eapply hret.
+      + rewrite forallb_map /= in hbrs. solve_all.
+    - apply IHt.
+    - rewrite forallb_map. intros h; solve_all. rewrite /test_def /= in b *.
+      move/andP: b => [] /a0 -> /b0 //.
+    - rewrite forallb_map. intros h; solve_all. rewrite /test_def /= in b *.
+      move/andP: b => [] /a0 -> /b0 //.
+    - destruct p as [? []]; cbn => //.
+      destruct a; destruct X as (hty & hdef & harr); cbn in *.
+      move/andP => [] /andP [] hv /hdef -> /hty ->. rewrite andb_true_r.
+      rewrite forallb_map in hv. solve_all.
+  Qed.
+
+  Lemma test_context_wf_casesb_subst_inv Σ s k Γ :
+    test_context (wf_casesb Σ) (subst_context s k Γ) ->
+    test_context (wf_casesb Σ) Γ.
+  Proof.
+    induction Γ as [|[na [b|] ty] Γ ih] in k |- * => //=.
+    all: rewrite subst_context_snoc /= /test_decl /=.
+    - move/and3P => [] /ih -> /wf_casesb_subst_inv -> /wf_casesb_subst_inv //.
+    - move/andP => [] /ih -> /wf_casesb_subst_inv //.
+  Qed.
+
+  Lemma test_context_map2_set_binder_name f nas Γ :
+    #|nas| = #|Γ| ->
+    test_context f (map2 set_binder_name nas Γ) = test_context f Γ.
+  Proof.
+    induction Γ as [|d Γ ih] in nas |- *; destruct nas => //= [=] hl.
+    now rewrite ih.
+  Qed.
+
+  Lemma test_context_eq_context_upto_names f Γ Δ :
+    eq_context_upto_names Γ Δ -> test_context f Γ = test_context f Δ.
+  Proof.
+    induction 1 as [|d d' Γ Δ e _ ih] => //=. rewrite ih.
+    now destruct e.
+  Qed.
+
+  Lemma test_context_inst_case_context_inv Σ pars u Γ :
+    test_context (wf_casesb Σ) (inst_case_context pars u Γ) ->
+    test_context (wf_casesb Σ) Γ.
+  Proof.
+    rewrite /inst_case_context.
+    move/test_context_wf_casesb_subst_inv.
+    now rewrite test_context_wf_casesb_subst_instance.
+  Qed.
+
+  Lemma typing_wf_casesb {cf} :
+    env_prop (fun Σ Γ t T => wf_casesb Σ.1 t)
+      (fun Σ => lift_wfb_term1 (fun _ => wf_casesb Σ.1))
+      (fun Σ Γ => test_context (wf_casesb Σ.1) Γ).
+  Proof.
+    apply typing_ind_env; intros *; intros; unfold lift_wfb_term in *;
+      cbn in *; rtoProp; try solve [intuition auto].
+    - destruct X as (Htm & s & (_ & Hty) & _). split; tas.
+      destruct j_term => //=. now move: Htm => [] _.
+    - clear X wfΓ. induction X0; cbn; rewrite /test_decl /=; rtoProp;
+        intuition auto.
+    - have hl : lookup_inductive_gen (lookup_env Σ.1) ci =
+        Some (mdecl, idecl).
+      { apply declared_inductive_lookup_gen.
+        exact (declared_inductive_to_gen (wfΣ := wfΣ) isdecl). }
+      have hpars : forallb (wf_casesb Σ.1) (pparams p ++ indices).
+      { clear -X2. induction X2; cbn; rtoProp; intuition auto. }
+      rewrite forallb_app in hpars. move/andP: hpars => [hpars _].
+      have hpctx : test_context (wf_casesb Σ.1) (pcontext p).
+      { rewrite (test_context_eq_context_upto_names _ _ _ X0).
+        move: H4. rewrite test_context_app => /andP[_].
+        rewrite /predctx /case_predicate_context /case_predicate_context_gen.
+        rewrite test_context_map2_set_binder_name.
+        { rewrite /pre_case_predicate_context_gen; len.
+          pose proof (All2_length X0) as hl'; len in hl'; exact hl'. }
+        apply test_context_inst_case_context_inv. }
+      have hbrs : forallb2 (fun cdecl br => eqb_context_upto_names
+          br.(bcontext) (cstr_branch_context ci mdecl cdecl))
+          idecl.(ind_ctors) brs &&
+        forallb (fun br => test_context (wf_casesb Σ.1) br.(bcontext) &&
+          wf_casesb Σ.1 br.(bbody)) brs.
+      { clear -X4. induction X4 as [|i cdecl br ctors brs r _ ih] => //=.
+        move/andP: ih => [ih1 ih2]. rewrite ih1 ih2 !andb_true_r.
+        destruct r as [eqn [hctx [[_ hb] _]]]. rewrite hb andb_true_r.
+        rewrite eq_context_upto_names_eqb //=.
+        rewrite (test_context_eq_context_upto_names _ _ _ eqn).
+        move: hctx. rewrite test_context_app => /andP[_].
+        rewrite case_branch_type_fst /case_branch_context
+          /case_branch_context_gen test_context_map2_set_binder_name.
+        { rewrite /pre_case_branch_context_gen; len.
+          pose proof (All2_length eqn) as hl'; len in hl'; exact hl'. }
+        apply test_context_inst_case_context_inv. }
+      move/andP: hbrs => [hbrs1 hbrs2].
+      now rewrite /case_contexts_okb hl hbrs1 eq_context_upto_names_eqb.
+    - eapply All_forallb. eapply All_mix in X2; [|exact X0].
+      eapply All_impl; tea; cbn. intros d [h1 h2].
+      rewrite /on_def_type /on_def_body /= in h1 h2.
+      rtoProp. rewrite /test_def. now rewrite h1 H3.
+    - eapply All_forallb. eapply All_mix in X2; [|exact X0].
+      eapply All_impl; tea; cbn. intros d [h1 h2].
+      rewrite /on_def_type /on_def_body /= in h1 h2.
+      rtoProp. rewrite /test_def. now rewrite h1 H3.
+    - depelim X0; cbn => //. rtoProp; intuition auto. solve_all.
+  Qed.
+
+  Lemma typing_wf_cases {cf} {Σ : global_env_ext} {wfΣ : wf Σ} {Γ t T} :
+    Σ ;;; Γ |- t : T -> wf_casesb Σ t.
+  Proof.
+    intros h. exact (env_prop_typing typing_wf_casesb _ wfΣ _ _ _ h).
+  Qed.
+
+  Lemma isType_wf_cases {cf} {Σ : global_env_ext} {wfΣ : wf Σ} {Γ T} :
+    isType Σ Γ T -> wf_casesb Σ T.
+  Proof.
+    intros (_ & s & h & _). now eapply typing_wf_cases.
+  Qed.
+End CaseContexts.
+
+Lemma trans_compare_context_upto_names (P Q : PCUICAst.term -> Type)
+  (R : PCUICAst.term -> PCUICAst.term -> Type) (R' : term -> term -> Type)
+  (Γ Γ' Δ Δ' : SE.context) :
+  eq_context_upto_names Γ Δ -> eq_context_upto_names Γ' Δ' ->
+  onctx P Γ -> onctx Q Γ' ->
+  (forall t t', P t -> Q t' -> R t t' -> R' (trans t) (trans t')) ->
+  eq_context_gen (fun _ => R) Conv Γ Γ' ->
+  TermEquality.compare_context R' (trans_local Δ) (trans_local Δ').
+Proof.
+  intros e1 e2 hP hQ hR e.
+  induction e in Δ, Δ', e1, e2, hP, hQ |- *; depelim e1; depelim e2;
+    depelim hP; depelim hQ; cbn; constructor; auto.
+  destruct o as [ob ot], o0 as [ob' ot'].
+  destruct e; depelim e0; depelim p; cbn in *; constructor; auto.
+  all: cbn; unfold eq_binder_annot in *; congruence.
+Qed.
+
+Lemma eq_context_upto_names_subst_instance' (Γ Δ : SE.context) u :
+  eq_context_upto_names Γ Δ -> eq_context_upto_names Γ@[u] Δ@[u].
+Proof.
+  intros e. eapply All2_map. eapply All2_impl; tea.
+  intros ?? []; constructor; auto.
+Qed.
+
+Lemma test_context_onctx (f : PCUICAst.term -> bool) (Γ : SE.context) :
+  test_context f Γ -> onctx f Γ.
+Proof.
+  induction Γ as [|[na [b|] ty] Γ ih] => //=.
+  all: rewrite /test_decl /= => /andP [] /ih h hd.
+  1: move/andP: hd => [hb hty].
+  all: constructor; auto; split; cbn; auto.
+Qed.
+
+Lemma trans_lookup_inductive_gen Σ ind :
+  lookup_inductive_gen (lookup_env (trans_global_env Σ)) ind =
+  option_map (fun '(mdecl, idecl) =>
+    (trans_minductive_body mdecl, trans_one_ind_body idecl))
+    (S.lookup_inductive_gen (SE.lookup_env Σ) ind).
+Proof.
+  unfold S.lookup_inductive_gen, S.lookup_minductive_gen.
+  unfold lookup_inductive_gen, lookup_minductive_gen.
+  rewrite trans_lookup. destruct SE.lookup_env => //; simpl.
+  destruct g => /= //. rewrite nth_error_map.
+  now destruct nth_error.
+Qed.
+
+(** Matches compare their instances at the full variance of the inductive,
+    on both sides. *)
+Lemma trans_cmp_case_instance Σ cmp_universe (ci : case_info) u u' :
+  PCUICEquality.cmp_case_instance Σ cmp_universe ci u u' ->
+  TermEquality.cmp_case_instance (trans_global_env Σ) cmp_universe
+    ci.(ci_ind) u u'.
+Proof.
+  now rewrite /PCUICEquality.cmp_case_instance_gen
+    /TermEquality.cmp_case_instance_gen trans_ind_full_variance.
+Qed.
+
 Lemma trans_eq_context_gen_eq_binder_annot Γ Δ :
   eq_context_upto_names Γ Δ ->
   All2 eq_binder_annot (map decl_name (trans_local Γ)) (map decl_name (trans_local Δ)).
@@ -1445,13 +1798,19 @@ Proof.
   destruct X; cbn; auto.
 Qed.
 
+(** The equality of well-formed matches carries over: the contexts that
+    Template compares are those of the declaration, which the matches
+    store up to names. *)
 Lemma trans_eq_term_upto_univ {cf} Σ cmp_universe cmp_sort pb napp t u :
-    PCUICEquality.eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp t u ->
-    TermEquality.eq_term_upto_univ_napp (trans_global_env Σ) cmp_universe cmp_sort pb napp (trans t) (trans u).
+  wf_casesb Σ t -> wf_casesb Σ u ->
+  PCUICEquality.eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp t u ->
+  TermEquality.eq_term_upto_univ_napp (trans_global_env Σ) cmp_universe
+    cmp_sort pb napp (trans t) (trans u).
 Proof.
-  intros e.
-  induction t using term_forall_list_ind in pb, napp, u, e |- *.
-  all: invs e; cbn.
+  intros wt wu e.
+  induction t using PCUICInduction.term_forall_list_ind_inst
+    in pb, napp, u, e, wt, wu |- *.
+  all: invs e; cbn in wt, wu |- *; rtoProp.
   all: try solve [ constructor ; auto ].
   all: try solve [
     repeat constructor ;
@@ -1460,24 +1819,112 @@ Proof.
       eapply ih ; auto
     end
   ].
-  1,6,7: try solve [ constructor; unfold eq_mfixpoint in *; solve_all ].
+  all: try solve [ constructor; unfold eq_mfixpoint in *; solve_all ].
   all: try solve [ constructor; now eapply trans_cmp_global_instance ].
-  - eapply (TermEquality.eq_term_upto_univ_mkApps _ _ _ _ _ _ [_] _ [_]); simpl; eauto.
-  - destruct X1 as [Hpars [Huinst [Hctx Hret]]].
-    destruct X as [IHpars [IHctx IHret]].
-    unfold eq_branches, eq_branch in *.
-    constructor; cbn; auto. solve_all.
-    red in X0.
-    eapply trans_eq_context_gen_eq_binder_annot in Hctx.
+  1: { eapply (TermEquality.eq_term_upto_univ_mkApps _ _ _ _ _ _ [_] _ [_]);
+         simpl; [eapply IHt1; eauto|].
+       constructor; [|constructor]. eapply IHt2; eauto. }
+  2,3: constructor; unfold eq_mfixpoint in *; eapply forallb_All in wt, wu;
+    eapply All2_map; eapply All2_All_mix_left in X0; [|exact X];
+    eapply All2_All_mix_left in X0; [|exact wt];
+    eapply All2_All_mix_right in X0; [|exact wu];
+    eapply All2_impl; [exact X0|]; cbn;
+    intros x y [[hx [[ihty ihbo] [eqty [eqbo [ra na]]]]] hy];
+    rewrite /test_def in hx hy; rtoProp; repeat split; eauto.
+  2: { depelim X0; cbn in X, wt, wu |- *; try econstructor; rtoProp;
+       intuition eauto.
+    all: try solve [repeat (constructor; tas)].
+    eapply forallb_All in H2, H. eapply All2_map.
+    eapply All2_All_mix_left in a0; [|exact b0].
+    eapply All2_All_mix_left in a0; [|exact H2].
+    eapply All2_All_mix_right in a0; [|exact H].
+    eapply All2_impl; [exact a0|]; cbn. intros x y [[hx [ih e']] hy].
+    eauto. }
+  (* tCase *)
+  destruct X3 as [Hpars [Huinst [Hctx Hret]]].
+  destruct X as [IHpars [IHctx IHret]].
+  destruct X6 as [hpc hbc].
+  unfold eq_branches, eq_branch in *.
+  eapply TermEquality.eq_Case; cbn.
+  - eapply forallb_All in H6, H0. eapply All2_map.
+    eapply All2_All_mix_left in Hpars; [|exact IHpars].
+    eapply All2_All_mix_left in Hpars; [|exact H6].
+    eapply All2_All_mix_right in Hpars; [|exact H0].
+    eapply All2_impl; [exact Hpars|]; cbn. intros x y [[hx [ih e']] hy].
+    eauto.
+  - now eapply trans_cmp_case_instance.
+  - right. intros mdecl idecl hl.
+    rewrite trans_lookup_inductive_gen in hl.
+    unfold case_contexts_okb in H5, H.
+    destruct S.lookup_inductive_gen as [[mdecl' idecl']|] eqn:hl';
+      noconf hl.
+    move/andP: H5 => [hp hbs]. move/andP: H => [hp' hbs'].
+    eapply eqb_context_upto_names_spec in hp, hp'.
+    eapply forallb2_All2 in hbs, hbs'.
+    have key : forall (P : PCUICAst.term -> Type) (Γ Γ' Δ : SE.context)
+      u u',
+      eq_context_upto_names Γ Δ -> eq_context_upto_names Γ' Δ ->
+      onctx P Γ@[u] ->
+      test_context (wf_casesb Σ) Γ -> test_context (wf_casesb Σ) Γ' ->
+      (forall t t', P t -> wf_casesb Σ t -> wf_casesb Σ t' ->
+        PCUICEquality.eq_term_upto_univ_napp Σ cmp_universe cmp_sort Conv 0
+          t t' ->
+        TermEquality.eq_term_upto_univ (trans_global_env Σ) cmp_universe
+          cmp_sort Conv (trans t) (trans t')) ->
+      eq_context_gen (fun _ => PCUICEquality.eq_term_upto_univ_napp Σ
+        cmp_universe cmp_sort Conv 0) Conv Γ@[u] Γ'@[u'] ->
+      TermEquality.compare_context
+        (TermEquality.eq_term_upto_univ (trans_global_env Σ) cmp_universe
+          cmp_sort Conv)
+        (trans_local Δ@[u]) (trans_local Δ@[u']).
+    { intros P Γ Γ' Δ u0 u0' e e' onP wΓ wΓ' htr hctx.
+      eapply (trans_compare_context_upto_names
+        (fun t => P t × wf_casesb Σ t) (wf_casesb Σ)); tea.
+      - now eapply eq_context_upto_names_subst_instance'.
+      - now eapply eq_context_upto_names_subst_instance'.
+      - rewrite -(test_context_wf_casesb_subst_instance Σ u0) in wΓ.
+        eapply test_context_onctx in wΓ.
+        eapply All_mix in onP; [|exact wΓ].
+        eapply All_impl; [exact onP|]. intros d [[hb ht] [hb' ht']].
+        split; [|split; auto]. destruct (decl_body d); cbn in *; auto.
+      - rewrite -(test_context_wf_casesb_subst_instance Σ u0') in wΓ'.
+        now eapply test_context_onctx in wΓ'.
+      - intros t0 t0' [] ? ?. eauto. }
+    split.
+    { rewrite /compare_context_inst /id -trans_ind_predicate_context
+        -!trans_subst_instance_ctx.
+      eapply key; [exact hp|exact hp'|exact (X1 (PCUICAst.puinst p))|tea
+        |tea| |exact hpc].
+      intros t0 t0' ih w w' e0. eapply ih; eauto. }
+    cbn [ind_ctors trans_one_ind_body]. eapply All_map.
+    clear -key hbs hbs' hbc X2 H10 H4.
+    induction hbs in brs', hbs', hbc, X2, H10, H4 |- *; [constructor|].
+    depelim hbs'; depelim hbc; depelim X2; cbn in H10, H4; rtoProp.
+    constructor; [|eauto].
+    rewrite /compare_context_inst /id -!trans_cstr_branch_context_inst.
+    eapply eqb_context_upto_names_spec in r, i.
+    eapply key; [exact r|exact i|exact (a (PCUICAst.puinst p))|tea|tea|
+      |exact a0].
+    intros t0 t0' ih w w' e0. eapply ih; eauto.
+  - eapply IHret; eauto.
+  - eapply trans_eq_context_gen_eq_binder_annot in Hctx.
     now rewrite !map_context_trans.
-    red in X0. solve_all_one.
-    eapply trans_eq_context_gen_eq_binder_annot in a.
-    now rewrite !map_context_trans.
-  - depelim X0; cbn in X |- *; try econstructor; intuition eauto; solve_all.
-    repeat (constructor; tas).
+  - eapply IHt; eauto.
+  - eapply forallb_All in H10, H4.
+    rewrite !map_map. eapply All2_map.
+    eapply All2_All_mix_left in X5; [|exact X0].
+    eapply All2_All_mix_left in X5; [|exact H10].
+    eapply All2_All_mix_right in X5; [|exact H4].
+    eapply All2_impl; [exact X5|]; cbn.
+    intros x y [[hx [[ihc ihb] [ec eb]]] hy]. move/andP: hx => [_ hx].
+    move/andP: hy => [_ hy]. split.
+    + eapply trans_eq_context_gen_eq_binder_annot in ec.
+      now rewrite !map_context_trans.
+    + eapply ihb; eauto.
 Qed.
 
 Lemma trans_leq_term {cf} Σ ϕ T U :
+  wf_casesb Σ T -> wf_casesb Σ U ->
   PCUICEquality.leq_term Σ ϕ T U ->
   TermEquality.leq_term (trans_global_env Σ) ϕ (trans T) (trans U).
 Proof.
@@ -1498,7 +1945,8 @@ Section wtcumul.
   Reserved Notation " Σ ;;; Γ |-- t <= u " (at level 50, Γ, t, u at next level).
 
   Inductive wt_cumul `{checker_flags} (Σ : global_env_ext) (Γ : context) : term -> term -> Type :=
-  | wt_cumul_refl t u : leq_term Σ.1 (global_ext_constraints Σ) t u -> Σ ;;; Γ |-- t <= u
+  | wt_cumul_refl t u : isType Σ Γ t -> isType Σ Γ u ->
+    leq_term Σ.1 (global_ext_constraints Σ) t u -> Σ ;;; Γ |-- t <= u
   | wt_cumul_red_l t u v : wt_red1 Σ Γ t v -> Σ ;;; Γ |-- v <= u -> Σ ;;; Γ |-- t <= u
   | wt_cumul_red_r t u v : Σ ;;; Γ |-- t <= v -> wt_red1 Σ Γ u v -> Σ ;;; Γ |-- t <= u
   where " Σ ;;; Γ |-- t <= u " := (wt_cumul Σ Γ t u) : type_scope.
@@ -1510,7 +1958,7 @@ Section wtcumul.
   Proof.
     intros ht hu.
     induction 1.
-    - constructor. auto.
+    - constructor; auto.
     - pose proof (isType_red1 ht r).
       econstructor 2.
       econstructor; tea.
@@ -1527,7 +1975,7 @@ Lemma trans_cumul {cf} {Σ : PCUICEnvironment.global_env_ext} {Γ T U} {wfΣ : P
 Proof.
   induction 1.
   - constructor; auto.
-    eapply trans_leq_term in c.
+    eapply trans_leq_term in c; try now eapply isType_wf_cases.
     now rewrite -trans_global_ext_constraints.
   - destruct w as [r ht hv].
     apply trans_red1 in r; eauto. 2:destruct ht as (_ & s & hs & _); now eexists.

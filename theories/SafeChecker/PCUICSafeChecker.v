@@ -625,7 +625,10 @@ Section CheckEnv.
     typing_result (forall Σ, abstract_env_ext_rel X_ext Σ -> ∥ ws_cumul_ctx_pb_rel le Σ Γ Δ Δ' ∥) :=
     check_ws_cumul_ctx X_impl X_ext le Γ Δ Δ' wfΔ wfΔ'.
 
-  Notation eqb_term_conv X conv_pb := (eqb_term_upto_univ (abstract_env_compare_ulvl X) (abstract_env_compare_univ X) (abstract_env_compare_global_instance _ X) conv_pb).
+  Notation eqb_term_conv X conv_pb := (eqb_term_upto_univ
+    (abstract_env_compare_ulvl X) (abstract_env_compare_univ X)
+    (abstract_env_compare_global_instance _ X)
+    (abstract_env_compare_case_instance _ X) conv_pb).
 
   Program Definition check_eq_term pb X_ext t u
      (wft : forall Σ, abstract_env_ext_rel X_ext Σ -> wf_ulvls Σ t)
@@ -1466,8 +1469,10 @@ Section CheckEnv.
            syntactically the heads. *)
         check_args <- wrap_error _ X' (string_of_kername id)
           (check_compare_context Cumul X'
-            (subst_instance u (expand_lets_ctx (ind_params mdecl) (smash_context [] (cstr_args cs))))
-            (subst_instance u' (expand_lets_ctx (ind_params mdecl) (smash_context [] (cstr_args cs))))
+            (subst_instance u
+              (expand_lets_ctx (ind_params mdecl) (cstr_args cs)))
+            (subst_instance u'
+              (expand_lets_ctx (ind_params mdecl) (cstr_args cs)))
              _ _) ;;
         check_indices <- wrap_error _ X' (string_of_kername id)
           (check_leq_terms Conv X'
@@ -1538,7 +1543,6 @@ Section CheckEnv.
       eapply wf_ctx_ulvls_subst_instance; tea.
       destruct Heq_anonymous. now eapply consistent_instance_ext_wf in c.
       destruct wfΓ.
-      eapply wf_local_smash_end in a.
       eapply wf_local_expand_lets in a.
       eapply wf_local_wf_ctx_ulvls in a; tea.
       rewrite wf_ctx_ulvls_app in a. move/andP: a => [] //.
@@ -1556,7 +1560,6 @@ Section CheckEnv.
       eapply wf_ctx_ulvls_subst_instance; tea.
       destruct Heq_anonymous. now eapply consistent_instance_ext_wf in c0.
       destruct wfΓ.
-      eapply wf_local_smash_end in a.
       eapply wf_local_expand_lets in a.
       eapply wf_local_wf_ctx_ulvls in a; tea.
       rewrite wf_ctx_ulvls_app in a. move/andP: a => [] //.
@@ -1958,8 +1961,9 @@ End monad_Alli_nth_forall.
       | Some ((univs0, u), u') =>
         '(exist wfext eq) <- make_abstract_env_ext X id univs0 ;;
         checkctx <- wrap_error _ wfext (string_of_kername id)
-          (check_compare_context Cumul wfext (subst_instance u (expand_lets_ctx (ind_params mdecl) (smash_context [] indices)))
-            (subst_instance u' (expand_lets_ctx (ind_params mdecl) (smash_context [] indices)))
+          (check_compare_context Cumul wfext
+            (subst_instance u (expand_lets_ctx (ind_params mdecl) indices))
+            (subst_instance u' (expand_lets_ctx (ind_params mdecl) indices))
             _ _) ;;
         ret _
       | None => False_rect _ _
@@ -1979,7 +1983,7 @@ End monad_Alli_nth_forall.
     eapply variance_ulvls_spec in Heq_anonymous as [cu cu']; tea.
     eapply wf_ctx_ulvls_subst_instance; tea.
     now eapply consistent_instance_ext_wf in cu.
-    move/wf_local_smash_end: wfΓ.
+    move: wfΓ.
     rewrite -[_ ,,, _]app_context_nil_l app_context_assoc.
     move/wf_local_expand_lets; rewrite app_context_nil_l.
     move/wf_local_wf_ctx_ulvls. rewrite wf_ctx_ulvls_app.
@@ -1996,7 +2000,7 @@ End monad_Alli_nth_forall.
     eapply variance_ulvls_spec in Heq_anonymous as [cu cu']; tea.
     eapply wf_ctx_ulvls_subst_instance; tea.
     now eapply consistent_instance_ext_wf in cu'.
-    move/wf_local_smash_end: wfΓ.
+    move: wfΓ.
     rewrite -[_ ,,, _]app_context_nil_l app_context_assoc.
     move/wf_local_expand_lets; rewrite app_context_nil_l.
     move/wf_local_wf_ctx_ulvls. rewrite wf_ctx_ulvls_app.

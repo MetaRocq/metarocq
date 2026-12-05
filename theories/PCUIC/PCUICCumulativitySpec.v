@@ -10,27 +10,31 @@ Set Default Goal Selector "!".
 
 Implicit Types (cf : checker_flags).
 
-Definition cumul_predicate (cumul : context -> term -> term -> Type) cumul_universe Γ p p' :=
+(** [cumul_instance] compares the universe instances, see [eq_Case]. *)
+Definition cumul_predicate (cumul : context -> term -> term -> Type)
+  (cumul_instance : Instance.t -> Instance.t -> Prop) Γ p p' :=
   All2 (cumul Γ) p.(pparams) p'.(pparams) ×
-  cmp_ulvl_instance cumul_universe p.(puinst) p'.(puinst) ×
+  cumul_instance p.(puinst) p'.(puinst) ×
   eq_context_upto_names p.(pcontext) p'.(pcontext) ×
   cumul (Γ ,,, inst_case_predicate_context p) p.(preturn) p'.(preturn).
 
-Definition cumul_predicate_dep {cumul cumul_universe Γ p p'}
-  (H : cumul_predicate cumul cumul_universe Γ p p')
+Definition cumul_predicate_dep {cumul cumul_instance Γ p p'}
+  (H : cumul_predicate cumul cumul_instance Γ p p')
   (cumul' : forall Γ p p', cumul Γ p p' -> Type)
-  cumul_universe'
+  (cumul_instance' : forall u u', cumul_instance u u' -> Prop)
   :=
   let '(Hparams, (Huinst, (Heq, Hcumul))) := H in
   All2_dep (cumul' Γ) Hparams ×
-  cmp_ulvl_instance_dep cumul_universe cumul_universe' Huinst ×
+  cumul_instance' _ _ Huinst ×
   cumul' _ _ _ Hcumul.
 
-Lemma cumul_predicate_undep {cumul cumul_universe Γ p p' H cumul' cumul_universe'} :
-  @cumul_predicate cumul' cumul_universe' Γ p p' <~>
-  @cumul_predicate_dep cumul cumul_universe Γ p p' H (fun Γ p p' _ => cumul' Γ p p') (fun x y _ => cumul_universe' x y).
+Lemma cumul_predicate_undep
+  {cumul cumul_instance Γ p p' H cumul' cumul_instance'} :
+  @cumul_predicate cumul' cumul_instance' Γ p p' <~>
+  @cumul_predicate_dep cumul cumul_instance Γ p p' H
+    (fun Γ p p' _ => cumul' Γ p p') (fun x y _ => cumul_instance' x y).
 Proof.
-  cbv [cumul_predicate cumul_predicate_dep cmp_ulvl_instance cmp_ulvl_instance_dep] in *.
+  cbv [cumul_predicate cumul_predicate_dep] in *.
   split; intro; repeat destruct ?; subst; rdest; try assumption.
   all: repeat first [ assumption | toAll ].
 Qed.
@@ -132,9 +136,11 @@ Inductive cumulSpec0 {cf : checker_flags} (Σ : global_env_ext) Γ (pb : conv_pb
     Σ ;;; Γ ⊢ tLetIn na t ty u ≤s[pb] tLetIn na' t' ty' u'
 
 | cumul_Case indn : forall p p' c c' brs brs',
-    cumul_predicate (fun Γ t u => Σ ;;; Γ ⊢ t ≤s[Conv] u) (compare_ulvl Σ Conv) Γ p p' ->
+    cumul_predicate (fun Γ t u => Σ ;;; Γ ⊢ t ≤s[Conv] u)
+      (cmp_case_instance Σ (compare_ulvl Σ) indn) Γ p p' ->
     Σ ;;; Γ ⊢ c ≤s[Conv] c' ->
     cumul_branches (fun Γ t u => Σ ;;; Γ ⊢ t ≤s[Conv] u) Γ p brs brs' ->
+    eq_case_contexts (eq_term Σ Σ) p p' brs brs' ->
     Σ ;;; Γ ⊢ tCase indn p c brs ≤s[pb] tCase indn p' c' brs'
 
 | cumul_Proj : forall p c c',
@@ -379,14 +385,17 @@ Lemma cumulSpec0_rect :
 
     (forall (Γ : context) (pb : conv_pb) (indn : case_info) (p p' : predicate term)
             (c c' : term) (brs brs' : list (branch term))
-            (Hp : cumul_predicate (fun Γ => cumulSpec0 Σ Γ Conv) (compare_ulvl Σ Conv) Γ p p')
+            (Hp : cumul_predicate (fun Γ => cumulSpec0 Σ Γ Conv)
+              (cmp_case_instance Σ (compare_ulvl Σ) indn) Γ p p')
             (_ : cumul_predicate_dep Hp (fun Γ => P cf Σ Γ Conv) (fun l l' _ => True))
             (Hc : cumulSpec0 Σ Γ Conv c c') (_ : P cf Σ Γ Conv c c' Hc)
             (Hbody : cumul_branches (fun Γ => cumulSpec0 Σ Γ Conv) Γ p brs brs')
             (_ : All2_dep
-                   (fun br br' Hc => P cf Σ (Γ,,, inst_case_branch_context p br) Conv (bbody br) (bbody br') (snd Hc)) Hbody),
+                   (fun br br' Hc => P cf Σ (Γ,,, inst_case_branch_context p br)
+                      Conv (bbody br) (bbody br') (snd Hc)) Hbody)
+            (Hctxs : eq_case_contexts (eq_term Σ Σ) p p' brs brs'),
         P cf Σ Γ pb (tCase indn p c brs) (tCase indn p' c' brs')
-          (cumul_Case _ _ _ _ _ _ _ _ _ _ Hp Hc Hbody)) ->
+          (cumul_Case _ _ _ _ _ _ _ _ _ _ Hp Hc Hbody Hctxs)) ->
 
     (forall (Γ : context) (pb : conv_pb)
             (p : projection) (c c' : term)
@@ -488,8 +497,7 @@ Proof.
       repeat split ; eauto.
       * revert c0. generalize (pparams p), (pparams p').
         fix aux' 3; destruct c0; constructor; auto.
-      * apply Forall2_dep_from_nth_error; intros; exact I.
-    + revert brs brs' c1.
+    + clear c0 e. revert brs brs' c1.
       fix aux' 3; destruct c1; constructor; intuition auto.
   - eapply X17 ; eauto.
   - eapply X18 ; eauto.
@@ -653,14 +661,18 @@ Lemma convSpec0_ind_all :
 
       (forall (Γ : context) (indn : case_info) (p p' : predicate term)
               (c c' : term) (brs brs' : list (branch term))
-              (Hp : cumul_predicate (fun Γ => cumulSpec0 Σ Γ Conv) (compare_ulvl Σ Conv) Γ p p')
+              (Hp : cumul_predicate (fun Γ => cumulSpec0 Σ Γ Conv)
+              (cmp_case_instance Σ (compare_ulvl Σ) indn) Γ p p')
               (_ : cumul_predicate_dep Hp (fun Γ => P cf Σ Γ Conv) (fun l l' _ => True))
               (Hc : cumulSpec0 Σ Γ Conv c c') (_ : P cf Σ Γ Conv c c' Hc)
               (Hbody : cumul_branches (fun Γ => cumulSpec0 Σ Γ Conv) Γ p brs brs')
               (_ : All2_dep
-                     (fun br br' Hc => P cf Σ (Γ,,, inst_case_branch_context p br) Conv (bbody br) (bbody br') (snd Hc)) Hbody),
+                     (fun br br' Hc =>
+                        P cf Σ (Γ,,, inst_case_branch_context p br) Conv
+                          (bbody br) (bbody br') (snd Hc)) Hbody)
+            (Hctxs : eq_case_contexts (eq_term Σ Σ) p p' brs brs'),
           P cf Σ Γ Conv (tCase indn p c brs) (tCase indn p' c' brs')
-            (cumul_Case _ _ _ _ _ _ _ _ _ _ Hp Hc Hbody)) ->
+            (cumul_Case _ _ _ _ _ _ _ _ _ _ Hp Hc Hbody Hctxs)) ->
 
        (forall (Γ : context)
                (p : projection) (c c' : term)

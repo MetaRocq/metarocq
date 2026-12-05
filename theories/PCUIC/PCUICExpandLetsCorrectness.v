@@ -142,16 +142,66 @@ Proof.
   cbn. rewrite smash_context_length //.
 Qed.
 
+Lemma pcontext_trans_length p :
+  #|pcontext (trans_predicate p)| = context_assumptions (pcontext p).
+Proof.
+  rewrite /trans_predicate.
+  elim: is_assumption_context_spec => ass.
+  rewrite assumption_context_assumptions //.
+  cbn. rewrite smash_context_length //.
+Qed.
+
+Lemma trans_predicate_pparams p : pparams (trans_predicate p) = pparams p.
+Proof. rewrite /trans_predicate. now case: is_assumption_context. Qed.
+
+Lemma trans_predicate_puinst p : puinst (trans_predicate p) = puinst p.
+Proof. rewrite /trans_predicate. now case: is_assumption_context. Qed.
+
+Lemma trans_predicate_pcontext p :
+  pcontext (trans_predicate p) = smash_context [] (pcontext p).
+Proof.
+  rewrite /trans_predicate.
+  elim: is_assumption_context_spec => isass.
+  rewrite smash_assumption_context //.
+  now cbn.
+Qed.
+
+Lemma trans_predicate_preturn p :
+  preturn (trans_predicate p) =
+  expand_lets (subst_context (List.rev (pparams p)) 0 (pcontext p)@[puinst p])
+    (preturn p).
+Proof.
+  rewrite /trans_predicate.
+  elim: is_assumption_context_spec => isass.
+  { rewrite expand_lets_assumption_context //.
+    now eapply assumption_context_subst_context,
+      assumption_context_subst_instance. }
+  now cbn -[expand_lets].
+Qed.
+
 Lemma trans_on_free_vars P t :
   on_free_vars P t -> on_free_vars P (trans t).
 Proof.
   revert P t. eapply term_on_free_vars_ind; cbn; auto;
     lazymatch goal with |- context [case_info] => idtac | _ => solve_all end.
-  - intros; rtoProp; intuition auto.
+  - intros; rewrite trans_predicate_pparams trans_predicate_pcontext.
+    rewrite trans_predicate_preturn /=.
+    rtoProp; intuition auto.
     * solve_all.
-    * now rewrite map_context_length.
+    * len. eapply on_free_vars_expand_lets_k. now len.
+      eapply on_free_vars_ctx_subst_context0.
+      rewrite !plengths.
+      eapply All_fold_closed_on_free_vars_ctx in X1.
+      rewrite -> closedP_shiftnP in X1.
+      rewrite /id. rewrite on_free_vars_ctx_subst_instance.
+      eapply on_free_vars_ctx_impl; tea.
+      { unfold shiftnP. intros i. rewrite orb_false_r.
+        move/Nat.ltb_lt => hlt. now apply/orP; left; eapply Nat.ltb_lt. }
+      solve_all.
+      rewrite !plengths. now apply H1.
     * rewrite length_map.
       rewrite test_context_k_closed_on_free_vars_ctx.
+      rewrite on_free_vars_ctx_smash //.
       now eapply All_fold_closed_on_free_vars_ctx.
     * eapply All_forallb, All_map, All_map, All_impl; tea; cbv beta.
       intros br [hctx ihctx hb ihb]. len.
@@ -220,9 +270,27 @@ Proof.
   apply: term_on_free_vars_ind; simpl; intros; try congruence.
   - f_equal. rewrite !map_map_compose. solve_all.
   - f_equal; auto.
-    rewrite /T.map_predicate_k /id /PCUICAst.map_predicate /= /=.
+    rewrite /trans_predicate /=.
+    elim: is_assumption_context_spec => isass.
+    { rewrite /T.map_predicate_k /id /PCUICAst.map_predicate /= /=.
+      f_equal. autorewrite with map; solve_all.
+      rewrite map_context_length. solve_all. }
+    rewrite /T.map_predicate_k /id /=.
     f_equal. autorewrite with map; solve_all.
-    rewrite map_context_length. solve_all.
+    len. rewrite (Nat.add_comm (context_assumptions _) k).
+    rewrite H1.
+    relativize (context_assumptions _).
+    erewrite <- expand_lets_lift. 2:len. 2:reflexivity.
+    rewrite !plengths.
+    f_equal.
+    rewrite distr_lift_subst_context.
+    rewrite !plengths. f_equal.
+    rewrite map_rev. f_equal. solve_all.
+    rewrite PCUICClosed.closed_ctx_lift //.
+    rewrite closedn_ctx_on_free_vars.
+    rewrite on_free_vars_ctx_subst_instance.
+    eapply on_free_vars_ctx_trans. eapply on_free_vars_ctx_impl; tea.
+    intros i. eapply closedP_mon. lia.
     rewrite !map_map_compose.
     eapply All_map_eq, All_impl; tea; cbv beta => [br [hbctx ihbctx hb ihb]].
     rewrite /trans_branch /T.map_branch_k.
@@ -406,12 +474,33 @@ Proof.
   - rewrite H0 // H2 // H4 //.
   - rewrite H0 // H2 //.
   - f_equal; trivial.
-    rewrite /= /id /T.map_predicate_k /map_predicate_k /map_predicate /=.
-    f_equal; solve_all.
-    * rewrite b //. solve_all.
-    * rewrite H1 //. solve_all. now rewrite map_context_length.
-    * rewrite H3 //.
-    * rewrite /trans_branch; rewrite !map_map_compose.
+    + rewrite /trans_predicate /=.
+      elim: is_assumption_context_spec => isass.
+      { rewrite /= /id /T.map_predicate_k /map_predicate_k /map_predicate /=.
+        f_equal; solve_all.
+        * rewrite b //. solve_all.
+        * rewrite H1 //. solve_all. now rewrite map_context_length. }
+      rewrite /= /id /T.map_predicate_k /map_predicate_k /=.
+      f_equal; solve_all.
+      * rewrite b //. solve_all.
+      * len => /=. rewrite H1 //. solve_all.
+        replace (context_assumptions (pcontext pred)) with
+          (context_assumptions ((subst_context
+            (List.rev (map trans (pparams pred))) 0
+            (map_context trans (pcontext pred))@[puinst pred]))).
+        2:now len.
+        relativize (#|S.pcontext pred|).
+        erewrite <- expand_lets_subst_comm. f_equal. 2:now len.
+        rewrite subst_context_subst_context. f_equal.
+        rewrite map_rev; f_equal. solve_all. rewrite b //. solve_all. len.
+        rewrite PCUICSpine.closed_ctx_subst //.
+        eapply on_free_vars_ctx_trans in H.
+        rewrite closedn_ctx_on_free_vars.
+        rewrite on_free_vars_ctx_subst_instance.
+        eapply on_free_vars_ctx_impl; tea.
+        intros. eapply closedP_mon; tea. lia.
+    + rewrite H3 //.
+    + rewrite /trans_branch; rewrite !map_map_compose.
       eapply All_map_eq, All_impl; tea; cbv beta; intros.
       destruct X3 as [hctx ihctx hb ihb].
       rewrite /T.map_branch_k /=.
@@ -480,7 +569,19 @@ Proof.
     apply All_map_eq. solve_all.
   - red in X, X0.
     f_equal.
-    + rewrite /map_predicate /=. f_equal. solve_all. solve_all.
+    + rewrite /trans_predicate /=.
+      case: is_assumption_context.
+      { rewrite /map_predicate /=. f_equal. solve_all. solve_all. }
+      destruct X as [? [? ?]].
+      rewrite /map_predicate /=. f_equal. solve_all.
+      rewrite PCUICUnivSubstitutionConv.subst_instance_expand_lets e.
+      rewrite PCUICUnivSubstitutionConv.subst_instance_subst_context.
+      f_equal. f_equal. rewrite [_@[u]]map_rev. f_equal. solve_all.
+      rewrite /id [_@[u]] map_map_compose.
+      setoid_rewrite compose_map_decl.
+      setoid_rewrite PCUICUnivSubstitutionConv.subst_instance_two.
+      rewrite [_@[_]]map_map_compose.
+      rewrite map_map_compose. solve_all.
     + solve_all.
     + rewrite !map_map_compose. eapply All_map_eq, All_impl; tea; cbv beta.
       intros ? []. rewrite /trans_branch /= /map_branch /= /id.
@@ -522,8 +623,10 @@ Proof.
 Qed.
 
 Lemma trans_ind_type mdecl i idecl:
-  trans (SE.ind_type idecl) =
-  ind_type (trans_one_ind_body mdecl i idecl).
+  ind_type (trans_one_ind_body mdecl i idecl) =
+  it_mkProd_or_LetIn (trans_local (ind_params mdecl))
+    (it_mkProd_or_LetIn (smash_context [] (trans_local (ind_indices idecl)))
+      (tUniv (ind_univ idecl))).
 Proof.
   reflexivity.
 Qed.
@@ -1106,6 +1209,27 @@ Proof.
     rewrite smash_context_acc (smash_context_acc _ [_]). constructor; auto.
 Qed.
 
+(** The names of a smashed context only depend on the names and kinds of
+    its declarations. *)
+Lemma map_decl_name_smash_trans Γ :
+  map decl_name (smash_context [] (trans_local Γ)) =
+  map decl_name (smash_context [] Γ).
+Proof.
+  induction Γ as [|[na [b|] ty] Γ IH]; cbn; auto.
+  rewrite smash_context_acc (smash_context_acc _ [_]) !map_app /=.
+  now f_equal.
+Qed.
+
+Lemma map_decl_name_smash_fold_context_k f Γ :
+  map decl_name (smash_context [] (fold_context_k f Γ)) =
+  map decl_name (smash_context [] Γ).
+Proof.
+  induction Γ as [|[na [b|] ty] Γ IH]; rewrite ?fold_context_k_snoc0;
+    cbn; auto.
+  rewrite smash_context_acc (smash_context_acc _ [_]) !map_app /=.
+  now f_equal.
+Qed.
+
 Lemma trans_assumption_context Γ : assumption_context Γ <-> assumption_context (trans_local Γ).
 Proof.
   induction Γ; cbn; auto. reflexivity.
@@ -1221,22 +1345,46 @@ Proof.
   now rewrite /to_extended_list_k trans_reln.
 Qed.
 
+Lemma map_expand_lets_to_extended_list_k_above Γ Δ :
+  map (expand_lets Γ) (to_extended_list_k Δ #|Γ|) =
+  to_extended_list_k Δ (context_assumptions Γ).
+Proof.
+  unfold to_extended_list_k.
+  rewrite -(Nat.add_0_r #|Γ|).
+  rewrite reln_lift.
+  rewrite map_map_compose.
+  setoid_rewrite expand_lets_lift_cancel.
+  rewrite -reln_lift Nat.add_0_r //.
+Qed.
+
 Lemma trans_ind_predicate_context ci mdecl idecl :
   is_closed_context (ind_params mdecl) ->
   on_free_vars_ctx (shiftnP #|ind_params mdecl| xpred0) (ind_indices idecl) ->
-  trans_local (PCUICCases.ind_predicate_context ci mdecl idecl) =
+  smash_context []
+    (trans_local (PCUICCases.ind_predicate_context ci mdecl idecl)) =
   (ind_predicate_context ci (trans_minductive_body mdecl)
       (trans_one_ind_body mdecl (inductive_ind ci) idecl)).
 Proof.
   move=> clpars clindices.
   rewrite /ind_predicate_context /=.
-  rewrite /trans_decl /=. f_equal.
-  f_equal. rewrite trans_mkApps /=. f_equal.
-  rewrite trans_to_extended_list trans_local_app /to_extended_list.
-  f_equal. f_equal.
-  now rewrite (trans_smash_context xpred0).
-  now rewrite (trans_expand_lets_ctx xpred0 (shiftnP #|ind_params mdecl| xpred0)).
-  now rewrite (trans_expand_lets_ctx xpred0 (shiftnP #|ind_params mdecl| xpred0)).
+  rewrite [trans_local (expand_lets_ctx _ _)](trans_expand_lets_ctx xpred0
+    (shiftnP #|ind_params mdecl| xpred0)) //.
+  rewrite smash_context_acc.
+  rewrite (expand_lets_smash_context _ []) /= expand_lets_k_ctx_nil /=.
+  f_equal.
+  rewrite /map_decl /=. f_equal.
+  rewrite trans_mkApps /= trans_to_extended_list trans_local_app.
+  rewrite (trans_smash_context xpred0) //.
+  rewrite [trans_local (expand_lets_ctx _ _)](trans_expand_lets_ctx xpred0
+    (shiftnP #|ind_params mdecl| xpred0)) //.
+  set (E := expand_lets_ctx _ _).
+  change (subst0 (extended_subst E 0) (lift (context_assumptions E) #|E| ?t))
+    with (expand_lets E t).
+  rewrite expand_lets_mkApps /=. f_equal.
+  rewrite /to_extended_list !to_extended_list_k_app map_app.
+  rewrite map_expand_lets_to_extended_list.
+  rewrite !Nat.add_0_r map_expand_lets_to_extended_list_k_above.
+  now rewrite smash_context_length.
 Qed.
 
 Lemma trans_ind_predicate_context_eq p ci mdecl idecl :
@@ -1247,13 +1395,15 @@ Lemma trans_ind_predicate_context_eq p ci mdecl idecl :
   All2
     (λ (x : binder_annot name) (y : context_decl),
        eq_binder_annot x (decl_name y))
-    (map decl_name (trans_local (PCUICAst.pcontext p)))
+    (map decl_name (smash_context [] (trans_local (PCUICAst.pcontext p))))
     (ind_predicate_context ci (trans_minductive_body mdecl)
        (trans_one_ind_body mdecl (inductive_ind ci) idecl)).
 Proof.
   move=> clpars clindices.
   rewrite -trans_ind_predicate_context //.
-  intros. eapply All2_map, All2_map_left.
+  intros X. eapply PCUICEquality.trans_eq_context_upto_names in X.
+  eapply eq_context_upto_names_smash_context in X.
+  eapply All2_map_left.
   solve_all.
   destruct X; cbn; subst; auto.
 Qed.
@@ -1409,35 +1559,83 @@ Proof.
   eapply (PCUICClosedTyp.declared_minductive_closed (proj1 decli)).
 Qed.
 
+Lemma trans_case_predicate_context_inst {cf}
+  {Σ : PCUICEnvironment.global_env_ext} {wfΣ : PCUICTyping.wf Σ}
+  {Γ ci mdecl idecl p} :
+  S.declared_inductive Σ ci mdecl idecl ->
+  let parctx := (PCUICEnvironment.ind_params mdecl)@[PCUICAst.puinst p] in
+  PCUICSpine.spine_subst Σ Γ (PCUICAst.pparams p)
+      (List.rev (PCUICAst.pparams p))
+      (PCUICEnvironment.smash_context [] parctx) ->
+  eq_context_upto_names p.(pcontext)
+    (PCUICCases.ind_predicate_context ci mdecl idecl) ->
+  let p' := map_predicate id trans trans trans_local p in
+  trans_local (PCUICCases.case_predicate_context ci mdecl idecl p) =
+  subst_context (List.rev (pparams p')) 0 (pcontext p')@[puinst p'].
+Proof.
+  intros decli parctx sp eqp p'.
+  rewrite (inst_case_predicate_context_eq eqp).
+  rewrite /inst_case_predicate_context /inst_case_context /p' /=.
+  rewrite [trans_local (subst_context _ _ _)](trans_subst_context
+    (shiftnP (context_assumptions (ind_params mdecl)) xpred0)
+    (shiftnP #|Γ| xpred0)).
+  { rewrite on_free_vars_ctx_subst_instance.
+    eapply (alpha_eq_on_free_vars_ctx
+      (Γ := ind_predicate_context ci mdecl idecl)).
+    now symmetry.
+    rewrite -closedP_shiftnP.
+    eapply (on_free_vars_ind_predicate_context decli). }
+  { now eapply inst_subslet, subslet_open in sp. }
+  now rewrite map_rev trans_subst_instance_ctx.
+Qed.
+
 Lemma trans_case_predicate_context {cf} {Σ : PCUICEnvironment.global_env_ext}
   {wfΣ : PCUICTyping.wf Σ} {Γ ci mdecl idecl p} :
   S.declared_inductive Σ ci mdecl idecl ->
-  S.consistent_instance_ext Σ (PCUICEnvironment.ind_ulvls mdecl) (PCUICAst.puinst p) →
+  S.consistent_instance_ext Σ (PCUICEnvironment.ind_ulvls mdecl)
+    (PCUICAst.puinst p) →
   let parctx := (PCUICEnvironment.ind_params mdecl)@[PCUICAst.puinst p] in
   PCUICSpine.spine_subst Σ Γ (PCUICAst.pparams p)
       (List.rev (PCUICAst.pparams p))
       (PCUICEnvironment.smash_context [] parctx) ->
   wf_predicate mdecl idecl p ->
+  eq_context_upto_names p.(pcontext)
+    (PCUICCases.ind_predicate_context ci mdecl idecl) ->
   let p' := map_predicate id trans trans trans_local p in
-  (case_predicate_context ci (trans_minductive_body mdecl) (trans_one_ind_body mdecl (inductive_ind ci) idecl) p') =
-  (trans_local (PCUICCases.case_predicate_context ci mdecl idecl p)).
+  case_predicate_context ci (trans_minductive_body mdecl)
+    (trans_one_ind_body mdecl (inductive_ind ci) idecl) (trans_predicate p') =
+  smash_context []
+    (trans_local (PCUICCases.case_predicate_context ci mdecl idecl p)).
 Proof.
-  intros.
-  rewrite /case_predicate_context /PCUICCases.case_predicate_context.
-  rewrite /case_predicate_context_gen /PCUICCases.case_predicate_context_gen.
-  rewrite /trans_local map_map2 map2_trans.
-  rewrite -PCUICUnivSubstitutionConv.map2_map_r. f_equal.
-  rewrite /p' /=. now rewrite forget_types_map_context.
-  rewrite /pre_case_predicate_context_gen /inst_case_context.
-  rewrite /PCUICCases.pre_case_predicate_context_gen /PCUICCases.inst_case_context.
-  rewrite [map _ _](trans_subst_context (shiftnP (context_assumptions mdecl.(ind_params)) xpred0)
+  intros decli cons parctx sp wfp eqp p'.
+  have clpars : is_closed_context (ind_params mdecl).
+  { eapply closed_ctx_is_closed_context, declared_inductive_closed_params;
+      tea. }
+  have clind : on_free_vars_ctx (shiftnP #|ind_params mdecl| xpred0)
+    (ind_indices idecl).
+  { epose proof (declared_inductive_closed_indices _ _ _ decli).
+    now eapply closedn_ctx_on_free_vars in H. }
+  rewrite (inst_case_predicate_context_eq eqp).
+  rewrite (inst_case_predicate_context_eq (p := trans_predicate p')).
+  { rewrite trans_predicate_pcontext /p' /= -trans_ind_predicate_context //.
+    now eapply eq_context_upto_names_smash_context,
+      trans_eq_context_upto_names. }
+  rewrite /inst_case_predicate_context /inst_case_context.
+  rewrite trans_predicate_pparams trans_predicate_puinst
+    trans_predicate_pcontext /p' /=.
+  rewrite [trans_local (subst_context _ _ _)](trans_subst_context
+    (shiftnP (context_assumptions (ind_params mdecl)) xpred0)
     (shiftnP #|Γ| xpred0)).
-  rewrite -closedP_shiftnP on_free_vars_ctx_subst_instance.
-  eapply (on_free_vars_ind_predicate_context H).
-  now eapply inst_subslet, subslet_open in X.
-  rewrite map_rev. f_equal.
-  rewrite trans_subst_instance_ctx.
-  rewrite trans_ind_predicate_context; pcuic.
+  { rewrite on_free_vars_ctx_subst_instance.
+    eapply (alpha_eq_on_free_vars_ctx
+      (Γ := ind_predicate_context ci mdecl idecl)).
+    now symmetry.
+    rewrite -closedP_shiftnP.
+    eapply (on_free_vars_ind_predicate_context decli). }
+  { now eapply inst_subslet, subslet_open in sp. }
+  rewrite map_rev trans_subst_instance_ctx /id.
+  rewrite (PCUICUnivSubstitutionConv.subst_instance_smash _ _ []) /=.
+  now rewrite PCUICContexts.smash_context_subst_empty.
 Qed.
 
 Lemma OnOne2All2i_OnOne2All {A B : Type} (l1 l2 : list A) (l3 : list B)
@@ -2029,48 +2227,120 @@ Proof.
   - destruct wt as []; eapply red_letin; eauto.
   - eapply wt_inv in wt as [hpars [mdecl [idecl []]]].
     eapply OnOne2_All_mix_left in X; tea.
-    relativize (map_predicate id _ _ _ (set_pparams _ _)).
-    eapply red_case. 5:reflexivity. all:try reflexivity.
-    cbn.
-    eapply OnOne2_All2. eapply OnOne2_map.
-    2:intros x y h; exact h. 2:reflexivity.
-    eapply OnOne2_All_OnOne2; tea. cbv beta.
-    intros x y wtt [[r IH] wt]. specialize (IH wt).
-    red. apply IH.
-    rewrite /trans_branch. cbn.
-    eapply All2_map. cbn. eapply All2_map, All_All2_refl.
-    eapply All2i_nth_hyp in a0.
-    eapply All2i_All_right; tea. cbv beta. clear a0.
-    intros ctor cdecl br [hnth [wfbr eqbctx wfbctx eqinst wtb]].
+    have hpars' : All2 (red (trans_global_env Σ.1) (trans_local Γ))
+      (map trans (pparams p)) (map trans params').
+    { eapply OnOne2_All2. eapply OnOne2_map.
+      2:intros x y h; exact h. 2:reflexivity.
+      eapply OnOne2_All_OnOne2; tea. cbv beta.
+      intros x y wtt [[r IH] wt]. specialize (IH wt).
+      red. apply IH. }
+    have hbrs : @red_brs (trans_global_env Σ.1)
+      (map_predicate id trans trans (map_context trans) p) (trans_local Γ)
+      (map (trans_branch (map_predicate id trans trans (map_context trans) p))
+        (map (map_branch trans (map_context trans)) brs))
+      (map (trans_branch (map_predicate id trans trans (map_context trans)
+          (set_pparams p params')))
+        (map (map_branch trans (map_context trans)) brs)).
+    {
+      rewrite /trans_branch. cbn.
+      eapply All2_map. cbn. eapply All2_map, All_All2_refl.
+      eapply All2i_nth_hyp in a0.
+      eapply All2i_All_right; tea. cbv beta. clear a0.
+      intros ctor cdecl br [hnth [wfbr eqbctx wfbctx eqinst wtb]].
+      elim: is_assumption_context_spec => isass.
+      { split => //. }
+      split => //. cbn [bcontext bbody map_branch]. rewrite /id.
+      rewrite (subst_instance_smash _ _ []) /=.
+      eapply (red_expand_lets_ctx (cf := cf' cf) (Σ := trans_global Σ)
+        (Γ' := (trans_local (smash_context [] (ind_params mdecl))@[puinst p]))
+        (Γ'' :=
+          (trans_local (smash_context [] (ind_params mdecl))@[puinst p]))).
+      *  eapply alpha_eq_on_free_vars_ctx.
+        eapply All2_app; [|reflexivity].
+        eapply alpha_eq_subst_instance.
+        eapply alpha_eq_trans. symmetry. exact eqbctx.
+        rewrite - !trans_subst_instance_ctx -!trans_local_app.
+        rewrite -[_ ++ _]trans_local_app.
+        eapply trans_is_closed_context.
+        have declc : declared_constructor Σ (ci, ctor) mdecl idecl cdecl.
+        { split; tea. }
+        eapply (is_closed_context_cstr_branch_context declc).
+        destruct w2 as [? ? % typing_closed_ctx]; eauto.
+      * eapply alpha_eq_on_free_vars_ctx.
+        eapply All2_app; [|reflexivity].
+        eapply alpha_eq_subst_instance.
+        eapply alpha_eq_trans. symmetry. exact eqbctx.
+        rewrite - !trans_subst_instance_ctx -!trans_local_app.
+        rewrite -[_ ++ _]trans_local_app.
+        eapply trans_is_closed_context.
+        have declc : declared_constructor Σ (ci, ctor) mdecl idecl cdecl.
+        { split; tea. }
+        eapply (is_closed_context_cstr_branch_context declc).
+        destruct w2 as [? ? % typing_closed_ctx]; eauto.
+      * rewrite -map_rev.
+        eapply trans_untyped_subslet.
+        { rewrite subst_instance_smash. eapply wf_local_smash_end.
+          eapply wf_local_ind_params_weaken; tea. exact d. exact w2. }
+        { solve_all. }
+        rewrite subst_instance_smash.
+        eapply subslet_untyped_subslet; exact s.
+      * rewrite -map_rev.
+        eapply trans_untyped_subslet.
+        { rewrite subst_instance_smash. eapply wf_local_smash_end.
+          eapply wf_local_ind_params_weaken; tea. exact d. exact w2. }
+        { solve_all.
+          eapply spine_subst_wt_terms in s.
+          solve_all. eapply OnOne2_impl_All_r; tea.
+          2:solve_all. cbv beta; intros x y wtx [[Hr _]].
+          eapply wt_red; tea. }
+        eapply untyped_subslet_length.
+        rewrite subst_instance_smash. exact s. len.
+        eapply (OnOne2_length X).
+        pcuic.
+      * eapply All2_rev. eapply All2_map.
+        eapply OnOne2_All_All2; tea; cbv beta.
+        intros x y wtx [[r Hr] wt].
+        specialize (Hr wt).
+        destruct wtx. eapply into_closed_red => //.
+        eapply typing_closed_ctx in t; tea.
+        now eapply trans_is_closed_context.
+        eapply trans_on_free_vars. len.
+        now eapply subject_is_open_term in t.
+        intros x []. eapply into_closed_red. reflexivity.
+        eapply typing_closed_ctx in t. now eapply trans_is_closed_context. auto.
+        eapply subject_is_open_term in t. eapply trans_on_free_vars. now len.
+      * len. destruct wtb. cbn in t.
+        eapply subject_is_open_term in t.
+        len in t. rewrite (case_branch_context_length wfbr) in t.
+        now eapply trans_on_free_vars.
+    }
+    set (P := map_predicate id trans trans (map_context trans) p) in *.
+    rewrite {1 2}/trans_predicate /=.
     elim: is_assumption_context_spec => isass.
-    { split => //. }
-    split => //. cbn [bcontext bbody map_branch]. rewrite /id.
+    { exact (red_case (p := P) (pret' := trans (preturn p)) (c' := trans c)
+        hpars' (refl_red _ _ _) (refl_red _ _ _) hbrs). }
+    (* The return clause expands the lets of its context, which depends on
+       the parameters. *)
+    refine (red_case (p := {| pparams := map trans (pparams p);
+      puinst := puinst p;
+      pcontext := smash_context [] (map_context trans (pcontext p));
+      preturn := expand_lets
+        (subst_context (List.rev (map trans (pparams p))) 0
+          (map_context trans (pcontext p))@[puinst p]) (trans (preturn p)) |})
+      (c' := trans c) hpars' _ (refl_red _ _ _) hbrs).
+    rewrite /inst_case_predicate_context /inst_case_context /= /id.
     rewrite (subst_instance_smash _ _ []) /=.
     eapply (red_expand_lets_ctx (cf := cf' cf) (Σ := trans_global Σ)
       (Γ' := (trans_local (smash_context [] (ind_params mdecl))@[puinst p]))
       (Γ'' := (trans_local (smash_context [] (ind_params mdecl))@[puinst p]))).
-    *  eapply alpha_eq_on_free_vars_ctx.
-      eapply All2_app; [|reflexivity].
-      eapply alpha_eq_subst_instance.
-      eapply alpha_eq_trans. symmetry. exact eqbctx.
-      rewrite - !trans_subst_instance_ctx -!trans_local_app.
-      rewrite -[_ ++ _]trans_local_app.
-      eapply trans_is_closed_context.
-      have declc : declared_constructor Σ (ci, ctor) mdecl idecl cdecl.
-      { split; tea. }
-      eapply (is_closed_context_cstr_branch_context declc).
-      destruct w2 as [? ? % typing_closed_ctx]; eauto.
-    * eapply alpha_eq_on_free_vars_ctx.
-      eapply All2_app; [|reflexivity].
-      eapply alpha_eq_subst_instance.
-      eapply alpha_eq_trans. symmetry. exact eqbctx.
-      rewrite - !trans_subst_instance_ctx -!trans_local_app.
-      rewrite -[_ ++ _]trans_local_app.
-      eapply trans_is_closed_context.
-      have declc : declared_constructor Σ (ci, ctor) mdecl idecl cdecl.
-      { split; tea. }
-      eapply (is_closed_context_cstr_branch_context declc).
-      destruct w2 as [? ? % typing_closed_ctx]; eauto.
+    1-2: change (map_context trans (pcontext p)) with
+        (trans_local (pcontext p));
+      rewrite -!trans_subst_instance_ctx -!trans_local_app;
+      eapply trans_is_closed_context; eapply wf_local_closed_context;
+      rewrite subst_instance_smash /=;
+      eapply All_local_env_app; [|exact w0];
+      eapply wf_local_smash_end;
+      eapply wf_local_ind_params_weaken; tea; [exact d|exact w2].
     * rewrite -map_rev.
       eapply trans_untyped_subslet.
       { rewrite subst_instance_smash. eapply wf_local_smash_end.
@@ -2103,24 +2373,43 @@ Proof.
       intros x []. eapply into_closed_red. reflexivity.
       eapply typing_closed_ctx in t. now eapply trans_is_closed_context. auto.
       eapply subject_is_open_term in t. eapply trans_on_free_vars. now len.
-    * len. destruct wtb. cbn in t.
+    * len. destruct w1 as [? t].
       eapply subject_is_open_term in t.
-      len in t. rewrite (case_branch_context_length wfbr) in t.
+      len in t. rewrite (case_predicate_context_length w) in t.
       now eapply trans_on_free_vars.
-  - eapply wt_inv in wt as [hpars [mdecl [idecl []]]].
-    eapply red_case_p.
+  - pose proof (wt_on_free_vars wt). inv_on_free_vars.
+    eapply wt_inv in wt as [hpars [mdecl [idecl []]]].
     symmetry in a. rewrite (inst_case_predicate_context_eq a) in w1.
     specialize (IHX w1).
-    rewrite -(inst_case_predicate_context_eq a) in IHX.
-    eapply alpha_eq_trans in a.
-    rewrite trans_ind_predicate_context in a.
-    { eapply closed_ctx_is_closed_context, declared_inductive_closed_params; tea. }
-    { epose proof (declared_inductive_closed_indices _ _ _ d).
-      now eapply closedn_ctx_on_free_vars in H. }
-    set (p' := map_predicate id trans _ _ p).
-    rewrite -(inst_case_predicate_context_eq (p:=p') a).
-    rewrite (trans_case_predicate_context d c0 s w).
-    now rewrite -trans_local_app.
+    have onctx : on_free_vars_ctx (closedP #|pparams p| xpredT) (pcontext p).
+    { now rewrite -test_context_k_closed_on_free_vars_ctx. }
+    rewrite trans_local_app /inst_case_predicate_context /inst_case_context
+      in IHX.
+    rewrite (trans_subst_context (closedP #|pparams p| xpredT)
+      (shiftnP #|Γ| xpred0)) in IHX.
+    { now rewrite on_free_vars_ctx_subst_instance. }
+    { rewrite /on_free_vars_terms forallb_rev. solve_all. }
+    rewrite map_rev trans_subst_instance_ctx in IHX.
+    rewrite {1 2}/trans_predicate /=.
+    elim: is_assumption_context_spec => isass.
+    { now eapply red_case_p. }
+    (* The return clause expands the lets of its context. *)
+    eapply red_case_p.
+    rewrite /inst_case_predicate_context /inst_case_context /= /id.
+    rewrite (subst_instance_smash _ _ []) -(smash_context_subst []) /=.
+    rewrite subst_context_nil.
+    eapply (red_expand_lets (cf := cf' cf) (trans_global Σ)).
+    eapply into_closed_red => //.
+    { rewrite -trans_subst_instance_ctx -map_rev.
+      rewrite -(trans_subst_context (closedP #|pparams p| xpredT)
+        (shiftnP #|Γ| xpred0)).
+      { now rewrite on_free_vars_ctx_subst_instance. }
+      { rewrite /on_free_vars_terms forallb_rev. solve_all. }
+      rewrite -trans_local_app.
+      eapply trans_is_closed_context.
+      destruct w1 as [? wt]. now eapply typing_closed_ctx in wt. }
+    { eapply trans_on_free_vars. len.
+      now rewrite -shiftnP_add. }
 
   - eapply wt_inv in wt as [hpars [mdecl [idecl []]]].
     eapply red_case_c; eauto.
@@ -2139,6 +2428,8 @@ Proof.
     rewrite -{1}(PCUICCasesContexts.inst_case_branch_context_eq a1) in ih.
     specialize (ih w5).
     rewrite trans_local_app in ih.
+    rewrite /ctx /inst_case_branch_context /inst_case_context
+      trans_predicate_pparams trans_predicate_puinst.
     cbn -[expand_lets].
     rewrite !trans_bcontext !trans_bbody.
     rewrite (subst_instance_smash _ _ []).
@@ -2224,29 +2515,40 @@ Proof.
   - cbn; depelim wt. eapply red_primArray_type; cbn; eauto.
 Qed.
 
-Lemma trans_cmp_global_instance {Σ : global_env} Re Rle gref napp u u' :
-  cmp_global_instance Σ Re Rle gref napp u u' ->
-  cmp_global_instance (trans_global_env Σ) Re Rle gref napp u u'.
+(** The translation keeps the variances: the arities of the inductive types
+    have the same number of assumptions, by [ind_arity_eq]. *)
+Lemma trans_global_variance {cf} (Σ : global_env) {wfΣ : wf Σ} gr napp :
+  global_variance_gen (lookup_env (trans_global_env Σ)) gr napp =
+  global_variance_gen (SE.lookup_env Σ) gr napp.
 Proof.
-  unfold PCUICEquality.cmp_global_instance, PCUICEquality.global_variance.
-  destruct gref; simpl; auto.
-  - unfold S.lookup_inductive, S.lookup_minductive.
-    unfold S.lookup_inductive_gen, S.lookup_minductive_gen.
-    unfold lookup_inductive, lookup_minductive.
-    rewrite trans_lookup. destruct SE.lookup_env => //; simpl.
+  rewrite /global_variance_gen.
+  destruct gr; simpl; auto.
+  - unfold lookup_inductive_gen, lookup_minductive_gen.
+    rewrite trans_lookup. destruct SE.lookup_env eqn:hl => //; simpl.
     destruct g => /= //. rewrite nth_error_mapi.
-    destruct nth_error => /= //.
-    rewrite trans_destr_arity.
-    destruct PCUICAst.destArity as [[ctx ps]|] => /= //.
-    now rewrite context_assumptions_map.
-  - unfold S.lookup_constructor, S.lookup_inductive, S.lookup_minductive.
-    unfold S.lookup_constructor_gen, S.lookup_inductive_gen, S.lookup_minductive_gen.
-    unfold lookup_constructor, lookup_inductive, lookup_minductive.
+    destruct nth_error eqn:hnth => /= //.
+    have decli : declared_inductive Σ i m o
+      by apply declared_inductive_from_gen; split.
+    destruct (on_declared_inductive decli) as [_ oib].
+    rewrite (ind_arity_eq oib) /=.
+    rewrite !destArity_it_mkProd_or_LetIn /=.
+    rewrite !app_context_nil_l !context_assumptions_app.
+    rewrite context_assumptions_smash_context /= !context_assumptions_map.
+    reflexivity.
+  - unfold lookup_constructor_gen, lookup_inductive_gen, lookup_minductive_gen.
     rewrite trans_lookup. destruct SE.lookup_env => //; simpl.
     destruct g => /= //. rewrite nth_error_mapi.
     destruct nth_error => /= //.
     rewrite nth_error_map.
     destruct nth_error => /= //.
+Qed.
+
+Lemma trans_cmp_global_instance {cf} {Σ : global_env} {wfΣ : wf Σ}
+  Re Rle gref napp u u' :
+  cmp_global_instance Σ Re Rle gref napp u u' ->
+  cmp_global_instance (trans_global_env Σ) Re Rle gref napp u u'.
+Proof.
+  now rewrite /cmp_global_instance_gen trans_global_variance.
 Qed.
 
 Lemma trans_eq_context_upto_names_eq_binder_annot Γ Δ :
@@ -2280,14 +2582,71 @@ Proof.
   apply (PCUICConfluence.eq_context_extended_subst eqctx).
 Qed.
 
-Lemma trans_eq_term_upto_univ {cf} {Σ : global_env} {cmp_universe cmp_sort pb t u napp} :
+Lemma trans_lookup_inductive_gen (Σ : global_env) ind :
+  lookup_inductive_gen (lookup_env (trans_global_env Σ)) ind =
+  option_map (fun '(mdecl, idecl) =>
+    (trans_minductive_body mdecl,
+     trans_one_ind_body mdecl (inductive_ind ind) idecl))
+    (lookup_inductive_gen (SE.lookup_env Σ) ind).
+Proof.
+  rewrite /lookup_inductive_gen /lookup_minductive_gen trans_lookup.
+  destruct SE.lookup_env => //=. destruct g => //=.
+  rewrite nth_error_mapi. now destruct nth_error.
+Qed.
+
+Lemma trans_ind_full_variance (Σ : global_env) ind :
+  ind_full_variance_gen (lookup_env (trans_global_env Σ)) ind =
+  ind_full_variance_gen (SE.lookup_env Σ) ind.
+Proof.
+  rewrite /ind_full_variance_gen trans_lookup_inductive_gen.
+  now destruct lookup_inductive_gen as [[]|].
+Qed.
+
+Lemma cmp_case_instance_trans {cf} (Σ : global_env) cmp ci :
+  RelationClasses.subrelation
+    (cmp_case_instance_gen (SE.lookup_env Σ) cmp ci)
+    (cmp_case_instance (trans_global_env Σ) cmp ci).
+Proof.
+  rewrite /cmp_case_instance_gen trans_ind_full_variance. now intros ??.
+Qed.
+
+(** Smashing preserves the comparison of contexts. *)
+Lemma eq_context_upto_smash_context_gen (Σ : global_env) cmp_ulvl cmp_sort
+  ctx ctx' x y :
+  eq_context_upto Σ cmp_ulvl cmp_sort Conv ctx ctx' ->
+  eq_context_upto Σ cmp_ulvl cmp_sort Conv x y ->
+  eq_context_upto Σ cmp_ulvl cmp_sort Conv
+    (smash_context ctx x) (smash_context ctx' y).
+Proof.
+  induction x in ctx, ctx', y |- *; intros eqctx eqt; inv eqt; simpl;
+    try split; auto; try constructor; auto. depelim X0 => /=.
+  - apply IHx; auto. apply eq_context_upto_cat; auto.
+    repeat constructor; auto.
+  - apply IHx; auto. eapply eq_context_upto_subst_context; eauto; tc.
+Qed.
+
+Lemma trans_eq_context_gen (P : term -> Type) (R R' : term -> term -> Type)
+  Γ Δ :
+  onctx P Γ ->
+  (forall t u, P t -> R t u -> R' (trans t) (trans u)) ->
+  eq_context_gen (fun _ => R) Conv Γ Δ ->
+  eq_context_gen (fun _ => R') Conv (trans_local Γ) (trans_local Δ).
+Proof.
+  intros onc hP e. induction e in onc |- *; depelim onc; cbn; constructor; auto.
+  destruct o as [ob ot]. depelim p; constructor; cbn in *; auto.
+Qed.
+
+Lemma trans_eq_term_upto_univ {cf} {Σ : global_env} {wfΣ : wf Σ}
+  {cmp_universe cmp_sort pb t u napp} :
+  RelationClasses.Reflexive (cmp_universe Conv) ->
   SubstUnivPreserving (cmp_universe Conv) (cmp_universe Conv) ->
   SubstUnivPreserving (cmp_universe Conv) (cmp_sort Conv) ->
   eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp t u ->
   eq_term_upto_univ_napp (trans_global_env Σ) cmp_universe cmp_sort pb napp (trans t) (trans u).
 Proof.
-  intros substu substu' e.
-  induction t using term_forall_list_ind in pb, napp, u, e |- *.
+  intros refl substu substu' e.
+  induction t using PCUICInduction.term_forall_list_ind_inst
+    in pb, napp, u, e |- *.
   all: invs e; cbn.
   all: try solve [ constructor ; auto ].
   all: try solve [
@@ -2299,36 +2658,92 @@ Proof.
   ].
   1,2,3,4,5,6: try solve [ constructor; unfold eq_mfixpoint in *; solve_all; eauto using subrelation_refl ].
   all: try solve [ constructor; now eapply trans_cmp_global_instance ].
-  - destruct X1 as [Hpars [Huinst [Hctx Hret]]].
+  - destruct X3 as [Hpars [Huinst [Hctx Hret]]].
     destruct X as [IHpars [IHctx IHret]].
+    destruct X6 as [hpc hbc].
+    (* The instantiated stored contexts are related after translation. *)
+    have htr : forall Δ Δ' u0 u1,
+      onctx (fun t => forall pb u napp,
+        eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp t u ->
+        eq_term_upto_univ_napp (trans_global_env Σ) cmp_universe cmp_sort
+          pb napp (trans t) (trans u)) Δ@[u0] ->
+      eq_context_gen (fun _ => eq_term_upto_univ Σ cmp_universe cmp_sort Conv)
+        Conv Δ@[u0] Δ'@[u1] ->
+      eq_context_gen (fun _ => eq_term_upto_univ (trans_global_env Σ)
+          cmp_universe cmp_sort Conv)
+        Conv (trans_local Δ)@[u0] (trans_local Δ')@[u1].
+    { intros Δ Δ' u0 u1 onc e.
+      rewrite -!trans_subst_instance_ctx.
+      eapply trans_eq_context_gen; [exact onc| |exact e].
+      intros t0 u2 ht hu. now eapply ht. }
     constructor; cbn; auto.
     all: unfold eq_predicate, eq_branches in *.
-    1: repeat split; cbn; auto.
-    + cbn. apply All2_map. solve_all.
-    + now apply trans_eq_context_upto_names.
-    + cbn. apply All2_map. solve_all.
-      destruct b; split.
+    1: repeat split.
+    + rewrite !trans_predicate_pparams /=. apply All2_map. solve_all.
+    + rewrite !trans_predicate_puinst. now apply cmp_case_instance_trans.
+    + rewrite !trans_predicate_pcontext /=.
+      now apply eq_context_upto_names_smash_context,
+        trans_eq_context_upto_names.
+    + rewrite !trans_predicate_preturn /=.
+      apply eq_term_upto_univ_expand_lets; eauto; tc.
+      apply eq_context_upto_subst_context; eauto; tc.
+      1: { eapply eq_context_gen_impl; [..|exact (htr _ _ _ _ (X1 _) hpc)].
+           all: intros ???; tas. }
+      eapply All2_rev, All2_map. solve_all.
+    + apply All2_map.
+      eapply All2_All_mix_left in X5; [|exact X2].
+      eapply All2_All_mix_left in X5; [|exact X0].
+      eapply All2_All2_mix in X5; [|exact hbc].
+      solve_all.
+      destruct b3 as [eqctx eqbod]; split.
       * rewrite !trans_bcontext.
-        now apply eq_context_upto_names_smash_context, trans_eq_context_upto_names.
+        now apply eq_context_upto_names_smash_context,
+          trans_eq_context_upto_names.
       * rewrite !trans_bbody.
         apply eq_term_upto_univ_expand_lets; eauto; tc.
         apply eq_context_upto_subst_context; eauto; tc.
-        1: apply eq_context_upto_names_subst_instance; eauto; tc.
-        1: now eapply trans_eq_context_upto_names.
+        1: { eapply eq_context_gen_impl; [..|exact (htr _ _ _ _ (a2 _) a)].
+             all: intros ???; tas. }
         eapply All2_rev, All2_map. solve_all.
+    + have hsm : forall Δ Δ',
+        eq_context_gen (fun _ => eq_term_upto_univ (trans_global_env Σ)
+          cmp_universe cmp_sort Conv) Conv Δ Δ' ->
+        eq_context_gen (fun _ => eq_term_upto_univ (trans_global_env Σ)
+          cmp_universe cmp_sort Conv) Conv
+          (smash_context [] Δ) (smash_context [] Δ').
+      { intros Δ Δ' e.
+        have e1 : eq_context_upto (trans_global_env Σ) cmp_universe cmp_sort
+          Conv Δ Δ'.
+        { eapply eq_context_gen_impl; [..|exact e];
+            let hh := fresh in intros ?? hh; exact hh. }
+        have e' := eq_context_upto_smash_context_gen _ _ _ [] [] Δ Δ'
+          ltac:(constructor) e1.
+        eapply eq_context_gen_impl; [..|exact e'];
+          let hh := fresh in intros ?? hh; exact hh. }
+      split.
+      * rewrite !trans_predicate_pcontext !trans_predicate_puinst /=.
+        rewrite !PCUICUnivSubstitutionConv.subst_instance_smash /=.
+        apply hsm, (htr _ _ _ _ (X1 _) hpc).
+      * rewrite !trans_predicate_puinst /=.
+        eapply All2_map, All2_map.
+        eapply All2_All_mix_left in hbc; [|exact X2].
+        eapply All2_impl; [exact hbc|]. intros x y [hx hxy].
+        rewrite !trans_bcontext.
+        rewrite !PCUICUnivSubstitutionConv.subst_instance_smash /=.
+        apply hsm, (htr _ _ _ _ (hx _) hxy).
   - constructor; depelim X0; cbn in X; try now constructor.
     constructor; cbn; intuition eauto.
     solve_all.
 Qed.
 
-Lemma trans_compare_term {cf} {Σ : global_env} {pb ϕ T U} :
+Lemma trans_compare_term {cf} {Σ : global_env} {wfΣ : wf Σ} {pb ϕ T U} :
   compare_term Σ ϕ pb T U ->
   compare_term (H:=cf' cf) (trans_global_env Σ) ϕ pb (trans T) (trans U).
 Proof.
   eapply trans_eq_term_upto_univ ; eauto; tc.
 Qed.
 
-Lemma trans_leq_term {cf} {Σ : global_env} ϕ T U :
+Lemma trans_leq_term {cf} {Σ : global_env} {wfΣ : wf Σ} ϕ T U :
   PCUICEquality.leq_term Σ ϕ T U ->
   @compare_term (cf' cf) (trans_global_env Σ) ϕ Cumul (trans T) (trans U).
 Proof.
@@ -3147,15 +3562,45 @@ Proof.
       now eapply X.
 Qed.
 
-Lemma map_expand_lets_to_extended_list_k_above Γ Δ :
-  map (expand_lets Γ) (to_extended_list_k Δ #|Γ|) = to_extended_list_k Δ (context_assumptions Γ).
+Lemma subst_it_mkLambda_or_LetIn n k ctx t :
+  subst n k (it_mkLambda_or_LetIn ctx t) =
+  it_mkLambda_or_LetIn (subst_context n k ctx) (subst n (length ctx + k) t).
 Proof.
-  unfold to_extended_list_k.
-  rewrite -(Nat.add_0_r #|Γ|).
-  rewrite reln_lift.
-  rewrite map_map_compose.
-  setoid_rewrite expand_lets_lift_cancel.
-  rewrite -reln_lift Nat.add_0_r //.
+  induction ctx in n, k, t |- *; simpl; try congruence.
+  pose (subst_context_snoc n k ctx a). unfold snoc in e. rewrite e. clear e.
+  simpl. rewrite -> IHctx.
+  pose (subst_context_snoc n k ctx a). simpl. now destruct a as [na [b|] ty].
+Qed.
+
+Lemma red_it_mkLambda_or_LetIn_smash {cf} {Σ : global_env_ext} Γ Δ T :
+  red Σ Γ (it_mkLambda_or_LetIn Δ T)
+    (it_mkLambda_or_LetIn (smash_context [] Δ) (expand_lets Δ T)).
+Proof.
+  induction Δ in Γ, T |- * using ctx_length_rev_ind.
+  - cbn. rewrite expand_lets_nil. reflexivity.
+  - rewrite it_mkLambda_or_LetIn_app.
+    destruct d as [na [b|] ty]; cbn;
+      [rewrite smash_context_app_def expand_lets_vdef
+      |rewrite smash_context_app_ass expand_lets_vass].
+    * etransitivity.
+      eapply red1_red. constructor.
+      rewrite /subst1 subst_it_mkLambda_or_LetIn Nat.add_0_r.
+      eapply X. now len.
+    * rewrite it_mkLambda_or_LetIn_app /= /mkLambda_or_LetIn /=.
+      eapply red_abs. reflexivity.
+      now eapply X.
+Qed.
+
+Lemma red_lift_it_mkLambda_or_LetIn_smash {cf} {Σ : global_env_ext} Γ n k
+  Δ T :
+  red Σ Γ (lift n k (it_mkLambda_or_LetIn Δ T))
+    (lift n k (it_mkLambda_or_LetIn (smash_context [] Δ) (expand_lets Δ T))).
+Proof.
+  rewrite !lift_it_mkLambda_or_LetIn.
+  have := smash_context_lift [] k n Δ. cbn => <-.
+  rewrite [lift_context _ _ []]/= smash_context_length
+    [context_assumptions Δ + k]Nat.add_comm -expand_lets_lift.
+  apply red_it_mkLambda_or_LetIn_smash.
 Qed.
 
 Lemma on_free_vars_to_extended_list_k P ctx k :
@@ -3310,18 +3755,32 @@ Qed.
 
 Lemma trans_wf_predicate ci mdecl idecl p :
   wf_predicate mdecl idecl p ->
+  eq_context_upto_names (pcontext p)
+    (PCUICCases.ind_predicate_context ci mdecl idecl) ->
   wf_predicate (trans_minductive_body mdecl)
     (trans_one_ind_body mdecl (inductive_ind ci) idecl)
-    (map_predicate id trans trans trans_local p).
+    (trans_predicate (map_predicate id trans trans trans_local p)).
 Proof.
-  move=> [] eqps eqanns.
-  split. cbn.
-  now rewrite length_map //.
-  rewrite forget_types_map_context.
-  move: eqanns; rewrite /idecl_binder /= => eqanns.
-  depelim eqanns. rewrite H0.
-  constructor. cbn. auto.
-  now apply trans_eq_annots.
+  move=> [] eqps eqanns eqctx.
+  split.
+  { rewrite trans_predicate_pparams /=. now rewrite length_map. }
+  rewrite trans_predicate_pcontext /=.
+  eapply trans_eq_context_upto_names, eq_context_upto_names_smash_context
+    in eqctx.
+  have hn : map decl_name
+      (smash_context [] (trans_local (ind_predicate_context ci mdecl idecl))) =
+    map decl_name
+      (idecl_binder (trans_one_ind_body mdecl (inductive_ind ci) idecl)
+      :: smash_context [] (trans_local (ind_indices idecl))).
+  { rewrite /ind_predicate_context /= smash_context_acc map_app /=.
+    f_equal. rewrite map_decl_name_smash_trans map_decl_name_smash_trans.
+    rewrite /expand_lets_ctx /expand_lets_k_ctx.
+    now rewrite !map_decl_name_smash_fold_context_k. }
+  apply (proj1 (Forall2_map_right (fun na na' => eq_binder_annot na na')
+    decl_name _ _)).
+  rewrite -hn. apply Forall2_map.
+  eapply All2_Forall2. eapply All2_impl; tea. cbn.
+  intros x y []; cbn; auto.
 Qed.
 
 Lemma lookup_globals_trans decls c : lookup_globals (trans_global_decls decls) c = List.map trans_global_decl (lookup_globals decls c).
@@ -3389,15 +3848,101 @@ Proof.
   eapply H; eauto.
 Qed.
 
-Lemma trans_arities_context mdecl :
-  arities_context (ind_bodies (trans_minductive_body mdecl)) =
-  trans_local (arities_context (ind_bodies mdecl)).
+(** The arity of a translated inductive type smashes its indices: it is a
+    reduct of the translated arity. *)
+Lemma trans_arity_ws_cumul {cf} {Σ : global_env_ext} {wfΣ : wf Σ} Γ
+  pars ind s :
+  is_closed_context Γ ->
+  is_open_term Γ
+    (trans (it_mkProd_or_LetIn pars (it_mkProd_or_LetIn ind (tUniv s)))) ->
+  Σ ;;; Γ ⊢ trans (it_mkProd_or_LetIn pars (it_mkProd_or_LetIn ind (tUniv s)))
+    = it_mkProd_or_LetIn (trans_local pars)
+      (it_mkProd_or_LetIn (smash_context [] (trans_local ind)) (tUniv s)).
 Proof.
+  intros clΓ clty.
+  rewrite !trans_it_mkProd_or_LetIn /=.
+  rewrite !trans_it_mkProd_or_LetIn in clty.
+  eapply ws_cumul_pb_it_mkProd_or_LetIn_codom.
+  move: clty; rewrite on_free_vars_it_mkProd_or_LetIn => /andP[] clp clr.
+  have := ws_cumul_pb_it_mkProd_or_LetIn_smash (Σ := Σ)
+    (Γ ,,, map trans_decl pars) (map trans_decl ind) (tUniv s).
+  move/(_ cf wfΣ).
+  rewrite /expand_lets /expand_lets_k /=.
+  apply.
+  rewrite on_free_vars_ctx_app clΓ /=. exact clp.
+  len. rewrite -shiftnP_add.
+  move: clr; rewrite length_map /=. exact id.
+Qed.
+
+Lemma trans_ind_type_ws_cumul {cf} {Σ : global_env_ext} {wfΣ : wf Σ} Γ
+  mdecl i idecl :
+  ind_type idecl = it_mkProd_or_LetIn (ind_params mdecl)
+    (it_mkProd_or_LetIn (ind_indices idecl) (tUniv (ind_univ idecl))) ->
+  is_closed_context Γ ->
+  is_open_term Γ (trans (ind_type idecl)) ->
+  Σ ;;; Γ ⊢ trans (ind_type idecl) =
+    ind_type (trans_one_ind_body mdecl i idecl).
+Proof.
+  intros eq. rewrite eq. now apply trans_arity_ws_cumul.
+Qed.
+
+Lemma ws_cumul_ctx_pb_closed_assums {cf} {Σ : global_env_ext} {wfΣ : wf Σ}
+  {pb} Γ Γ' :
+  All2 (fun d d' => [× decl_body d = None, decl_body d' = None,
+    eq_binder_annot d.(decl_name) d'.(decl_name) &
+    Σ ;;; [] ⊢ decl_type d ≤[pb] decl_type d']) Γ Γ' ->
+  Σ ⊢ Γ ≤[pb] Γ'.
+Proof.
+  induction 1; constructor; auto.
+  destruct x as [na [b|] ty], y as [na' [b'|] ty'];
+    destruct r as [eb eb' eqna cum]; cbn in *; try congruence.
+  constructor; auto.
+  eapply (weaken_ws_cumul_pb (Γ := []) l) => //.
+  now eapply ws_cumul_ctx_pb_closed_left in IHX.
+Qed.
+
+Lemma declared_minductive_arities {cf} {Σ : global_env} {wfΣ : wf Σ}
+  {mind mdecl} :
+  declared_minductive Σ mind mdecl ->
+  All (fun idecl => (ind_type idecl = it_mkProd_or_LetIn (ind_params mdecl)
+      (it_mkProd_or_LetIn (ind_indices idecl) (tUniv (ind_univ idecl)))) ×
+    closed (ind_type idecl)) (ind_bodies mdecl).
+Proof.
+  intros decl.
+  have cl := declared_minductive_closed decl.
+  move/(_ cf wfΣ)/andP: cl => [] _ cl.
+  have onind := on_declared_minductive wfΣ decl.
+  have oi := onInductives onind.
+  eapply Alli_All in oi; cycle 1.
+  { intros n x oib. exact (ind_arity_eq oib). }
+  move/forallb_All: cl => cl.
+  eapply All_mix in oi; tea.
+  eapply All_impl; tea. cbn. intros x [eq clx].
+  split => //.
+  unfold closed_inductive_body in eq. rtoProp. intuition auto.
+Qed.
+
+(** The arities of the translated inductive expand the lets of the indices,
+  hence they are only convertible to the translated arities. *)
+Lemma trans_arities_ws_cumul_ctx {cf} {Σ : global_env_ext} {wfΣ : wf Σ}
+  mdecl :
+  All (fun idecl => (ind_type idecl = it_mkProd_or_LetIn (ind_params mdecl)
+      (it_mkProd_or_LetIn (ind_indices idecl) (tUniv (ind_univ idecl)))) ×
+    closed (ind_type idecl)) (ind_bodies mdecl) ->
+  Σ ⊢ arities_context (ind_bodies (trans_minductive_body mdecl)) =
+    trans_local (arities_context (ind_bodies mdecl)).
+Proof.
+  intros ha.
+  apply ws_cumul_ctx_pb_closed_assums.
   rewrite /arities_context.
   rewrite !rev_map_spec -map_rev -map_rev.
   cbn. rewrite rev_mapi /trans_local map_map_compose map_mapi. cbn.
-  rewrite mapi_cst_map. solve_all.
-  eapply All_refl. intros; cbn. reflexivity.
+  rewrite mapi_cst_map.
+  apply All2_map, All_All2_refl, All_rev.
+  eapply All_impl; tea. cbn. intros x [eq clx].
+  split => //. symmetry.
+  apply (trans_ind_type_ws_cumul _ _ 0) => //.
+  apply trans_on_free_vars, closed_on_free_vars, clx.
 Qed.
 
 Lemma trans_subst_telescope p q s n Γ :
@@ -3600,10 +4145,31 @@ Proof.
     eapply TT.type_Const; eauto.
     + now apply trans_declared_constant.
   - rewrite trans_subst_instance.
-    rewrite (trans_ind_type mdecl (inductive_ind ind)).
-    eapply TT.type_Ind. eauto.
-    + eapply (trans_declared_inductive _ _ _ _ isdecl).
-    + now apply trans_consistent_instance_ext.
+    epose proof (declared_inductive_inv weaken_prop _ X isdecl) as oib.
+    have ar := oib.(onArity). have eqar := oib.(ind_arity_eq).
+    eapply (type_ws_cumul_pb (pb:=Conv)).
+    { eapply TT.type_Ind. eauto.
+      + eapply (trans_declared_inductive _ _ _ _ isdecl).
+      + now apply trans_consistent_instance_ext. }
+    { move: (ar X1) => [_ [s [Hs _]]].
+      apply has_univ_isType with (s := subst_instance u s).
+      have decl' := trans_declared_inductive _ _ _ _ isdecl.
+      unshelve eapply @declared_inductive_to_gen with (cf := cf' cf)
+        in decl'; eauto.
+      epose proof (PCUICUnivSubstitutionTyp.typing_subst_instance_decl
+        (trans_global Σ) _ _ _ _ _ u _ (proj1 decl') Hs).
+      forward X2. now eapply trans_consistent_instance_ext.
+      eapply (weaken_ctx (Γ := [])); eauto. }
+    symmetry. rewrite eqar /= -trans_subst_instance.
+    rewrite !subst_instance_it_mkProd_or_LetIn subst_instance_smash /=.
+    rewrite -!trans_subst_instance_ctx /=.
+    apply trans_arity_ws_cumul => //.
+    { exact (wf_local_closed_context (X0 X1)). }
+    have cl := declared_inductive_closed_type _ _ _ _ wfΣ isdecl.
+    rewrite eqar in cl.
+    apply trans_on_free_vars, closed_on_free_vars.
+    move: cl; rewrite -(closedn_subst_instance _ _ u).
+    by rewrite !subst_instance_it_mkProd_or_LetIn.
   - eapply (type_ws_cumul_pb (pb:=Conv)).
     eapply TT.type_Construct. eauto.
     + eapply trans_declared_constructor in isdecl; tea.
@@ -3621,16 +4187,28 @@ Proof.
       rewrite trans_inds. eapply (weaken_subslet (Γ := trans_local Γ) (Γ' := [])); eauto with pcuic.
       eapply subslet_inds. eapply (trans_declared_inductive _ _ _ _ isdecl).
       now eapply trans_consistent_instance_ext.
-      rewrite trans_arities_context /=.
-      rewrite -trans_subst_instance_ctx.
-      eapply weaken_ctx; eauto.
+      have decl' := trans_declared_constructor _ _ _ _ _ isdecl.
+      have decli' : declared_minductive (trans_global_env Σ.1)
+        (inductive_mind ind) (trans_minductive_body mdecl).
+      { now destruct (decl' cf wfΣ) as [[]]. }
+      eapply (PCUICContextConversionTyp.closed_context_cumulativity
+        (pb:=Conv) _
+        (Γ' := arities_context (ind_bodies (trans_minductive_body mdecl))))
+        in Hs.
+      2:{ exact (wf_arities_context (wfΣ := X1) decli'). }
+      2:{ apply (@trans_arities_ws_cumul_ctx (cf' cf)
+            (trans_global (Σ.1, ind_ulvls mdecl)) X1).
+          exact (declared_minductive_arities (wfΣ := wfΣ)
+            (proj1 (proj1 isdecl))). }
+      cbn [app_context app]. eapply weaken_ctx; eauto.
       clear hnth. eapply trans_declared_constructor in isdecl; eauto.
       cbn in isdecl.
-      unshelve eapply @declared_constructor_to_gen with (cf := cf' cf) in isdecl; eauto.
-      epose proof (PCUICUnivSubstitutionTyp.typing_subst_instance_decl (trans_global Σ)
-        _ _ _ _ _ _ _ (proj1 (proj1 isdecl)) Hs).
+      unshelve eapply @declared_constructor_to_gen with (cf := cf' cf)
+        in isdecl; eauto.
+      epose proof (PCUICUnivSubstitutionTyp.typing_subst_instance_decl
+        (trans_global Σ) _ _ _ _ _ _ _ (proj1 (proj1 isdecl)) Hs).
       forward X2. now eapply trans_consistent_instance_ext.
-      now rewrite trans_subst_instance_ctx trans_subst_instance.
+      now rewrite trans_subst_instance.
     + symmetry. cbn.
       eapply (weaken_ws_cumul_pb (Γ := []) (trans_local Γ)).
       now eapply wf_local_closed_context in X0.
@@ -3642,107 +4220,206 @@ Proof.
     rewrite /predctx.
     have hty := validity X6.
     eapply isType_mkApps_Ind_smash in hty as []; tea.
-    erewrite <- (trans_case_predicate_context (Σ := Σ)); tea.
     2:{ eapply (wf_predicate_length_pars H0). }
-    eapply TT.type_Case; auto. 4-5:split; auto.
-    + now apply trans_declared_inductive.
-    + rewrite (trans_case_predicate_context (Σ := Σ) (Γ := Γ)); tea.
-      rewrite -trans_local_app. now eapply X3.
-    + rewrite trans_mkApps map_app in X7. now eapply X7.
-    + now eapply trans_wf_predicate.
-    + cbn [pparams pcontext].
-      rewrite (trans_case_predicate_context (Σ := Σ) (Γ := Γ)); tea.
-      now rewrite -trans_local_app.
-    + rewrite -trans_ind_predicate_context; eauto with pcuic.
-      now eapply alpha_eq_trans.
-    + rewrite <- trans_global_ext_constraints.
-      eassumption.
-    + assumption.
-    + eassert (ctx_inst _ _ _ _) as Hctxi by (eapply ctx_inst_impl with (1 := X5); now intros ? []).
-      eassert (PCUICEnvTyping.ctx_inst (fun _ _ _ => wf_trans Σ -> @typing (cf' _) _ _ _ _) _ _ _) as IHctxi.
-      { eapply ctx_inst_impl with (1 := X5). intros ? ? [? r]; exact r. }
-      move: Hctxi IHctxi. cbn.
-      have wfctx : wf_local Σ (Γ ,,, (ind_params mdecl,,, ind_indices idecl)@[puinst p]).
-      { eapply PCUICWeakeningTyp.weaken_wf_local; tea. eapply on_minductive_wf_params_indices_inst; tea. }
-      move: wfctx.
-      clear -wfΣ X9.
-      rewrite -map_app -[trans_local _ ++ _]trans_local_app.
-      rewrite -[map _ (trans_local _)]trans_subst_instance_ctx /id.
-      rewrite -[List.rev (trans_local _)]map_rev.
-      generalize (pparams p ++ indices).
-      change T.PCUICEnvironment.subst_instance_context with subst_instance_context.
-      rewrite -/context.
-      generalize (ind_params mdecl ,,, ind_indices idecl : context)@[puinst p] as Δ.
-      intros c; revert Γ. induction c using ctx_length_rev_ind.
-      * intros Γ l wf.
-        intros c; depelim c. constructor.
-      * intros Δ. rewrite app_context_assoc.
-        rewrite List.rev_app_distr /=.
-        move=> l wfctx.
-        intros H. depelim H.
-        { depelim IHctxi.
-          cbn; constructor. now apply t2.
-          unshelve epose proof (substitution_wf_local (Γ':=[vass na t]) _ wfctx). shelve.
-          { now eapply subslet_ass_tip. }
-          rewrite subst_telescope_subst_context in H.
-          specialize (X (subst_context [i] 0 Γ) ltac:(now len) _ _ X0 H).
-          rewrite subst_telescope_subst_context in IHctxi.
-          specialize (X IHctxi).
-          rewrite -subst_telescope_subst_context in X.
-          rewrite [map trans_decl _](trans_subst_telescope (shiftnP #|Δ| xpred0)
-            (shiftnP (S #|Δ|) xpred0)) in X.
-          cbn. rewrite (subject_is_open_term t0) //. rewrite List.rev_involutive.
-          eapply wf_local_closed_context in wfctx.
-          now move: wfctx; rewrite on_free_vars_ctx_app /= => /andP[].
-          exact X. }
-        { intros c; depelim c.
-          constructor.
-          destruct (All_local_env_app_inv wfctx) as [w _]. depelim w.
-          apply unlift_TermTyp in l0 as Hb.
-          unshelve epose proof (substitution_wf_local (Γ':=[vdef na b t]) _ wfctx). shelve.
-          { now eapply subslet_def_tip. }
-          rewrite subst_telescope_subst_context in H.
-          specialize (X (subst_context [b] 0 Γ) ltac:(now len) _ _ X0 H).
-          rewrite subst_telescope_subst_context in c.
-          specialize (X c).
-          rewrite -subst_telescope_subst_context in X.
-          rewrite [map trans_decl _](trans_subst_telescope (shiftnP #|Δ| xpred0)
-            (shiftnP (S #|Δ|) xpred0)) in X.
-          cbn. rewrite (subject_is_open_term Hb) //. rewrite List.rev_involutive.
-          eapply wf_local_closed_context in wfctx.
-          now move: wfctx; rewrite on_free_vars_ctx_app /= => /andP[].
-          exact X. }
-    + red. eapply Forall2_map_right, Forall2_map.
-      eapply Forall2_All2 in H5.
-      eapply All2i_All2_mix_left in X8; tea.
-      eapply All2i_nth_hyp in X8.
-      eapply All2_Forall2. eapply All2i_All2; tea; cbv beta.
-      intros i cdecl br [hnth [wfbr [cd _]]].
-      have declc : declared_constructor Σ (ci, i) mdecl idecl cdecl.
-      { split; tea. }
-      move: wfbr; rewrite /wf_branch /wf_branch_gen. cbn.
-      rewrite /cstr_branch_context in cd.
-      eapply trans_eq_context_upto_names in cd.
-      eapply eq_context_upto_names_smash_context in cd.
-      intros eqann.
-      eapply (eq_annots_subst_context _ (map trans (inds (inductive_mind ci) (abstract_instance (ind_ulvls mdecl)) (ind_bodies mdecl))) #|ind_params mdecl|).
-      eapply (eq_annots_expand_lets_ctx _ (trans_local (ind_params mdecl))).
-      rewrite -(smash_context_subst []) /= subst_context_nil.
-      rewrite (expand_lets_smash_context _ []) /=. len; rewrite expand_lets_k_ctx_nil.
-      rewrite (trans_expand_lets_ctx xpred0 (shiftnP #|ind_params mdecl| xpred0)) in cd.
-      eauto with pcuic.
-      { eapply on_free_vars_ctx_subst_context. len.
-        apply closedn_ctx_on_free_vars.
-        generalize (declared_constructor_closed_args declc).
-        now rewrite Nat.add_comm.
-        eapply (inds_is_open_terms []). }
-      rewrite (trans_subst_context (shiftnP (#|ind_bodies mdecl| + #|ind_params mdecl|) xpred0) xpred0) in cd.
-      { apply closedn_ctx_on_free_vars.
-        apply (declared_constructor_closed_args declc). }
-      apply (inds_is_open_terms []).
-      rewrite !trans_bcontext.
-      now eapply eq_context_upto_names_binder_annot in cd.
-    + eapply All2i_map. eapply All2i_map_right.
+    change (map_context trans) with trans_local.
+    set (p' := map_predicate id trans trans trans_local p).
+    have eqpc := trans_case_predicate_context (Γ := Γ) isdecl H1 s H0 X1.
+    have eqpci := trans_case_predicate_context_inst (Γ := Γ) isdecl s X1.
+    cbv zeta in eqpc, eqpci. fold p' in eqpc, eqpci.
+    specialize (eqpc wfΣ). specialize (eqpci wfΣ).
+    have isty : @isType (cf' cf) (trans_global Σ) (trans_local Γ)
+      (mkApps (it_mkLambda_or_LetIn
+        (trans_local (case_predicate_context ci mdecl idecl p))
+        (trans (preturn p))) (map trans indices ++ [trans c])).
+    { have hc := X7 X9. rewrite trans_mkApps map_app /= in hc.
+      have decl' := trans_declared_inductive _ _ _ _ isdecl.
+      have hpret := X3 X9. rewrite trans_local_app /= in hpret.
+      have isind := @validity (cf' cf) (trans_global Σ) X9 _ _ _ hc.
+      specialize (decl' cf wfΣ).
+      eapply (@isType_mkApps_Ind_smash (cf' cf) (trans_global Σ) _ _ _ _ _
+        X9 _ _ decl') in isind as [sppars' [spidx' cu']].
+      2:{ len. now rewrite (wf_predicate_length_pars H0). }
+      rewrite smash_context_subst_context_let_expand in spidx'.
+      have wfps : wf_univ (trans_global Σ) ps.
+      { have := @validity (cf' cf) (trans_global Σ) X9 _ _ _ hpret.
+        pcuic. }
+      have wfΓ' := X0 X9.
+      have spT := @arity_spine_case_predicate (cf' cf) (trans_global Σ) X9 _
+        ci _ _ _ _ _ ps _ wfΓ' decl' cu' wfps sppars' spidx' hc.
+      have isT := @isType_case_predicate (cf' cf) (trans_global Σ) X9 _ ci
+        _ _ (puinst p) _ ps wfΓ' decl' cu' wfps sppars'.
+      have hlam := @type_it_mkLambda_or_LetIn (cf' cf) (trans_global Σ) _ _
+        _ _ hpret.
+      eapply (@has_univ_isType (cf' cf)) with (s := ps).
+      eapply (@type_mkApps (cf' cf)); [exact hlam|].
+      eapply (@typing_spine_strengthen (cf' cf) (trans_global Σ) X9).
+      { eapply (@wf_arity_spine_typing_spine (cf' cf) (trans_global Σ) X9).
+        split; [exact isT|exact spT]. }
+      { exact (@validity (cf' cf) (trans_global Σ) X9 _ _ _ hlam). }
+      have clΓ : is_closed_context (trans_local Γ).
+      { eauto with fvs. }
+      have clT : is_open_term (trans_local Γ)
+        (it_mkProd_or_LetIn (trans_local predctx) (tUniv ps)).
+      { have := @validity (cf' cf) (trans_global Σ) X9 _ _ _ hlam.
+        eauto with fvs. }
+      have heq := @ws_cumul_pb_it_mkProd_or_LetIn_smash (cf' cf)
+        (trans_global Σ) X9 _ _ (tUniv ps) clΓ clT.
+      have wfp'' : wf_predicate (trans_minductive_body mdecl)
+        (trans_one_ind_body mdecl (inductive_ind ci) idecl)
+        (trans_predicate p').
+      { now eapply trans_wf_predicate. }
+      have hb := wf_pre_case_predicate_context_gen (ci := ci) wfp''.
+      etransitivity.
+      { eapply ws_cumul_pb_eq_le, heq. }
+      have clT' := ws_cumul_pb_is_open_term_right heq.
+      move: clT'.
+      rewrite /predctx -eqpc /expand_lets /expand_lets_k /=.
+      rewrite /case_predicate_context /case_predicate_context_gen.
+      rewrite trans_predicate_pparams trans_predicate_puinst in hb |- *.
+      intros clT'.
+      eapply ws_cumul_pb_compare; tea.
+      { eauto with fvs. }
+      { eauto with fvs. }
+      eapply PCUICEquality.eq_term_leq_term.
+      eapply eq_term_set_binder_name; tea. reflexivity. }
+    eapply (type_ws_cumul_pb (pb:=Conv) (mkApps (it_mkLambda_or_LetIn
+      (case_predicate_context ci (trans_minductive_body mdecl)
+        (trans_one_ind_body mdecl (inductive_ind ci) idecl)
+        (trans_predicate p'))
+      (preturn (trans_predicate p'))) (map trans indices ++ [trans c]))).
+    1:{ eapply TT.type_Case; auto. 4-5:split; auto.
+      1:{ now apply trans_declared_inductive. }
+      1:{ rewrite eqpc trans_predicate_preturn -eqpci /=.
+          have := X3 X9; rewrite trans_local_app.
+          move/(@typing_expand_lets (cf' cf) (trans_global Σ) X9) => /=.
+          exact. }
+      1:{ rewrite trans_predicate_pparams trans_predicate_puinst /=.
+          have := X7 X9. now rewrite trans_mkApps map_app. }
+      1:{ now eapply trans_wf_predicate. }
+      1:{ rewrite trans_predicate_puinst.
+          now apply trans_consistent_instance_ext. }
+      1:{ rewrite eqpc. have := X4 X9; rewrite trans_local_app.
+          eapply wf_local_smash_end. }
+      1:{ rewrite trans_predicate_pcontext /p' /=.
+          rewrite -trans_ind_predicate_context; eauto with pcuic.
+          now eapply eq_context_upto_names_smash_context,
+            trans_eq_context_upto_names. }
+      1:{ rewrite <- trans_global_ext_constraints. eassumption. }
+      1:{ assumption. }
+      1:{ rewrite trans_predicate_pparams trans_predicate_puinst /=.
+        enough (hci : PCUICTyping.ctx_inst
+          (@typing (cf' cf) (trans_global Σ)) (trans_local Γ)
+          (map trans (pparams p) ++ map trans indices)
+          (List.rev (trans_local (ind_params mdecl ,,, ind_indices idecl))@[
+            puinst p])).
+        { apply (snd ctx_inst_smash).
+          apply (fst ctx_inst_smash) in hci.
+          move: hci.
+          rewrite /id trans_local_app !subst_instance_app_ctx
+            subst_instance_smash /=.
+          rewrite !smash_context_app_expand smash_context_idempotent.
+          exact id. }
+        rewrite -map_app.
+        eassert (ctx_inst _ _ _ _) as Hctxi
+          by (eapply ctx_inst_impl with (1 := X5); now intros ? []).
+        eassert (PCUICEnvTyping.ctx_inst
+          (fun _ _ _ => wf_trans Σ -> @typing (cf' _) _ _ _ _) _ _ _)
+          as IHctxi.
+        { eapply ctx_inst_impl with (1 := X5). intros ? ? [? r]; exact r. }
+        move: Hctxi IHctxi. cbn.
+        have wfctx : wf_local Σ
+          (Γ ,,, (ind_params mdecl,,, ind_indices idecl)@[puinst p]).
+        { eapply PCUICWeakeningTyp.weaken_wf_local; tea.
+          eapply on_minductive_wf_params_indices_inst; tea. }
+        move: wfctx.
+        clear -wfΣ X9.
+        rewrite -trans_subst_instance_ctx /id.
+        rewrite -[List.rev (trans_local _)]map_rev.
+        generalize (pparams p ++ indices).
+        change T.PCUICEnvironment.subst_instance_context
+          with subst_instance_context.
+        rewrite -/context.
+        generalize (ind_params mdecl ,,, ind_indices idecl : context)@[
+          puinst p] as Δ.
+        intros c; revert Γ. induction c using ctx_length_rev_ind.
+        * intros Γ l wf.
+          intros c; depelim c. constructor.
+        * intros Δ. rewrite app_context_assoc.
+          rewrite List.rev_app_distr /=.
+          move=> l wfctx.
+          intros H. depelim H.
+          { depelim IHctxi.
+            cbn; constructor. now apply t2.
+            unshelve epose proof
+              (substitution_wf_local (Γ':=[vass na t]) _ wfctx). shelve.
+            { now eapply subslet_ass_tip. }
+            rewrite subst_telescope_subst_context in H.
+            specialize (X (subst_context [i] 0 Γ) ltac:(now len) _ _ X0 H).
+            rewrite subst_telescope_subst_context in IHctxi.
+            specialize (X IHctxi).
+            rewrite -subst_telescope_subst_context in X.
+            rewrite [map trans_decl _](trans_subst_telescope
+              (shiftnP #|Δ| xpred0) (shiftnP (S #|Δ|) xpred0)) in X.
+            cbn. rewrite (subject_is_open_term t0) //.
+            rewrite List.rev_involutive.
+            eapply wf_local_closed_context in wfctx.
+            now move: wfctx; rewrite on_free_vars_ctx_app /= => /andP[].
+            exact X. }
+          { intros c; depelim c.
+            constructor.
+            destruct (All_local_env_app_inv wfctx) as [w _]. depelim w.
+            apply unlift_TermTyp in l0 as Hb.
+            unshelve epose proof
+              (substitution_wf_local (Γ':=[vdef na b t]) _ wfctx). shelve.
+            { now eapply subslet_def_tip. }
+            rewrite subst_telescope_subst_context in H.
+            specialize (X (subst_context [b] 0 Γ) ltac:(now len) _ _ X0 H).
+            rewrite subst_telescope_subst_context in c.
+            specialize (X c).
+            rewrite -subst_telescope_subst_context in X.
+            rewrite [map trans_decl _](trans_subst_telescope
+              (shiftnP #|Δ| xpred0) (shiftnP (S #|Δ|) xpred0)) in X.
+            cbn. rewrite (subject_is_open_term Hb) //.
+            rewrite List.rev_involutive.
+            eapply wf_local_closed_context in wfctx.
+            now move: wfctx; rewrite on_free_vars_ctx_app /= => /andP[].
+            exact X. } }
+      1:{ red. eapply Forall2_map_right, Forall2_map.
+        eapply Forall2_All2 in H5.
+        eapply All2i_All2_mix_left in X8; tea.
+        eapply All2i_nth_hyp in X8.
+        eapply All2_Forall2. eapply All2i_All2; tea; cbv beta.
+        intros i cdecl br [hnth [wfbr [cd _]]].
+        have declc : declared_constructor Σ (ci, i) mdecl idecl cdecl.
+        { split; tea. }
+        move: wfbr; rewrite /wf_branch /wf_branch_gen. cbn.
+        rewrite /cstr_branch_context in cd.
+        eapply trans_eq_context_upto_names in cd.
+        eapply eq_context_upto_names_smash_context in cd.
+        intros eqann.
+        eapply (eq_annots_subst_context _ (map trans (inds (inductive_mind ci)
+          (abstract_instance (ind_ulvls mdecl)) (ind_bodies mdecl)))
+          #|ind_params mdecl|).
+        eapply (eq_annots_expand_lets_ctx _ (trans_local (ind_params mdecl))).
+        rewrite -(smash_context_subst []) /= subst_context_nil.
+        rewrite (expand_lets_smash_context _ []) /=. len;
+          rewrite expand_lets_k_ctx_nil.
+        rewrite (trans_expand_lets_ctx xpred0
+          (shiftnP #|ind_params mdecl| xpred0)) in cd.
+        eauto with pcuic.
+        { eapply on_free_vars_ctx_subst_context. len.
+          apply closedn_ctx_on_free_vars.
+          generalize (declared_constructor_closed_args declc).
+          now rewrite Nat.add_comm.
+          eapply (inds_is_open_terms []). }
+        rewrite (trans_subst_context (shiftnP (#|ind_bodies mdecl| +
+          #|ind_params mdecl|) xpred0) xpred0) in cd.
+        { apply closedn_ctx_on_free_vars.
+          apply (declared_constructor_closed_args declc). }
+        apply (inds_is_open_terms []).
+        rewrite !trans_bcontext.
+        now eapply eq_context_upto_names_binder_annot in cd. }
+      eapply All2i_map. eapply All2i_map_right.
       eapply Forall2_All2 in H5.
       eapply All2i_nth_hyp in X8.
       eapply All2i_All2_mix_left in X8; tea.
@@ -3752,65 +4429,104 @@ Proof.
       intros (wf & hnth & eqctx & Hbctx & (Hb & IHb) & (Hbty & IHbty)).
       have declc : declared_constructor Σ (ci, i) mdecl idecl cdecl.
       { split; tea. }
-      have clargs : on_free_vars_ctx (shiftnP (#|ind_params mdecl| + #|ind_bodies mdecl|) xpred0)
+      have clargs : on_free_vars_ctx
+        (shiftnP (#|ind_params mdecl| + #|ind_bodies mdecl|) xpred0)
         (cstr_args cdecl).
       { apply closedn_ctx_on_free_vars.
-        generalize (declared_constructor_closed_args declc). now rewrite Nat.add_comm. }
-      split. rewrite -(trans_cstr_branch_context xpred0); auto. eauto with pcuic.
+        generalize (declared_constructor_closed_args declc).
+        now rewrite Nat.add_comm. }
+      split. rewrite -(trans_cstr_branch_context xpred0); auto.
+      eauto with pcuic.
       cbn.
-      rewrite trans_bcontext. now eapply alpha_eq_smash_context, alpha_eq_trans.
-      rewrite (trans_case_predicate_context declc H1 s H0).
+      rewrite trans_bcontext.
+      now eapply alpha_eq_smash_context, alpha_eq_trans.
       intros brctxty.
-      have trbr := !! (trans_case_branch_type (Γ := Γ) declc H1 H0 wf X1 eqctx).
+      have trbr := !! (trans_case_branch_type (Γ := Γ) declc H1 H0 wf X1
+        eqctx).
       forward_keep trbr.
-      { eassert (ctx_inst _ _ _ _) as Hctxi by (eapply ctx_inst_impl with (1 := X5); now intros ? []).
+      { eassert (ctx_inst _ _ _ _) as Hctxi
+          by (eapply ctx_inst_impl with (1 := X5); now intros ? []).
         eapply ctx_inst_open_terms in Hctxi.
         eapply All_app in Hctxi as [].
         now eapply All_forallb, All_impl; tea. }
       forward trbr.
       { eapply subject_is_open_term in pret. move: pret.
-        rewrite /predctx; len. rewrite (case_predicate_context_length_indices H0).
+        rewrite /predctx; len.
+        rewrite (case_predicate_context_length_indices H0).
         now rewrite shiftnP_add. }
-      rewrite -/ptm  in trbr.
-      set (p' := map_predicate _ _ _ _ _) in *.
+      rewrite -/ptm in trbr.
       cbv zeta in trbr.
+      change (map_context trans) with trans_local in trbr.
+      fold p' in trbr.
       set (br' := trans_branch _ _) in *.
       set (cbctx := case_branch_context _ _ _ _ _) in trbr.
-      set (brctxty' := case_branch_type _ _ _ _ _ _ _ _) in trbr.
-      change brctxty with brctxty'. clear brctxty.
+      set (brctxold := case_branch_type _ _ _ _ _ _ _ _) in trbr.
       destruct trbr as [eqbrctx' eqbrty'].
+      have e1 : brctxty.1 = brctxold.1.
+      { rewrite /brctxty /brctxold /case_branch_type /case_branch_type_gen /=.
+        now rewrite trans_predicate_pparams trans_predicate_puinst. }
+      have red2 : red (trans_global Σ) (trans_local Γ ,,, brctxold.1)
+        brctxold.2 brctxty.2.
+      { rewrite /brctxty /brctxold /case_branch_type /case_branch_type_gen /=.
+        rewrite trans_predicate_pparams trans_predicate_puinst.
+        eapply red_mkApps_f.
+        rewrite eqpc trans_predicate_preturn -eqpci.
+        exact (@red_lift_it_mkLambda_or_LetIn_smash (cf' cf) (trans_global Σ)
+          _ _ _ _ _). }
       specialize (IHb X9). specialize (IHbty X9). specialize (Hbctx X9).
       have fvs_cbctx : on_free_vars_ctx (shiftnP #|Γ| xpred0) cbctx.
       { eapply typing_closed_ctx in Hb; eauto.
         now move: Hb; rewrite on_free_vars_ctx_app => /andP[]. }
-      repeat split.
-      * rewrite eqbrctx'.
-        rewrite trans_local_app in Hbctx.
-        eapply wf_local_smash_end in Hbctx.
-        rewrite (trans_smash_context (shiftnP #|Γ| xpred0)) //.
-      * rewrite eqbrctx' eqbrty'.
+      have tybody : @typing (cf' cf) (trans_global Σ)
+        (trans_local Γ,,, brctxold.1) (bbody br') brctxold.2.
+      { rewrite eqbrctx' eqbrty'.
         rewrite (trans_expand_lets (shiftnP #|Γ| xpred0)) //.
         eapply subject_is_open_term in Hbty.
         move: Hbty. rewrite /cbt. len.
         now rewrite shiftnP_add.
         rewrite (trans_smash_context (shiftnP #|Γ| xpred0)) //.
-        assert (bbody br' = expand_lets (trans_local cbctx) (trans (bbody br))) as ->.
+        assert (bbody br' = expand_lets (trans_local cbctx)
+          (trans (bbody br))) as ->.
         { rewrite trans_bbody. rewrite /br' /trans_branch; cbn [bbody].
           rewrite -/(inst_case_context (pparams p') (puinst p') _).
           cbn -[inst_case_context expand_lets].
           f_equal. rewrite /cbctx.
           rewrite (trans_case_branch_context (Γ := Γ) declc) //. }
-        eapply (typing_expand_lets (Σ := trans_global Σ)).
-        now rewrite trans_local_app in IHb.
-      * rewrite eqbrctx' eqbrty'.
+        eapply (@typing_expand_lets (cf' cf) (trans_global Σ) X9).
+        now rewrite trans_local_app in IHb. }
+      have tyty : @typing (cf' cf) (trans_global Σ)
+        (trans_local Γ,,, brctxold.1) brctxold.2 (tUniv ps).
+      { rewrite eqbrctx' eqbrty'.
         rewrite (trans_expand_lets (shiftnP #|Γ| xpred0)) //.
         eapply subject_is_open_term in Hbty.
         move: Hbty. rewrite /cbt. len.
         now rewrite shiftnP_add.
         rewrite (trans_smash_context (shiftnP #|Γ| xpred0)) //.
-        eapply (typing_expand_lets (Σ := trans_global Σ) _ _ _ (tUniv ps)).
-        now rewrite trans_local_app in IHbty.
-
+        eapply (@typing_expand_lets (cf' cf) (trans_global Σ) X9 _ _ _
+          (tUniv ps)).
+        now rewrite trans_local_app in IHbty. }
+      rewrite e1.
+      repeat split.
+      * rewrite eqbrctx'.
+        rewrite trans_local_app in Hbctx.
+        eapply wf_local_smash_end in Hbctx.
+        rewrite (trans_smash_context (shiftnP #|Γ| xpred0)) //.
+      * exact (@type_reduction (cf' cf) (trans_global Σ) X9 _ _ _ _
+          tybody red2).
+      * exact (@subject_reduction (cf' cf) (trans_global Σ) _ _ _ _ X9
+          tyty red2). }
+    1:{ exact isty. }
+    have wfΓ' := X0 X9.
+    have clΓ := @wf_local_closed_context (cf' cf) (trans_global Σ) _ X9
+      wfΓ'.
+    symmetry.
+    eapply (@ws_cumul_pb_red_r_inv (cf' cf) (trans_global Σ) X9).
+    { apply ws_cumul_pb_refl => //.
+      exact (@isType_is_open_term (cf' cf) (trans_global Σ) X9 _ _ isty). }
+    eapply red_mkApps_f.
+    rewrite eqpc trans_predicate_preturn -eqpci.
+    exact (@red_it_mkLambda_or_LetIn_smash (cf' cf) (trans_global Σ)
+      _ _ _).
   - rewrite (trans_subst (shiftnP #|projection_context p.(proj_ind) mdecl idecl u| xpred0) (shiftnP #|Γ| xpred0)).
     { rewrite /projection_context /=; len. cbn.
       destruct (declared_projection_type_and_eq _ isdecl) as [[] ?].
@@ -4175,12 +4891,17 @@ Proof.
 Qed.
 
 Lemma trans_ind_realargs m k i :
+  ind_type i = it_mkProd_or_LetIn (ind_params m)
+    (it_mkProd_or_LetIn (ind_indices i) (tUniv (ind_univ i))) ->
   ind_realargs i = ind_realargs (trans_one_ind_body m k i).
 Proof.
-  unfold ind_realargs.
-  rewrite (trans_destArity []).
-  destruct destArity => //. destruct p.
-  now len.
+  intros eq.
+  rewrite /ind_realargs eq /= -it_mkProd_or_LetIn_app.
+  rewrite -it_mkProd_or_LetIn_app.
+  rewrite !destArity_it_mkProd_or_LetIn /=.
+  rewrite !smash_context_length !app_context_nil_l !context_assumptions_app.
+  rewrite context_assumptions_smash_context /= /trans_local.
+  now rewrite !context_assumptions_map.
 Qed.
 
 Lemma closedn_subst1 n b t :
@@ -4312,6 +5033,49 @@ Proof.
   - constructor; auto.
 Qed.
 
+Lemma sp_arity_smash_indices npars sp k Δ s :
+  sp_arity npars sp k (it_mkProd_or_LetIn Δ (tUniv s)) ->
+  sp_arity npars sp k (it_mkProd_or_LetIn (smash_context [] Δ) (tUniv s)).
+Proof.
+  induction Δ in k |- * using ctx_length_rev_ind; auto.
+  destruct d as [na [b|] ty].
+  - rewrite smash_context_app_def it_mkProd_or_LetIn_app /=.
+    intros h; depelim h.
+    rewrite /subst1 subst_it_mkProd_or_LetIn /= in h.
+    apply X => //. now len.
+  - rewrite smash_context_app_ass !it_mkProd_or_LetIn_app /=.
+    intros h; depelim h.
+    + constructor => //. now apply X.
+    + eapply spa_index => //. now apply X.
+Qed.
+
+(** Expanding the lets of the indices preserves the uniform parameters
+  condition on arities. *)
+Lemma sp_arity_smash npars sp k Γ Δ s :
+  sp_arity npars sp k
+    (it_mkProd_or_LetIn Γ (it_mkProd_or_LetIn Δ (tUniv s))) ->
+  sp_arity npars sp k (it_mkProd_or_LetIn Γ
+    (it_mkProd_or_LetIn (smash_context [] Δ) (tUniv s))).
+Proof.
+  induction Γ in k, Δ |- * using ctx_length_rev_ind.
+  - apply sp_arity_smash_indices.
+  - destruct d as [na [b|] ty].
+    + rewrite !it_mkProd_or_LetIn_app /=.
+      intros h; depelim h. constructor.
+      move: h; rewrite /subst1 !subst_it_mkProd_or_LetIn /=.
+      rewrite -smash_context_subst_empty.
+      apply X. now len.
+    + rewrite !it_mkProd_or_LetIn_app /=.
+      intros h; depelim h.
+      * constructor => //. now apply X.
+      * eapply spa_index => //. now apply X.
+Qed.
+
+Definition ind_arities_eq (mdecl : mutual_inductive_body) :=
+  All (fun idecl => ind_type idecl = it_mkProd_or_LetIn (ind_params mdecl)
+    (it_mkProd_or_LetIn (ind_indices idecl) (tUniv (ind_univ idecl))))
+    (ind_bodies mdecl).
+
 Section PosTrans.
   Context {cf : checker_flags} {Σ : global_env} {wfΣ : wf Σ}.
 
@@ -4347,12 +5111,14 @@ Section PosTrans.
 
   Fixpoint positive_argument_trans {mdecl sp rc k lax a}
     (h : positive_argument Σ mdecl sp rc k lax a) {struct h} :
+    ind_arities_eq mdecl ->
     on_free_vars_ctx xpred0 (ind_params mdecl) ->
     forall n, closedn n (argument_to_term #|ind_bodies mdecl| #|sp| k a) ->
     positive_argument (trans_global_env Σ) (trans_minductive_body mdecl)
       sp rc k lax (trans_argument a)
   with positive_inst_trans {mdecl sp rc k mdecl' sp' j l}
     (h : positive_inst Σ mdecl sp rc k mdecl' sp' j l) {struct h} :
+    ind_arities_eq mdecl ->
     on_free_vars_ctx xpred0 (ind_params mdecl) ->
     on_free_vars_ctx xpred0 (ind_params mdecl') ->
     forall n, All (fun p => closedn n (it_mkLambda_or_LetIn p.1
@@ -4362,6 +5128,7 @@ Section PosTrans.
       (map (fun p => (trans_local p.1, trans_argument p.2)) l)
   with positive_cstr_trans {mdecl sp rcm i k rc t}
     (h : positive_cstr Σ mdecl sp rcm i k rc t) {struct h} :
+    ind_arities_eq mdecl ->
     on_free_vars_ctx xpred0 (ind_params mdecl) ->
     forall n, closedn n t ->
     positive_cstr (trans_global_env Σ) (trans_minductive_body mdecl)
@@ -4376,7 +5143,7 @@ Section PosTrans.
         |mdecl sp rc k largs i idecl inst hi hlen hl hinst
         |mdecl sp rc k largs ind u l inst mdecl' idecl' sp' hd hv hn hl
           hinst hpi];
-        intros onpars n cl; cbn.
+        intros onar onpars n cl; cbn.
       + constructor. now apply notin_trans.
       + constructor => //.
         * rewrite uparam_arity_trans //. now len.
@@ -4384,7 +5151,8 @@ Section PosTrans.
         * len. solve_all. now apply notin_trans.
       + econstructor.
         * cbn. rewrite nth_error_mapi hi /= //.
-        * len. now rewrite -trans_ind_realargs.
+        * len. rewrite -trans_ind_realargs //.
+          exact (nth_error_all hi onar).
         * now apply notin_ctx_trans.
         * len. solve_all. now apply notin_trans.
       + econstructor.
@@ -4402,7 +5170,7 @@ Section PosTrans.
     (* positive_inst *)
     - destruct h as [mdecl sp rc k mdecl' sp'
         |mdecl sp rc k mdecl' sp' j ll a l hj hll hnoc ha hl];
-        intros onpars onpars' n cl; cbn.
+        intros onar onpars onpars' n cl; cbn.
       + constructor.
       + depelim cl. rename i into cla.
         rewrite closedn_it_mkLambda_or_LetIn_eq in cla.
@@ -4421,7 +5189,7 @@ Section PosTrans.
         |mdecl sp rcm i k rc na b ty t h
         |mdecl sp rcm i k rc na ty t a hk eq ha hlax h
         |mdecl sp rcm i k rc l hk hcl hnotin];
-        intros onpars n cl; cbn.
+        intros onar onpars n cl; cbn.
       + move/andP: cl => [clty' clt]. constructor => //.
         * now eapply closedn_trans.
         * eapply positive_cstr_trans; tea.
@@ -4448,14 +5216,20 @@ Section PosTrans.
       pose proof (declared_minductive_closed decl) as clm.
       move/andP: clm => [_ clbodies].
       have onpars := declared_minductive_params_closed decl.
+      have onar : ind_arities_eq mdecl.
+      { eapply All_impl; [exact (declared_minductive_arities decl)|].
+        now intros ? []. }
       pose proof (on_declared_minductive wfΣ decl) as onm.
       constructor.
       + exact hlen.
       + eapply alli_impl; tea. intros j b. now rewrite uparam_arity_trans.
       + cbn. eapply All_mapi. eapply forallb_All in clbodies.
-        eapply All_Alli; [exact (All_mix hty clbodies)|].
-        intros j x [hsp clx]. move/andP: clx => [/andP [/andP [clx _] _] _].
-        cbn. now eapply sp_arity_trans.
+        eapply All_Alli; [exact (All_mix onar (All_mix hty clbodies))|].
+        intros j x [eqx [hsp clx]].
+        move/andP: clx => [/andP [/andP [clx _] _] _].
+        cbn. eapply sp_arity_smash.
+        move: (sp_arity_trans _ _ _ _ _ hsp clx).
+        now rewrite eqx !trans_it_mkProd_or_LetIn.
       + cbn [ind_bodies trans_minductive_body]. eapply Alli_mapi.
         have onbs := onInductives onm.
         have clbs : All (closed_inductive_body mdecl) (ind_bodies mdecl)
@@ -4494,7 +5268,7 @@ Section PosTrans.
           rewrite (Nat.add_comm #|_| #|ind_params _|) Nat.add_assoc.
           exact H. }
         rewrite trans_cstr_type_smash //.
-        pose proof (positive_cstr_trans _ _ _ _ _ _ _ hp onpars _ clty)
+        pose proof (positive_cstr_trans _ _ _ _ _ _ _ hp onar onpars _ clty)
           as IHp.
         rewrite e !trans_it_mkProd_or_LetIn in IHp.
         now eapply positive_cstr_smash_middle in IHp.
@@ -4984,6 +5758,206 @@ Proof.
       }
 Qed.
 
+Lemma typing_ctx_prefix_conv {cf} {Σ : global_env_ext} {wfΣ : wf Σ}
+  {Γ Γ' Δ t T} :
+  Σ ;;; Γ ,,, Δ |- t : T -> wf_local Σ Γ' -> Σ ⊢ Γ' = Γ ->
+  Σ ;;; Γ' ,,, Δ |- t : T.
+Proof.
+  intros ht wf' eq.
+  have wfΓ'Δ : wf_local Σ (Γ' ,,, Δ).
+  { eapply ws_cumul_ctx_pb_wf_local; tea.
+    - now eapply typing_wf_local.
+    - now symmetry. }
+  eapply PCUICContextConversionTyp.closed_context_cumulativity
+    with (pb := Conv); tea.
+  eapply ws_cumul_ctx_pb_app_same; tea.
+  now eapply wf_local_closed_context.
+Qed.
+
+Lemma wf_arities_context_onArity {cf} {Σ : global_env_ext} {wfΣ : wf Σ} l :
+  All (fun idecl => on_type_rel (lift_typing typing) Σ [] (ind_type idecl)
+    rel_of_Type) l ->
+  wf_local Σ (arities_context l).
+Proof.
+  unfold arities_context.
+  induction l using rev_ind. 1: constructor.
+  intros Ha.
+  rewrite rev_map_app.
+  simpl. apply All_app in Ha as [Hl Hx].
+  depelim Hx. clear Hx.
+  destruct o as (_ & s & Hs & _ & Her).
+  specialize (IHl Hl).
+  econstructor; eauto.
+  fold (arities_context l) in *.
+  cbn in Her.
+  repeat (eexists; cbn; tea).
+  now eapply weaken_ctx in Hs.
+Qed.
+
+(** The arity of a translated inductive smashes its indices. *)
+Lemma trans_onArity {cf} (Σ0 : global_env) univs m n idecl :
+  wf Σ0 -> wf_trans (Σ0, univs) ->
+  ind_type idecl = it_mkProd_or_LetIn (ind_params m)
+    (it_mkProd_or_LetIn (ind_indices idecl) (tUniv (ind_univ idecl))) ->
+  on_type_rel (lift_typing typing) (Σ0, univs) [] (ind_type idecl)
+    rel_of_Type ->
+  on_type_rel (lift_typing (@typing (cf' cf))) (trans_global (Σ0, univs))
+    [] (ind_type (trans_one_ind_body m n idecl)) rel_of_Type.
+Proof.
+  intros wfΣ wfΣ' eq onA.
+  rewrite eq in onA.
+  destruct onA as (_ & s & Hs & _ & Her).
+  have Hty := pcuic_expand_lets (Σ0, univs) [] _ _ wfΣ Hs wfΣ'.
+  rewrite !trans_it_mkProd_or_LetIn /= in Hty.
+  eapply type_it_mkProd_or_LetIn_smash_middle in Hty; tea.
+  rewrite /expand_lets /expand_lets_k /= in Hty.
+  repeat (eexists; cbn; tea).
+Qed.
+
+Lemma ctx_inst_lift_TermTyp {cf} {Σ : global_env_ext} {wfΣ : wf Σ}
+  {Γ s Δ} :
+  ctx_inst Σ Γ s Δ ->
+  PCUICTyping.ctx_inst (fun Γ t T => lift_typing typing Σ Γ (TermTyp t T))
+    Γ s Δ.
+Proof.
+  intros h; eapply ctx_inst_impl; tea. intros t T ht.
+  have := @validity _ _ wfΣ _ _ _ ht. intros (_ & u & hu & _).
+  split; [exact ht|]. exists u. split; [exact hu|]. now split.
+Qed.
+
+Lemma ctx_inst_unlift_TermTyp {cf} {Σ : global_env_ext} {Γ s Δ} :
+  PCUICTyping.ctx_inst (fun Γ t T => lift_typing typing Σ Γ (TermTyp t T))
+    Γ s Δ ->
+  ctx_inst Σ Γ s Δ.
+Proof.
+  intros h; eapply ctx_inst_impl; tea. intros t T ht.
+  now apply unlift_TermTyp in ht.
+Qed.
+
+Lemma ctx_inst_prefix_conv {cf} {Σ : global_env_ext} {wfΣ : wf Σ}
+  {Γ Γ' Δ s ctx} :
+  ctx_inst Σ (Γ ,,, Δ) s ctx -> wf_local Σ Γ' -> Σ ⊢ Γ' = Γ ->
+  ctx_inst Σ (Γ' ,,, Δ) s ctx.
+Proof.
+  intros h wf' eq.
+  induction h; constructor; auto.
+  now eapply typing_ctx_prefix_conv.
+Qed.
+
+Lemma cumul_ctx_relSpec_conv_ctx {cf} {Σ : global_env_ext} {wfΣ : wf Σ}
+  {Γ Γ' Δ Δ'} :
+  cumul_ctx_rel cumulSpec0 Σ Γ Δ Δ' ->
+  is_closed_context (Γ ,,, Δ) -> is_closed_context (Γ ,,, Δ') ->
+  Σ ⊢ Γ' = Γ ->
+  cumul_ctx_rel cumulSpec0 Σ Γ' Δ Δ'.
+Proof.
+  intros c cl cl' eq.
+  eapply cumul_ctx_relSpec_Algo in c; tea.
+  apply ws_cumul_ctx_pb_rel_cumulSpec.
+  apply ws_cumul_ctx_pb_rel_app.
+  apply ws_cumul_ctx_pb_rel_app in c.
+  have clΓ' := ws_cumul_ctx_pb_closed_left eq.
+  specialize (clΓ' wfΣ).
+  have len : #|Γ'| = #|Γ| := All2_fold_length eq.
+  have clapp : forall Δ, is_closed_context (Γ ,,, Δ) ->
+    is_closed_context (Γ' ,,, Δ).
+  { intros d; rewrite !on_free_vars_ctx_app => /andP[] _ h.
+    now rewrite clΓ' /= len. }
+  etransitivity.
+  { eapply ws_cumul_ctx_pb_app_same; [now apply clapp|].
+    now eapply ws_cumul_ctx_pb_eq_le. }
+  etransitivity; tea.
+  eapply ws_cumul_ctx_pb_app_same; tea.
+  eapply ws_cumul_ctx_pb_eq_le. now symmetry.
+Qed.
+
+(** [trans_arities_ws_cumul_ctx] under a universe instance. *)
+Lemma trans_arities_ws_cumul_ctx_inst {cf} {Σ : global_env_ext}
+  {wfΣ : wf Σ} mdecl u :
+  All (fun idecl => (ind_type idecl = it_mkProd_or_LetIn (ind_params mdecl)
+      (it_mkProd_or_LetIn (ind_indices idecl) (tUniv (ind_univ idecl)))) ×
+    closed (ind_type idecl)) (ind_bodies mdecl) ->
+  Σ ⊢ (arities_context (ind_bodies (trans_minductive_body mdecl)))@[u] =
+    (trans_local (arities_context (ind_bodies mdecl)))@[u].
+Proof.
+  intros ha.
+  apply ws_cumul_ctx_pb_closed_assums.
+  rewrite /arities_context.
+  rewrite !rev_map_spec -map_rev -map_rev.
+  cbn. rewrite rev_mapi /trans_local map_map_compose map_mapi. cbn.
+  rewrite mapi_cst_map.
+  rewrite [_@[u]]map_map_compose map_map_compose.
+  apply All2_map, All_All2_refl, All_rev.
+  eapply All_impl; tea. cbn. intros x [eq clx].
+  split => //. symmetry.
+  rewrite -trans_subst_instance.
+  rewrite !subst_instance_it_mkProd_or_LetIn subst_instance_smash
+    -!trans_subst_instance_ctx.
+  rewrite eq !subst_instance_it_mkProd_or_LetIn /=.
+  apply trans_arity_ws_cumul => //.
+  change (tUniv (subst_instance_univ u (ind_univ x))) with
+    ((tUniv (ind_univ x))@[u]).
+  rewrite -!subst_instance_it_mkProd_or_LetIn trans_subst_instance -eq
+    on_free_vars_subst_instance.
+  apply trans_on_free_vars, closed_on_free_vars, clx.
+Qed.
+
+Lemma convSpec_conv_ctx {cf} {Σ : global_env_ext} {wfΣ : wf Σ}
+  {Γ Γ' T U} :
+  convSpec Σ Γ T U ->
+  is_closed_context Γ -> is_open_term Γ T -> is_open_term Γ U ->
+  Σ ⊢ Γ' = Γ ->
+  convSpec Σ Γ' T U.
+Proof.
+  intros c clΓ clT clU eq.
+  eapply convSpec_convAlgo_curry in c; tea.
+  eapply (cumulAlgo_cumulSpec _ (pb:=Conv)).
+  eapply ws_cumul_pb_ws_cumul_ctx; tea.
+Qed.
+
+Lemma type_local_ctx_wf_univ P Σ Γ Δ s :
+  type_local_ctx P Σ Γ Δ s -> wf_univ Σ s.
+Proof.
+  induction Δ as [|[na [b|] ty] Δ IHΔ] => //=; intros [h _]; eauto.
+Qed.
+
+Lemma type_local_ctx_app {cf} Σ Γ Δ Δ' s :
+  type_local_ctx (lift_typing typing) Σ Γ Δ s ->
+  type_local_ctx (lift_typing typing) Σ (Γ ,,, Δ) Δ' s ->
+  type_local_ctx (lift_typing typing) Σ Γ (Δ ,,, Δ') s.
+Proof.
+  induction Δ' as [|[na [b|] ty] Δ' IHΔ'] => //=.
+  all: intros h [h' hj]; split; eauto.
+  all: move: hj; rewrite /app_context app_assoc //.
+Qed.
+
+Lemma type_local_ctx_smash_gen {cf} {Σ : global_env_ext} {wfΣ : wf Σ}
+  {Γ Δ Δ' s} :
+  wf_local Σ Δ' ->
+  type_local_ctx (lift_typing typing) Σ Δ' Γ s ->
+  type_local_ctx (lift_typing typing) Σ (Δ' ,,, Γ) Δ s ->
+  type_local_ctx (lift_typing typing) Σ Δ' (smash_context Δ Γ) s.
+Proof.
+  induction Γ as [|[na [b|] ty] Γ IHΓ] in Δ |- * => //=.
+  all: intros wfΔ' [hΓ hj] hΔ; apply IHΓ => //.
+  - have wfΓ := type_local_ctx_wf_local _ _ _ _ wfΔ' hΓ.
+    eapply (PCUICContexts.subst_type_local_ctx _ _ [vdef na b ty]); tea.
+    + now constructor.
+    + apply subslet_def_tip. now eapply unlift_TermTyp.
+  - eapply (type_local_ctx_app _ _ [vass na ty]) => //=.
+    split => //. now eapply type_local_ctx_wf_univ.
+Qed.
+
+Lemma type_local_ctx_smash {cf} {Σ : global_env_ext} {wfΣ : wf Σ}
+  {Γ Δ s} :
+  wf_local Σ Γ ->
+  type_local_ctx (lift_typing typing) Σ Γ Δ s ->
+  type_local_ctx (lift_typing typing) Σ Γ (smash_context [] Δ) s.
+Proof.
+  intros wfΓ h. apply type_local_ctx_smash_gen => //=.
+  now eapply type_local_ctx_wf_univ.
+Qed.
+
 Lemma on_free_vars_projs p ind n k :
   forallb (on_free_vars (shiftnP 1 p)) (projs ind n k).
 Proof.
@@ -5012,13 +5986,42 @@ Proof.
   destruct d; cbn in *.
   * apply lift_typing_f_impl with (1 := ond) => //.
     intros ?? Hty; eapply (pcuic_expand_lets (Σ0, _) [] _ _ X Hty IHX).
-  * generalize ond. intros []; econstructor; eauto.
+  * generalize ond. intros [].
+    have arsS : All (fun idecl => (ind_type idecl =
+      it_mkProd_or_LetIn (ind_params m) (it_mkProd_or_LetIn
+        (ind_indices idecl) (tUniv (ind_univ idecl)))) ×
+      closed (ind_type idecl)) (ind_bodies m).
+    { eapply Alli_All; tea. intros k idecl oib. cbv beta.
+      split; [exact (ind_arity_eq oib)|].
+      destruct (onArity oib) as (_ & s & Hs & _).
+      now eapply subject_closed in Hs. }
+    have arsT : All (fun idecl => on_type_rel
+      (lift_typing (@typing (cf' cf))) (trans_global (Σ0, ind_ulvls m)) []
+      (ind_type idecl) rel_of_Type)
+      (ind_bodies (trans_minductive_body m)).
+    { cbn [ind_bodies trans_minductive_body].
+      eapply (Alli_All (P := fun _ x => on_type_rel
+        (lift_typing (@typing (cf' cf))) (trans_global (Σ0, ind_ulvls m))
+        [] (ind_type x) rel_of_Type) (n := 0)).
+      2:{ intros k idecl h; exact h. }
+      eapply (Alli_mapi (trans_one_ind_body m) 0 (ind_bodies m)).1.
+      eapply Alli_impl; tea. intros k idecl oib. cbv beta.
+      eapply trans_onArity; tea.
+      - exact (ind_arity_eq oib).
+      - exact (onArity oib). }
+    (* The arities of the translation are only convertible to the
+      translated arities, as the indices are smashed. *)
+    have wfar := @wf_arities_context_onArity (cf' cf)
+      (trans_global (Σ0, ind_ulvls m)) IHX _ arsT.
+    have convar := @trans_arities_ws_cumul_ctx (cf' cf)
+      (trans_global (Σ0, ind_ulvls m)) IHX m arsS.
+    econstructor; eauto.
     + cbn.
       eapply (Alli_mapi _ _ _).1, Alli_impl; tea.
       intros n idecl onind; generalize onind; intros []; econstructor; tea.
-      { cbn. rewrite ind_arity_eq !trans_it_mkProd_or_LetIn //. }
-      { cbn. apply lift_typing_f_impl with (1 := onArity) => // ?? Hty.
-        exact (pcuic_expand_lets (Σ0, ind_ulvls m) [] _ _ X Hty IHX). }
+      { reflexivity. }
+      { exact (trans_onArity Σ0 (ind_ulvls m) m n idecl X IHX
+          ind_arity_eq onArity). }
       { instantiate (1 := ind_cunivs).
         red in onConstructors.
         eapply All2_map_left, All2_impl; tea.
@@ -5046,7 +6049,11 @@ Proof.
         { cbn; rewrite /trans_cstr_concl /trans_cstr_concl_head /cstr_concl_head. now len. }
         { eapply trans_lift_typing_it with on_ctype => // Hty. set (s := _.2.π1) in *; clearbody s.
           epose proof (pcuic_expand_lets (Σ0, ind_ulvls m) _ _ _ X Hty IHX).
-          rewrite trans_arities_context. cbn.
+          eapply (PCUICContextConversionTyp.closed_context_cumulativity
+            (pb := Conv) _ (Γ' := arities_context
+              (ind_bodies (trans_minductive_body m)))) in X0;
+            [|exact wfar|exact convar].
+          cbn.
           rewrite cstr_eq in X0. rewrite !trans_it_mkProd_or_LetIn in X0.
           eapply type_it_mkProd_or_LetIn_smash_middle in X0.
           eapply meta_conv_term; tea. f_equal. f_equal.
@@ -5059,15 +6066,16 @@ Proof.
           relativize #|cstr_args cdecl|.
           erewrite map_expand_lets_to_extended_list_k_above; now try len.
           now len. }
-        { rewrite trans_arities_context /=.
-          clear -X onud on_cargs IHX.
-          rewrite -trans_local_app.
+        { cbn [ind_params trans_minductive_body cstr_args
+            trans_constructor_body].
+          clear -X onud on_cargs IHX wfar convar.
           induction (cstr_args cdecl) in univs, on_cargs |- * => //.
           destruct a as [na [b|] ty].
           - apply IHc. apply on_cargs.
           - cbn [trans_local map].
             rewrite [smash_context _ (_ :: _)](smash_context_app_expand _ _ [_]).
-            rewrite /snoc; cbn. unfold app_context. cbn.
+            rewrite /snoc; cbn -[arities_context]. unfold app_context.
+            cbn -[arities_context].
             rewrite expand_lets_ctx_tip /=.
             destruct univs => //.
             split. cbn in IHc. apply IHc, on_cargs.
@@ -5084,27 +6092,53 @@ Proof.
             rewrite trans_local_app in ht.
             rewrite -> (trans_smash_context (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0)) in ht; auto.
             rewrite (trans_expand_lets (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0)) // in ht.
-            rewrite shiftnP_add Nat.add_assoc //. }
+            rewrite shiftnP_add Nat.add_assoc //.
+            rewrite trans_local_app -app_context_assoc in ht.
+            change (trans_local []) with (@nil context_decl) in ht.
+            change (trans_local (ind_params m) ++ arities_context
+              (mapi (trans_one_ind_body m) (ind_bodies m))) with
+              (arities_context (ind_bodies (trans_minductive_body m)) ,,,
+               trans_local (ind_params m)).
+            rewrite -app_context_assoc.
+            exact (@typing_ctx_prefix_conv (cf' cf)
+              (trans_global (Σ0, ind_ulvls m)) IHX _ _ _ _ _ ht wfar
+              convar). }
         { move: on_cindices.
           len.
-          rewrite trans_arities_context; cbn.
-          rewrite -(trans_smash_context (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0) []) //.
-          rewrite -[trans_local (ind_params m) ++ _]trans_local_app.
-          rewrite -[_ ++ _]trans_local_app.
+          cbn [ind_params trans_minductive_body cstr_args cstr_indices
+            trans_constructor_body ind_indices trans_one_ind_body].
           intros ci.
-          eapply (ctx_inst_expand_lets (Σ := (Σ0, ind_ulvls m))) in ci; cbn in ci.
+          eapply (ctx_inst_expand_lets (Σ := (Σ0, ind_ulvls m))) in ci;
+            cbn in ci.
           rewrite List.rev_involutive in ci.
           rewrite expand_lets_ctx_lift_context_cancel in ci.
-          rewrite -(trans_expand_lets_map (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0)) //.
+          eapply trans_ctx_inst_expand_lets in ci; tea.
+          eapply ctx_inst_unlift_TermTyp in ci.
+          rewrite -(trans_expand_lets_map
+            (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0)) //.
           rewrite shiftnP_add Nat.add_assoc //.
+          apply (@ctx_inst_lift_TermTyp (cf' cf)
+            (trans_global (Σ0, ind_ulvls m)) IHX).
+          have e := smash_context_lift [] 0
+            (context_assumptions (cstr_args cdecl))
+            (trans_local (ind_indices idecl)).
+          rewrite /= in e. rewrite /= -e.
+          apply (fst ctx_inst_smash).
+          rewrite -app_context_assoc.
+          eapply (@ctx_inst_prefix_conv (cf' cf)
+            (trans_global (Σ0, ind_ulvls m)) IHX);
+            [|exact wfar|exact convar].
+          rewrite app_context_assoc.
+          rewrite -(trans_smash_context
+            (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0) []) //.
+          rewrite -!trans_local_app.
           rewrite -(trans_lift_context (shiftnP #|ind_params m| xpred0)).
           { rewrite ind_arity_eq in onArity.
             destruct onArity as (_ & s & Hs & _).
             eapply subject_is_open_term in Hs.
             move: Hs; rewrite !on_free_vars_it_mkProd_or_LetIn /=.
             move/and3P => [] _. now rewrite shiftnP0. }
-          rewrite -map_rev.
-          eapply trans_ctx_inst_expand_lets in ci; tea.
+          rewrite -map_rev. exact ci.
           rewrite List.rev_involutive.
           relativize (context_assumptions (cstr_args cdecl)). cbn.
           eapply weakening_wf_local. 3:now len.
@@ -5138,8 +6172,8 @@ Proof.
           rewrite -!trans_it_mkProd_or_LetIn.
           rewrite cstr_eq in on_ctype_positive.
           eapply positive_cstr_smash_middle in on_ctype_positive.
-          eapply (positive_cstr_trans (wfΣ := X) on_ctype_positive parsfvs
-            #|ind_bodies m|).
+          eapply (positive_cstr_trans (wfΣ := X) on_ctype_positive
+            (All_impl arsS (fun _ x => fst x)) parsfvs #|ind_bodies m|).
           rewrite on_free_vars_closedn.
           rewrite cstr_eq in on_ctype.
           destruct on_ctype as (_ & s & Hs & _).
@@ -5151,14 +6185,56 @@ Proof.
           rewrite on_free_vars_ctx_smash //.
           len. rewrite on_free_vars_expand_lets_k //. }
         { intros v indv.
-          move: (on_ctype_variance v indv). clear -indv parsfvs onVariance onc X onu ond onud IHX onParams oncargs oncindices.
+          move: (on_ctype_variance v indv).
+          clear -indv parsfvs onVariance onc X onu ond onud IHX onParams
+            oncargs oncindices arsS.
           rewrite indv in onVariance.
           eapply variance_ulvls_insts in onVariance as [univs' [u [u' [eqv hunivs cu cu' equlen eqvlen equ' cli equ]]]].
           rewrite /cstr_respects_variance.
           rewrite eqv.
           intuition auto.
           { cbn [cstr_args trans_constructor_body].
-            rewrite smash_context_idempotent.
+            (* The arguments are smashed by the translation: smash them in
+               the hypothesis too. *)
+            have cla : is_closed_context (ind_arities m ,,,
+              smash_context [] (ind_params m) ,,,
+              expand_lets_ctx (ind_params m) (cstr_args cdecl)).
+            { have w : wf_local (Σ0, univs')
+                (subst_instance u
+                  (ind_arities m ,,, ind_params m ,,, cstr_args cdecl)).
+              { pose proof (on_cargs onc) as X0. simpl in X0.
+                eapply univs_local_ctx_wf_local in X0 => //.
+                eapply typing_subst_instance_wf_local; tea.
+                split => //. cbn.
+                - destruct ind_ulvls. cbn in eqv. noconf eqv.
+                  now eapply on_udecl_on_udecl_prop.
+                - eapply weaken_wf_local => //.
+                  now eapply wf_arities_context'. }
+              rewrite !subst_instance_app_ctx in w.
+              eapply wf_local_expand_lets in w.
+              eapply wf_local_closed_context in w.
+              rewrite -subst_instance_expand_lets_ctx
+                -(subst_instance_smash _ _ []) -!subst_instance_app_ctx
+                on_free_vars_ctx_subst_instance in w.
+              exact w. }
+            have cl1 : is_closed_context
+              ((ind_arities m ,,, smash_context [] (ind_params m))@[u] ,,,
+               (expand_lets_ctx (ind_params m) (cstr_args cdecl))@[u]).
+            { rewrite -subst_instance_app_ctx.
+              rewrite on_free_vars_ctx_subst_instance //. }
+            have cl2 : is_closed_context
+              ((ind_arities m ,,, smash_context [] (ind_params m))@[u] ,,,
+               (expand_lets_ctx (ind_params m) (cstr_args cdecl))@[u']).
+            { move: cla. rewrite on_free_vars_ctx_app => /andP[] h1 h2.
+              rewrite on_free_vars_ctx_app.
+              rewrite !on_free_vars_ctx_subst_instance h1 /=.
+              move: h2. now len. }
+            eapply cumul_ctx_relSpec_smash in a; tea.
+            have esm : forall Γ Δ, smash_context [] (expand_lets_ctx Γ Δ) =
+              expand_lets_ctx Γ (smash_context [] Δ).
+            { intros. now rewrite expand_lets_smash_context. }
+            rewrite -!(subst_instance_smash _ _ []) !esm in a.
+            clear cla cl1 cl2 esm.
             cbn [ind_params trans_minductive_body].
             have clpars : is_closed_context (ind_params m).
             { now eapply wf_local_closed_context in onParams. }
@@ -5166,7 +6242,51 @@ Proof.
             rewrite -(trans_smash_context (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0) []) //.
             rewrite -(trans_expand_lets_ctx xpred0 (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0)) //.
             rewrite on_free_vars_ctx_smash //.
-            rewrite [ind_arities _]trans_arities_context -trans_local_app.
+            have clsrc : is_closed_context (ind_arities m ,,,
+              SE.smash_context [] (ind_params m) ,,,
+              SE.expand_lets_ctx (ind_params m)
+                (SE.smash_context [] (cstr_args cdecl))).
+            { have w : wf_local (Σ0, univs')
+                ((ind_arities m ,,, SE.smash_context [] (ind_params m))@[u] ,,,
+                 (SE.expand_lets_ctx (ind_params m)
+                   (SE.smash_context [] (cstr_args cdecl)))@[u]).
+              { rewrite subst_instance_app subst_instance_smash.
+                rewrite subst_instance_expand_lets_ctx.
+                eapply wf_local_expand_lets.
+                rewrite subst_instance_smash.
+                unshelve eapply wf_local_smash_end. cbn; auto.
+                rewrite -!subst_instance_app_ctx.
+                pose proof (on_cargs onc) as X0. simpl in X0.
+                eapply univs_local_ctx_wf_local in X0 => //.
+                eapply typing_subst_instance_wf_local; tea.
+                split => //. cbn.
+                - destruct ind_ulvls. cbn in eqv. noconf eqv.
+                  now eapply on_udecl_on_udecl_prop.
+                - eapply weaken_wf_local => //.
+                  now eapply wf_arities_context'. }
+              eapply wf_local_closed_context in w.
+              now rewrite -subst_instance_app_ctx
+                on_free_vars_ctx_subst_instance in w. }
+            have clinst : forall u1 u2 Γ Δ, is_closed_context (Γ ,,, Δ) ->
+              is_closed_context (Γ@[u1] ,,, Δ@[u2]).
+            { intros u1 u2 Γ Δ. rewrite !on_free_vars_ctx_app
+                !on_free_vars_ctx_subst_instance. now len. }
+            (* The translated arities are only convertible to the
+               translation of the arities. *)
+            eapply (@cumul_ctx_relSpec_conv_ctx (cf' cf) _ _
+              (trans_local (ind_arities m ,,,
+                SE.smash_context [] (ind_params m)))@[u]).
+            2-3:apply clinst; rewrite -trans_local_app;
+              now apply trans_is_closed_context.
+            2:{ rewrite trans_local_app !subst_instance_app_ctx.
+                symmetry.
+                eapply ws_cumul_ctx_pb_app_same.
+                { apply clinst. rewrite -trans_local_app.
+                  apply trans_is_closed_context.
+                  move: clsrc. rewrite on_free_vars_ctx_app.
+                  now move/andP => []. }
+                symmetry.
+                apply trans_arities_ws_cumul_ctx_inst, arsS. }
             rewrite -!trans_subst_instance_ctx.
             cbn in a. cbn.
             eapply (trans_cumul_ctx_rel' (Σ := (Σ0, univs'))
@@ -5221,13 +6341,23 @@ Proof.
             rewrite shiftnP_add Nat.add_assoc //.
             cbn -[ind_arities].
             rewrite -(trans_smash_context (shiftnP (#|ind_params m| + #|ind_bodies m|) xpred0) []) //.
-            rewrite [ind_arities _]trans_arities_context.
-            rewrite -[trans_local _ ++ _]trans_local_app.
+            have clar : is_closed_context (ind_arities m) :=
+              @wf_local_closed_context _ (Σ0, Polymorphic_ctx cst) _ X
+                (@wf_arities_context' _ (Σ0, Polymorphic_ctx cst) X kn m ond).
             have fvsparsargs : on_free_vars_ctx (shiftnP #|ind_bodies m| xpred0)
               (ind_params m,,, SE.smash_context [] (cstr_args cdecl)).
             { rewrite on_free_vars_ctx_app; apply /andP; split.
               eapply (on_free_vars_ctx_mon 0); tea. lia.
               rewrite on_free_vars_ctx_smash // shiftnP_add //. }
+            (* The translated arities are only convertible to the
+               translation of the arities. *)
+            eapply (@convSpec_conv_ctx (cf' cf) _ _
+              (map (map_decl (subst_instance u))
+                (smash_context []
+                  (trans_local (SE.smash_context [] (cstr_args cdecl))
+                    ++ trans_local (ind_params m))
+                  ++ trans_local (ind_arities m)))).
+            1:{ rewrite -[trans_local _ ++ _]trans_local_app.
             rewrite -(trans_smash_context (shiftnP (#|ind_bodies m|) xpred0) []) //.
             rewrite -[_ ++ _]trans_local_app.
             rewrite -[map (map_decl _) _]trans_subst_instance_ctx.
@@ -5262,6 +6392,48 @@ Proof.
             rewrite smash_context_app smash_context_idempotent.
             rewrite -smash_context_app.
             now rewrite !expand_lets_expand_lets. }
+            1:{ rewrite -[trans_local _ ++ _]trans_local_app.
+                rewrite -(trans_smash_context
+                  (shiftnP #|ind_bodies m| xpred0) []) //.
+                rewrite -[_ ++ _]trans_local_app.
+                rewrite -[map (map_decl _) _]trans_subst_instance_ctx.
+                apply trans_is_closed_context.
+                rewrite on_free_vars_ctx_subst_instance.
+                rewrite on_free_vars_ctx_app clar /=.
+                rewrite on_free_vars_ctx_smash //. now len. }
+            1-2:rewrite -[trans_local _ ++ _]trans_local_app;
+              rewrite -(trans_smash_context
+                (shiftnP #|ind_bodies m| xpred0) []) //;
+              rewrite -[_ ++ _]trans_local_app;
+              rewrite -[map (map_decl _) _]trans_subst_instance_ctx;
+              rewrite -!(trans_expand_lets
+                (shiftnP #|ind_bodies m| xpred0)) //;
+              [ len => /=; rewrite -shiftnP_add;
+                rewrite (on_free_vars_expand_lets_k _ _ 0) //
+                  shiftnP_add // /= shiftnP_add //
+              | rewrite -!trans_subst_instance;
+                eapply trans_on_free_vars; len;
+                rewrite on_free_vars_subst_instance -shiftnP_add;
+                (relativize (#|[]| + _);
+                  [apply on_free_vars_expand_lets_k => //|now len]);
+                len => /=; rewrite -shiftnP_add;
+                rewrite (on_free_vars_expand_lets_k _ _ 0) //
+                  shiftnP_add // /= shiftnP_add // ].
+            rewrite !map_app.
+            symmetry.
+            eapply ws_cumul_ctx_pb_app_same.
+            2:{ symmetry. apply trans_arities_ws_cumul_ctx_inst, arsS. }
+            change (map (map_decl (subst_instance u)) ?l) with
+              (subst_instance u l).
+            change (map trans_decl ?l) with (trans_local l).
+            rewrite -[trans_local _ ++ _]trans_local_app.
+            rewrite -(trans_smash_context
+              (shiftnP #|ind_bodies m| xpred0) []) //.
+            rewrite -!trans_subst_instance_ctx -trans_local_app.
+            apply trans_is_closed_context.
+            rewrite -subst_instance_app_ctx on_free_vars_ctx_subst_instance.
+            rewrite on_free_vars_ctx_app clar /=.
+            rewrite on_free_vars_ctx_smash //. now len. }
         }
         { cbn. apply (rwP (is_assumption_context_spec _)). pcuic. }
       }
@@ -5283,6 +6455,7 @@ Proof.
       have lenprojs : #|ind_projs idecl| > 0.
       { destruct (ind_projs idecl) => /= //. lia. }
       destruct onProjections; econstructor; eauto; cbn; try len => //.
+      1:{ destruct (ind_indices idecl) => //. }
       rewrite context_assumptions_smash_context /= // context_assumptions_map //.
       eapply Alli_nth_hyp in on_projs.
       eapply Alli_map, Alli_impl; tea; cbv beta.
@@ -5332,6 +6505,9 @@ Proof.
       intuition auto.
       rewrite /PCUICLookup.global_ext_constraints.
       destruct indices_matter => //.
+      eapply (@type_local_ctx_smash (cf' cf)
+        (trans_global_env Σ0, ind_ulvls m) IHX).
+      { exact (trans_on_context (Σ := (Σ0, ind_ulvls m)) X IHX onParams). }
       now eapply (trans_type_local_ctx (Σ := (Σ0, ind_ulvls m))). }
     { simpl ind_variance in *.
       move: onIndices. rewrite /ind_respects_variance.
@@ -5348,6 +6524,35 @@ Proof.
       have fvsindices: on_free_vars_ctx (shiftnP (#|ind_params m|) xpred0)
           (ind_indices idecl).
       { move/wf_local_closed_context: wfindices; rewrite on_free_vars_ctx_app => /andP[] //. }
+      intros a.
+      (* The indices are smashed by the translation: smash them in the
+         hypothesis too. *)
+      have cla : is_closed_context (smash_context [] (ind_params m) ,,,
+        expand_lets_ctx (ind_params m) (ind_indices idecl)).
+      { have w := @wf_local_expand_lets _ (Σ0, ind_ulvls m) X []
+          (ind_params m) (ind_indices idecl).
+        rewrite !app_context_nil_l in w.
+        exact (@wf_local_closed_context _ (Σ0, ind_ulvls m) _ X
+          (w wfindices)). }
+      have cl1 : is_closed_context
+        ((smash_context [] (ind_params m))@[u] ,,,
+         (expand_lets_ctx (ind_params m) (ind_indices idecl))@[u]).
+      { rewrite -subst_instance_app_ctx.
+        rewrite on_free_vars_ctx_subst_instance //. }
+      have cl2 : is_closed_context
+        ((smash_context [] (ind_params m))@[u] ,,,
+         (expand_lets_ctx (ind_params m) (ind_indices idecl))@[u']).
+      { move: cla. rewrite on_free_vars_ctx_app => /andP[] h1 h2.
+        rewrite on_free_vars_ctx_app.
+        rewrite !on_free_vars_ctx_subst_instance h1 /=.
+        move: h2. now len. }
+      eapply cumul_ctx_relSpec_smash in a; tea.
+      have esm : forall Γ Δ, smash_context [] (expand_lets_ctx Γ Δ) =
+        expand_lets_ctx Γ (smash_context [] Δ).
+      { intros. now rewrite expand_lets_smash_context. }
+      rewrite -!(subst_instance_smash _ _ []) !esm in a.
+      clear cla cl1 cl2 esm. move: a.
+      cbn [ind_indices trans_one_ind_body].
       rewrite -(trans_smash_context (shiftnP (#|ind_params m|) xpred0) []) //.
       rewrite -(trans_expand_lets_ctx xpred0 (shiftnP (#|ind_params m|) xpred0)) //.
       rewrite on_free_vars_ctx_smash //.
@@ -5703,7 +6908,7 @@ Proof.
   - solve_all.
   - rewrite trans_mkApps. constructor; eauto; [|solve_all].
     now rewrite -trans_isConstruct -trans_isRel -trans_isFix.
-  - cbn. solve_all.
+  - cbn. rewrite trans_predicate_pparams /=. solve_all.
   - do 2 eapply Forall_map. repeat toAll. eapply All_impl; tea. cbn.
     intros x [expb IH].
     rewrite trans_bcontext trans_bbody. len; cbn. rewrite /id.
@@ -6129,6 +7334,24 @@ Proof.
   all: apply lift_wf_term_it_impl with (1 := t0) => //.
 Qed.
 
+Lemma onctx_rel_nf_smash Σ Γ Δ :
+  onctx_rel (nf Σ) Γ Δ -> on_free_vars_ctx (shiftnP #|Γ| xpred0) Δ ->
+  onctx_rel (nf Σ) Γ (smash_context [] Δ).
+Proof.
+  induction Δ as [|[na [b|] ty] Δ IH] => //=.
+  all: intros h cl; depelim h.
+  all: move: cl; rewrite on_free_vars_ctx_snoc => /andP[] cl cld.
+  - now apply IH.
+  - rewrite -smash_context_app_expand_acc.
+    rewrite (expand_lets_ctx_snoc _ []) /=.
+    constructor; first by apply IH.
+    destruct o as [_ o]. split => //=.
+    have := proj2 (ne_nf_smash_context Σ _ ty) o.
+    move/(_ _ Δ Γ [] eq_refl) => /=. apply.
+    move: cld. rewrite /on_free_vars_decl /test_decl /=.
+    now rewrite shiftnP_add; len.
+Qed.
+
 Lemma trans_ne_nf Σ Γ T :
   (ne Σ Γ T -> is_open_term Γ T -> ne (trans_global_env Σ) (trans_local Γ) (trans T)) /\
   (nf Σ Γ T -> is_open_term Γ T -> nf (trans_global_env Σ) (trans_local Γ) (trans T)).
@@ -6158,6 +7381,7 @@ Proof.
       rewrite trans_bbody.
       rewrite /inst_case_branch_context in H8.
       rewrite /inst_case_branch_context /=.
+      rewrite trans_predicate_pparams trans_predicate_puinst /=.
       rewrite -(trans_case_context Γ0); solve_all; eauto.
       forward H8. len. rewrite shiftnP_add in H10 => //.
       unshelve epose proof (proj2 (ne_nf_smash_context (trans_global Σ) _ _) H8 _
@@ -6165,22 +7389,48 @@ Proof.
         (trans_local Γ0) [] eq_refl).
       { cbn; len. rewrite shiftnP_add in H10. now apply trans_on_free_vars. }
       rewrite /id. rewrite {2 3}(trans_local_case_context Γ0) in H11; eauto. solve_all.
-    * cbn. solve_all.
+    * cbn. rewrite trans_predicate_pparams /=. solve_all.
     * rewrite /inst_case_predicate_context /= /id.
-      rewrite /map_context.
-      change (List.map trans_decl) with (trans_local).
-      rewrite -(trans_local_case_context Γ0) //. solve_all.
+      rewrite trans_predicate_pparams trans_predicate_puinst
+        trans_predicate_pcontext /= map_context_trans.
+      (* The predicate context is smashed by the translation. *)
+      have e := trans_case_context Γ0 p
+        {| bcontext := pcontext p; bbody := preturn p |}.
+      cbv zeta in e. rewrite trans_bcontext in e. cbn [bcontext] in e.
+      rewrite -e //. 1:solve_all. clear e.
+      have clp : on_free_vars_ctx (shiftnP #|Γ0| xpred0)
+        (inst_case_context (pparams p) (puinst p) (pcontext p)).
+      { move: H5. rewrite test_context_k_closed_on_free_vars_ctx => H5.
+        eapply (PCUICInstConv.on_free_vars_ctx_inst_case_context_nil
+          _ _ (puinst p)) in H5; tea.
+        eapply All_forallb. solve_all. }
+      apply (onctx_rel_nf_smash (trans_global_env Σ, Σ.2)).
+      2:{ len. now apply trans_on_free_vars_ctx. }
       rewrite /inst_case_predicate_context in X3.
-      eapply All_local_env_map; cbn; eauto. clear -H5 H3 X3.
-      rewrite test_context_k_closed_on_free_vars_ctx in H5.
-      eapply (PCUICInstConv.on_free_vars_ctx_inst_case_context_nil _ _ (puinst p)) in H5.
-      2:{ eapply All_forallb. solve_all. }
+      eapply All_local_env_map; cbn; eauto. clear -clp X3.
       eapply All_local_env_on_free_vars_ctx in X3; tea.
       eapply All_local_env_impl; tea. cbn. intros.
-      apply lift_wf_term_f_impl with (r := j_rel j) (u := j_univ j) (1 := X); intros t (Ht & ont).
+      apply lift_wf_term_f_impl with (r := j_rel j) (u := j_univ j)
+        (1 := X); intros t (Ht & ont).
       rewrite shiftnP_add in ont. len in Ht. now rewrite trans_local_app in Ht.
-    * rewrite -(trans_local_case_context Γ0 p) //. solve_all. cbn; eauto.
-      rewrite trans_local_app in H2. eapply H2. len. now rewrite shiftnP_add in H4.
+    * rewrite trans_predicate_pparams trans_predicate_puinst
+        trans_predicate_pcontext trans_predicate_preturn /= map_context_trans.
+      rewrite /id.
+      (* The return type has its lets expanded in the smashed context. *)
+      have e := trans_case_context Γ0 p
+        {| bcontext := pcontext p; bbody := preturn p |}.
+      cbv zeta in e. rewrite trans_bcontext in e. cbn [bcontext] in e.
+      rewrite -e //. 1:solve_all. clear e.
+      change (subst_context (List.rev (map trans (pparams p))) 0
+        ?ctx@[puinst p]) with
+        (inst_case_context (map trans (pparams p)) (puinst p) ctx).
+      rewrite -(trans_local_case_context Γ0) //. 1:solve_all.
+      forward H2. { len. now rewrite shiftnP_add in H4. }
+      rewrite trans_local_app in H2.
+      have := proj2 (ne_nf_smash_context (trans_global Σ) _ _) H2.
+      move/(_ _ _ (trans_local Γ0) [] eq_refl) => /=. apply.
+      len. rewrite -shiftnP_add. apply trans_on_free_vars.
+      exact H4.
   - rtoProp; intuition auto. eapply nf_lam; eauto.
     rewrite shiftnP_add in H4. eauto.
   - rewrite trans_mkApps /=.
@@ -6220,11 +7470,15 @@ Proof.
   move/negbTE: isp.
   rewrite /PCUICFirstorder.isPropositional.
   rewrite /lookup_inductive /lookup_inductive_gen /lookup_minductive_gen trans_lookup.
-  destruct lookup_env => //. destruct g => //. cbn. rewrite nth_error_mapi.
-  destruct nth_error => //=.
-  rewrite /PCUICFirstorder.isPropositionalArity.
-  rewrite (trans_destArity []). destruct destArity => //.
-  destruct p => //. now intros ->.
+  destruct lookup_env as [[|m]|] eqn:hl => //. cbn. rewrite nth_error_mapi.
+  destruct nth_error as [o|] eqn:hnth => //=.
+  (* The translated arity has smashed indices: use the arity equation. *)
+  have decl : declared_inductive Σ i m o.
+  { apply declared_inductive_from_gen. split => //. }
+  have eq := (on_declared_inductive decl).2.(ind_arity_eq).
+  rewrite /PCUICFirstorder.isPropositionalArity eq.
+  rewrite -!it_mkProd_or_LetIn_app !destArity_it_mkProd_or_LetIn /=.
+  now intros ->.
 Qed.
 
 Lemma expand_firstorder_type (Σ : global_declarations) n k t :

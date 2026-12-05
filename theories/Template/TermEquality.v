@@ -49,10 +49,16 @@ Definition global_variance_gen lookup gr napp :=
     match lookup_constructor_gen lookup ind k with
     | Some (mdecl, idecl, cdecl) =>
       if (cdecl.(cstr_arity) + mdecl.(ind_npars))%nat <=? napp then
-        (** Fully applied constructors are always compared at the same supertype,
-          which implies that no universe ws_cumul_pb needs to be checked here.
-          We will still check that the instances have the same length. *)
-        AllIrrelevant
+        (** Fully applied constructors of a cumulative inductive are compared
+          at the same supertype, so no universe ws_cumul_pb needs to be checked
+          for them; we still check that the instances have the same length. A
+          constructor of a non-cumulative inductive is compared by instance
+          equality even when fully applied, as Rocq's kernel does (function
+          [convert_constructors_gen] of kernel/conversion.ml). *)
+        match mdecl.(ind_variance) with
+        | Some _ => AllIrrelevant
+        | None => AllEqual
+        end
       else AllEqual
     | _ => AllEqual
     end
@@ -118,6 +124,65 @@ Definition cmp_global_instance_gen Σ cmp_ulvl pb gr napp :=
   cmp_opt_variance cmp_ulvl pb (global_variance_gen Σ gr napp).
 
 Notation cmp_global_instance Σ := (cmp_global_instance_gen (lookup_env Σ)).
+
+(** ** Comparison of matches
+
+  A match stores only the binder names of its contexts: its predicate and
+  branch contexts are the ones of the declaration of the inductive,
+  instantiated at the instance of the match. Two matches compare their
+  instances at the variance of the fully applied inductive, as in Rocq's
+  kernel (see [inductive_cumulativity_arguments] in kernel/conversion.ml).
+  Their contexts must also be related: the declaration's contexts,
+  instantiated at the two instances, are compared (see [eq_Case]). This is
+  the comparison PCUIC does on the contexts it stores. *)
+
+(** The variance of a fully applied inductive type, as given by
+    [global_variance_gen] once all its arguments are given. *)
+Definition ind_full_variance_gen lookup ind :=
+  match lookup_inductive_gen lookup ind with
+  | Some (mdecl, _) =>
+    match mdecl.(ind_variance) with
+    | Some var => Variance var
+    | None => AllEqual
+    end
+  | None => AllEqual
+  end.
+
+Definition cmp_case_instance_gen lookup cmp_ulvl ind :=
+  cmp_opt_variance cmp_ulvl Conv (ind_full_variance_gen lookup ind).
+
+Notation cmp_case_instance Σ := (cmp_case_instance_gen (lookup_env Σ)).
+
+(** Comparison of declarations and contexts, given a comparison of terms. *)
+Inductive compare_decl (eqt : term -> term -> Type) :
+  context_decl -> context_decl -> Type :=
+| compare_decl_vass na na' T T' :
+    eq_binder_annot na na' -> eqt T T' ->
+    compare_decl eqt (vass na T) (vass na' T')
+| compare_decl_vdef na na' b b' T T' :
+    eq_binder_annot na na' -> eqt b b' -> eqt T T' ->
+    compare_decl eqt (vdef na b T) (vdef na' b' T').
+
+Derive Signature NoConfusion for compare_decl.
+
+Notation compare_context eqt := (All2_fold (fun _ _ => compare_decl eqt)).
+
+(** A context instantiated at two instances. *)
+Definition compare_context_inst eqt (Γ : context) u u' :=
+  compare_context eqt Γ@[u] Γ@[u'].
+
+(** The predicate and branch contexts of the declaration of [ind],
+    instantiated at the two instances, are related. *)
+Definition eq_case_decl_contexts_gen lookup (eqt : term -> term -> Type)
+  ind u u' :=
+  forall mdecl idecl, lookup_inductive_gen lookup ind = Some (mdecl, idecl) ->
+  compare_context_inst eqt (ind_predicate_context ind mdecl idecl) u u' ×
+  All (fun cdecl =>
+    compare_context_inst eqt (cstr_branch_context ind mdecl cdecl) u u')
+    idecl.(ind_ctors).
+
+Notation eq_case_decl_contexts Σ :=
+  (eq_case_decl_contexts_gen (lookup_env Σ)).
 
 Lemma cmp_ulvl_instance_impl R R' :
   RelationClasses.subrelation R R' ->
@@ -256,7 +321,13 @@ Inductive eq_term_upto_univ_napp Σ
 
 | eq_Case ind p p' c c' brs brs' :
     All2 (eq_term_upto_univ_napp Σ cmp_ulvl cmp_univ Conv 0) p.(pparams) p'.(pparams) ->
-    cmp_ulvl_instance (cmp_ulvl Conv) p.(puinst) p'.(puinst) ->
+    cmp_case_instance Σ cmp_ulvl ind.(ci_ind) p.(puinst) p'.(puinst) ->
+    (* The contexts of the two matches are related: either the instances
+       are related pointwise, or the declaration's contexts instantiated at
+       them are. *)
+    (cmp_ulvl_instance (cmp_ulvl Conv) p.(puinst) p'.(puinst) +
+      eq_case_decl_contexts Σ (eq_term_upto_univ_napp Σ cmp_ulvl cmp_univ
+        Conv 0) ind.(ci_ind) p.(puinst) p'.(puinst)) ->
     eq_term_upto_univ_napp Σ cmp_ulvl cmp_univ Conv 0 p.(preturn) p'.(preturn) ->
     All2 eq_binder_annot p.(pcontext) p'.(pcontext) ->
     eq_term_upto_univ_napp Σ cmp_ulvl cmp_univ Conv 0 c c' ->
@@ -306,6 +377,163 @@ Inductive eq_term_upto_univ_napp Σ
 
 Notation eq_term_upto_univ Σ cmp_ulvl cmp_univ pb := (eq_term_upto_univ_napp Σ cmp_ulvl cmp_univ pb 0).
 
+(** ** Induction on comparison derivations
+
+  The declaration's contexts compared by [eq_Case] are not subterms of the
+  matches, so proofs about [eq_term_upto_univ_napp] go by induction on the
+  derivation. The following maps are transparent, so that the guard
+  condition sees the recursive calls they are given. *)
+
+Definition All2_map_rel {A B} {R Q : A -> B -> Type}
+  (f : forall x y, R x y -> Q x y) :=
+  fix aux l l' (a : All2 R l l') : All2 Q l l' :=
+  match a with
+  | All2_nil => All2_nil
+  | All2_cons _ _ _ _ r a => All2_cons (f _ _ r) (aux _ _ a)
+  end.
+
+Definition All_map_pred {A} {R Q : A -> Type} (f : forall x, R x -> Q x) :=
+  fix aux l (a : All R l) : All Q l :=
+  match a with
+  | All_nil => All_nil
+  | All_cons _ _ r a => All_cons (f _ r) (aux _ a)
+  end.
+
+Definition compare_decl_map {R Q : term -> term -> Type}
+  (f : forall x y, R x y -> Q x y) d d' (c : compare_decl R d d') :
+  compare_decl Q d d' :=
+  match c with
+  | compare_decl_vass _ _ _ _ na T =>
+    compare_decl_vass _ _ _ _ _ na (f _ _ T)
+  | compare_decl_vdef _ _ _ _ _ _ na b T =>
+    compare_decl_vdef _ _ _ _ _ _ _ na (f _ _ b) (f _ _ T)
+  end.
+
+Definition compare_context_map {R Q : term -> term -> Type}
+  (f : forall x y, R x y -> Q x y) :=
+  fix aux Γ Δ (a : compare_context R Γ Δ) : compare_context Q Γ Δ :=
+  match a with
+  | All2_fold_nil => @All2_fold_nil _ _
+  | All2_fold_cons _ _ _ _ a d =>
+    @All2_fold_cons _ _ _ _ _ _ (aux _ _ a) (compare_decl_map f _ _ d)
+  end.
+
+Definition eq_case_decl_contexts_map lookup {R Q : term -> term -> Type}
+  (f : forall x y, R x y -> Q x y) ind u u'
+  (h : eq_case_decl_contexts_gen lookup R ind u u') :
+  eq_case_decl_contexts_gen lookup Q ind u u' :=
+  fun mdecl idecl e =>
+    let '(hp, hbrs) := h mdecl idecl e in
+    (compare_context_map f _ _ hp,
+      All_map_pred (fun cdecl hc => compare_context_map f _ _ hc) _ hbrs).
+
+Section EqTermNestedRect.
+  Context (Σ : global_env)
+    (cmp_ulvl : conv_pb -> UnivLvl.t -> UnivLvl.t -> Prop)
+    (cmp_univ : conv_pb -> Universe.t -> Universe.t -> Prop)
+    (P : conv_pb -> nat -> term -> term -> Type).
+
+  Local Notation eqt := (eq_term_upto_univ_napp Σ cmp_ulvl cmp_univ).
+  (** A comparison together with its induction hypothesis. *)
+  Local Notation IH pb napp :=
+    (fun t u => eqt pb napp t u × P pb napp t u)%type.
+
+  Context
+    (HRel : forall pb napp n, P pb napp (tRel n) (tRel n))
+    (HEvar : forall pb napp e args args', All2 (IH Conv 0) args args' ->
+      P pb napp (tEvar e args) (tEvar e args'))
+    (HVar : forall pb napp id, P pb napp (tVar id) (tVar id))
+    (HUniv : forall pb napp s s', cmp_univ pb s s' ->
+      P pb napp (tUniv s) (tUniv s'))
+    (HApp : forall pb napp t t' u u', IH pb (#|u| + napp) t t' ->
+      All2 (IH Conv 0) u u' -> P pb napp (tApp t u) (tApp t' u'))
+    (HConst : forall pb napp c u u', cmp_ulvl_instance (cmp_ulvl Conv) u u' ->
+      P pb napp (tConst c u) (tConst c u'))
+    (HInd : forall pb napp i u u',
+      cmp_global_instance Σ cmp_ulvl pb (IndRef i) napp u u' ->
+      P pb napp (tInd i u) (tInd i u'))
+    (HConstruct : forall pb napp i k u u',
+      cmp_global_instance Σ cmp_ulvl pb (ConstructRef i k) napp u u' ->
+      P pb napp (tConstruct i k u) (tConstruct i k u'))
+    (HLambda : forall pb napp na na' ty ty' t t', eq_binder_annot na na' ->
+      IH Conv 0 ty ty' -> IH Conv 0 t t' ->
+      P pb napp (tLambda na ty t) (tLambda na' ty' t'))
+    (HProd : forall pb napp na na' a a' b b', eq_binder_annot na na' ->
+      IH Conv 0 a a' -> IH pb 0 b b' ->
+      P pb napp (tProd na a b) (tProd na' a' b'))
+    (HLetIn : forall pb napp na na' t t' ty ty' u u',
+      eq_binder_annot na na' -> IH Conv 0 t t' -> IH Conv 0 ty ty' ->
+      IH Conv 0 u u' -> P pb napp (tLetIn na t ty u) (tLetIn na' t' ty' u'))
+    (HCase : forall pb napp ind p p' c c' brs brs',
+      All2 (IH Conv 0) p.(pparams) p'.(pparams) ->
+      cmp_case_instance Σ cmp_ulvl ind.(ci_ind) p.(puinst) p'.(puinst) ->
+      (cmp_ulvl_instance (cmp_ulvl Conv) p.(puinst) p'.(puinst) +
+        eq_case_decl_contexts Σ (IH Conv 0) ind.(ci_ind) p.(puinst)
+          p'.(puinst)) ->
+      IH Conv 0 p.(preturn) p'.(preturn) ->
+      All2 eq_binder_annot p.(pcontext) p'.(pcontext) ->
+      IH Conv 0 c c' ->
+      All2 (fun x y => All2 eq_binder_annot (bcontext x) (bcontext y) ×
+        IH Conv 0 (bbody x) (bbody y)) brs brs' ->
+      P pb napp (tCase ind p c brs) (tCase ind p' c' brs'))
+    (HProj : forall pb napp p c c', IH Conv 0 c c' ->
+      P pb napp (tProj p c) (tProj p c'))
+    (HFix : forall pb napp mfix mfix' idx,
+      All2 (fun x y => ((IH Conv 0 x.(dtype) y.(dtype) ×
+        IH Conv 0 x.(dbody) y.(dbody)) × (x.(rarg) = y.(rarg))) ×
+        eq_binder_annot x.(dname) y.(dname)) mfix mfix' ->
+      P pb napp (tFix mfix idx) (tFix mfix' idx))
+    (HCoFix : forall pb napp mfix mfix' idx,
+      All2 (fun x y => ((IH Conv 0 x.(dtype) y.(dtype) ×
+        IH Conv 0 x.(dbody) y.(dbody)) × (x.(rarg) = y.(rarg))) ×
+        eq_binder_annot x.(dname) y.(dname)) mfix mfix' ->
+      P pb napp (tCoFix mfix idx) (tCoFix mfix' idx))
+    (HCast : forall pb napp t1 c t2 t1' c' t2', IH Conv 0 t1 t1' ->
+      eq_cast_kind c c' -> IH Conv 0 t2 t2' ->
+      P pb napp (tCast t1 c t2) (tCast t1' c' t2'))
+    (HInt : forall pb napp i, P pb napp (tInt i) (tInt i))
+    (HFloat : forall pb napp f, P pb napp (tFloat f) (tFloat f))
+    (HString : forall pb napp s, P pb napp (tString s) (tString s))
+    (HArray : forall pb napp u u' arr arr' def def' ty ty',
+      cmp_ulvl_instance (cmp_ulvl Conv) [u] [u'] ->
+      All2 (IH Conv 0) arr arr' -> IH Conv 0 def def' -> IH Conv 0 ty ty' ->
+      P pb napp (tArray u arr def ty) (tArray u' arr' def' ty')).
+
+  Fixpoint eq_term_upto_univ_napp_nested_rect pb napp t u
+    (e : eqt pb napp t u) {struct e} : P pb napp t u.
+  Proof.
+    set (rec := eq_term_upto_univ_napp_nested_rect).
+    set (h := fun pb napp t u (e : eqt pb napp t u) =>
+      (e, rec pb napp t u e) : IH pb napp t u).
+    destruct e;
+      first [apply HRel|apply HEvar|apply HVar|apply HUniv|apply HApp|
+        apply HConst|apply HInd|apply HConstruct|apply HLambda|apply HProd|
+        apply HLetIn|apply HCase|apply HProj|apply HFix|apply HCoFix|
+        apply HCast|apply HInt|apply HFloat|apply HString|apply HArray].
+    all: try assumption.
+    all: try match goal with
+      | H : eqt _ _ _ _ |- (_ × _)%type => exact (h _ _ _ _ H)
+      end.
+    all: try match goal with
+      | a : All2 (eqt _ _) _ _ |- All2 _ _ _ =>
+        exact (All2_map_rel (h _ _) _ _ a)
+      end.
+    all: try match goal with
+      | s : (_ + eq_case_decl_contexts _ _ _ _ _)%type |- _ =>
+        destruct s as [s|s]; [left; exact s|right];
+        exact (eq_case_decl_contexts_map _ (h _ _) _ _ _ s)
+      end.
+    (* Branches, and fixpoints *)
+    all: match goal with
+      | a : All2 _ ?l ?l' |- All2 _ ?l ?l' =>
+        first [
+          exact (All2_map_rel (fun x y '(hb, eb) => (hb, h _ _ _ _ eb)) _ _ a)
+        | exact (All2_map_rel (fun x y '(ty, bo, ra, na) =>
+            (h _ _ _ _ ty, h _ _ _ _ bo, ra, na)) _ _ a) ]
+      end.
+  Defined.
+End EqTermNestedRect.
+
 (* ** Syntactic conversion/cumulativity up-to universes *)
 
 Definition compare_term `{checker_flags} Σ φ (pb : conv_pb) :=
@@ -330,6 +558,16 @@ Proof.
   intros rRE rRle.
   unfold cmp_global_instance_gen.
   destruct global_variance_gen as [| |v] => //= u.
+  - now apply cmp_ulvl_instance_refl.
+  - left. now apply cmp_ulvl_instance_refl.
+Qed.
+
+Lemma cmp_case_instance_refl Σ cmp_ulvl ind :
+  RelationClasses.Reflexive (cmp_ulvl Conv) ->
+  forall u, cmp_case_instance Σ cmp_ulvl ind u u.
+Proof.
+  intros rRE. unfold cmp_case_instance_gen.
+  destruct ind_full_variance_gen as [| |v] => //= u.
   - now apply cmp_ulvl_instance_refl.
   - left. now apply cmp_ulvl_instance_refl.
 Qed.
@@ -377,6 +615,8 @@ Proof.
   - now apply cmp_global_instance_refl.
   - destruct X as [Ppars Preturn]. eapply All_All2. 1:eassumption.
     intros; easy.
+  - now apply cmp_case_instance_refl.
+  - left. now apply cmp_ulvl_instance_refl.
   - destruct X as [Ppars Preturn]. now apply Preturn.
   - red in X0. eapply All_All2_refl. solve_all. reflexivity.
   - eapply All_All2. 1: eassumption.
@@ -435,6 +675,23 @@ Proof.
   all: unfold on_rel; now auto.
 Qed.
 
+Lemma cmp_case_instance_impl Σ cmp_ulvl cmp_ulvl' ind :
+  RelationClasses.subrelation (cmp_ulvl Conv) (cmp_ulvl' Conv) ->
+  subrelation (cmp_case_instance Σ cmp_ulvl ind)
+    (cmp_case_instance Σ cmp_ulvl' ind).
+Proof.
+  intros sub_conv u u'.
+  unfold cmp_case_instance_gen, cmp_opt_variance.
+  destruct ind_full_variance_gen as [| |v] => //.
+  1: now apply cmp_ulvl_instance_impl.
+  intros [H | H]; [left | right].
+  1: eapply cmp_ulvl_instance_impl; tea.
+  eapply Forall3_impl; tea. clear v u u' H.
+  intros v u u'.
+  destruct v => //=.
+  all: unfold on_rel; now auto.
+Qed.
+
 Lemma global_variance_napp_mon Σ gr {napp napp'} :
   napp <= napp' ->
   match global_variance Σ gr napp with
@@ -453,6 +710,7 @@ Proof.
     elim: Nat.leb_spec => //. lia.
   - destruct lookup_constructor_gen as [[[mdecl idecl] cdecl]|] => //=.
     elim: Nat.leb_spec => // cass.
+    destruct ind_variance => //=.
     elim: Nat.leb_spec => //. lia.
 Qed.
 
@@ -483,40 +741,42 @@ Qed.
   napp <= napp' ->
   subrelation (eq_term_upto_univ_napp Σ cmp_ulvl cmp_univ pb napp) (eq_term_upto_univ_napp Σ cmp_ulvl' cmp_univ' pb' napp').
 Proof.
-  intros univ_sub_conv univ_sub_pb sort_sub_conv sort_sub_pb hnapp t t'.
-  induction t in napp, napp', hnapp, pb, pb', univ_sub_pb, sort_sub_pb, t' |- * using term_forall_list_rect;
-    try (inversion 1; subst; constructor;
-         eauto using cmp_ulvl_instance_impl'; fail).
-  - inversion 1; subst; constructor.
-    eapply All2_impl'; tea.
-    eapply All_impl; eauto.
-  - inversion 1; subst; constructor.
-    eapply IHt. 4:eauto. all:auto with arith. eauto.
-    solve_all.
-  - inversion 1; subst; constructor.
-    eapply cmp_global_instance_impl. 4:eauto. all:auto.
-  - inversion 1; subst; constructor.
-    eapply cmp_global_instance_impl. 4:eauto. all:eauto.
-  - destruct X as [IHpars IHret].
-    inversion 1; subst; constructor; eauto.
-    eapply All2_impl'; tea.
-    eapply All_impl; eauto.
-    eapply cmp_ulvl_instance_impl; eauto.
-    eapply All2_impl'; eauto.
-    cbn.
-    eapply All_impl; eauto.
-    intros x ? y [? ?]. split; eauto.
-  - inversion 1; subst; constructor.
-    eapply All2_impl'; tea.
-    eapply All_impl; eauto.
-    cbn. intros x [? ?] y [[[? ?] ?] ?]. repeat split; eauto.
-  - inversion 1; subst; constructor.
-    eapply All2_impl'; tea.
-    eapply All_impl; eauto.
-    cbn. intros x [? ?] y [[[? ?] ?] ?]. repeat split; eauto.
-  - inversion 1; subst; constructor; eauto.
-    1: eapply cmp_ulvl_instance_impl; eauto.
-    eapply All2_impl'; tea. eapply All_impl; eauto.
+  intros univ_sub_conv univ_sub_pb sort_sub_conv sort_sub_pb hnapp t t' e.
+  revert pb' napp' univ_sub_pb sort_sub_pb hnapp.
+  revert pb napp t t' e.
+  apply (eq_term_upto_univ_napp_nested_rect Σ cmp_ulvl cmp_univ
+    (fun pb napp t u => forall pb' napp',
+      RelationClasses.subrelation (cmp_ulvl pb) (cmp_ulvl' pb') ->
+      RelationClasses.subrelation (cmp_univ pb) (cmp_univ' pb') ->
+      napp <= napp' ->
+      eq_term_upto_univ_napp Σ cmp_ulvl' cmp_univ' pb' napp' t u)).
+  all: intros; repeat match goal with H : (_ × _)%type |- _ => destruct H end.
+  all: constructor.
+  all: try solve [eauto using cmp_ulvl_instance_impl'].
+  all: try match goal with
+    | ih : forall pb' napp', _ -> _ -> _ ->
+        eq_term_upto_univ_napp _ _ _ pb' napp' ?t ?u
+      |- eq_term_upto_univ_napp _ _ _ _ _ ?t ?u =>
+      apply ih; auto; lia
+    end.
+  all: try match goal with
+    | a : All2 _ ?l ?l' |- All2 _ ?l ?l' =>
+      eapply All2_impl; [exact a|]; cbn; intros ?? [? ih];
+      apply ih; auto
+    end.
+  all: try solve [eapply cmp_global_instance_impl; [..|eassumption]; auto].
+  all: try solve [eapply cmp_case_instance_impl; eauto].
+  all: try match goal with
+    | s : (_ + eq_case_decl_contexts _ _ _ _ _)%type |- _ =>
+      destruct s as [s|s]; [left; eapply cmp_ulvl_instance_impl; eauto|right];
+      exact (eq_case_decl_contexts_map _ (fun x y '(_, ih) =>
+        ih Conv 0 univ_sub_conv sort_sub_conv (le_n 0)) _ _ _ s)
+    end.
+  all: match goal with
+    | a : All2 _ ?l ?l' |- All2 _ ?l ?l' =>
+      eapply All2_impl; [exact a|]; cbn;
+      intuition auto
+    end.
 Qed.
 
 Lemma eq_term_upto_univ_morphism0 Σ cmp_ulvl cmp_ulvl' cmp_univ cmp_univ' :

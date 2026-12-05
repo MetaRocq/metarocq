@@ -5,7 +5,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICTyping
 
 (** This translation expands lets in constructor arguments, so that
   iota reduction reduces to a simple substitution operation with no
-  let expansion involved.
+  let expansion involved. It also expands lets in the indices of inductive
+  types, hence in the contexts of case predicates.
 *)
 
 Definition trans_branch p (br : branch term) :=
@@ -16,6 +17,19 @@ Definition trans_branch p (br : branch term) :=
         expand_lets
           (subst_context (List.rev p.(pparams)) 0 br.(bcontext)@[p.(puinst)])
           br.(bbody) |}.
+
+(** The lets of the indices are expanded in the predicate context as well:
+  its context is smashed and the return type expands its lets. *)
+Definition trans_predicate (p : predicate term) :=
+  if is_assumption_context p.(pcontext) then p
+  else
+    {| pparams := p.(pparams);
+       puinst := p.(puinst);
+       pcontext := smash_context [] p.(pcontext);
+       preturn :=
+        expand_lets
+          (subst_context (List.rev p.(pparams)) 0 p.(pcontext)@[p.(puinst)])
+          p.(preturn) |}.
 
 Fixpoint trans (t : term) : term :=
   match t with
@@ -33,7 +47,7 @@ Fixpoint trans (t : term) : term :=
   | tCase ind p c brs =>
     let p' := map_predicate id trans trans (map_context trans) p in
     let brs' := List.map (map_branch trans (map_context trans)) brs in
-    tCase ind p' (trans c) (map (trans_branch p') brs')
+    tCase ind (trans_predicate p') (trans c) (map (trans_branch p') brs')
   | tProj p c => tProj p (trans c)
   | tFix mfix idx =>
     let mfix' := List.map (map_def trans trans) mfix in
@@ -73,11 +87,17 @@ Definition trans_projection_body (d : PCUICEnvironment.projection_body) :=
     proj_type := trans d.(PCUICEnvironment.proj_type);
     proj_relevance := d.(PCUICEnvironment.proj_relevance) |}.
 
+(** The lets of the indices are expanded, hence the arity is rebuilt from
+  the parameters and the smashed indices. *)
 Definition trans_one_ind_body mdecl i (d : PCUICEnvironment.one_inductive_body) :=
+  let indices :=
+    smash_context [] (trans_local d.(PCUICEnvironment.ind_indices)) in
   {| ind_name := d.(PCUICEnvironment.ind_name);
      ind_relevance := d.(PCUICEnvironment.ind_relevance);
-     ind_indices := trans_local d.(PCUICEnvironment.ind_indices);
-     ind_type := trans d.(PCUICEnvironment.ind_type);
+     ind_indices := indices;
+     ind_type :=
+      it_mkProd_or_LetIn (trans_local mdecl.(PCUICEnvironment.ind_params))
+        (it_mkProd_or_LetIn indices (tUniv d.(PCUICEnvironment.ind_univ)));
      ind_univ := d.(PCUICEnvironment.ind_univ);
      ind_kelim := d.(PCUICEnvironment.ind_kelim);
      ind_ctors := List.map (trans_constructor_body i mdecl) d.(PCUICEnvironment.ind_ctors);

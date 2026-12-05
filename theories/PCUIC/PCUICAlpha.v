@@ -283,7 +283,7 @@ Section Alpha.
     eapply eq_context_gen_map2_set_binder_name => //.
     now eapply eq_context_upto_names_eq_context_alpha.
     rewrite /pre_case_predicate_context_gen.
-    eapply cmp_ulvl_instance_eq in eqinst. rewrite -eqinst.
+    rewrite -eqinst.
     apply eq_context_upto_subst_context; tea; tc.
     reflexivity.
     now apply All2_rev.
@@ -296,7 +296,6 @@ Section Alpha.
     (case_branch_context ind mdecl p' (forget_types bctx') cdecl).
   Proof using Type.
     intros [eqpars [eqinst [eqctx eqret]]] eqctx'.
-    eapply cmp_ulvl_instance_eq in eqinst.
     rewrite /case_branch_context /case_branch_context_gen -eqinst.
     eapply eq_context_gen_map2_set_binder_name => //; tea.
     rewrite /pre_case_branch_context_gen.
@@ -316,7 +315,6 @@ Section Alpha.
       (case_branch_type ind mdecl idecl p' br' ptm' c cdecl).2.
   Proof using Type.
     intros [eqpars [eqinst [eqctx eqret]]] eqctx'.
-    eapply cmp_ulvl_instance_eq in eqinst.
     intros ptm ptm'.
     rewrite /case_branch_type /case_branch_type_gen -eqinst. cbn.
     eapply eq_term_mkApps.
@@ -591,7 +589,11 @@ Section Alpha.
     - intros ind p c brs args ps mdecl idecl isdecl X X0 H Hpctx cpc wfp
         cup wfpctx Hret IHret
             wfcpc kelim Her HIHctxi Hc IHc iscof ptm wfbrs Hbrs Δ v e e'; invs e.
-      have eqp := X1.
+      (* The stored contexts are already related by [eq_predicate]. *)
+      match goal with h : eq_case_contexts _ _ _ _ _ |- _ => clear h end.
+      have eqp : eq_predicate upto_names' eq p p'.
+      { destruct X1 as [? [? [? ?]]]; repeat split => //.
+        now eapply (cmp_case_instance_empty_eq ind). }
       eassert (ctx_inst _ _ _ _) as Hctxi by now eapply ctx_inst_impl with (1 := HIHctxi).
       eassert (PCUICEnvTyping.ctx_inst _ _ _ _) as IHctxi.
       { eapply ctx_inst_impl with (1 := HIHctxi). intros ? ? [? r]. pattern Γ, t, T in r. exact r. }
@@ -608,7 +610,7 @@ Section Alpha.
       have wfcpc' := wfcpc (Δ ,,, case_predicate_context ind mdecl idecl p').
       forward wfcpc'. { eapply eq_context_upto_cat; auto.
       apply (case_predicate_context_equiv eqp). }
-      eapply cmp_ulvl_instance_eq in eqinst.
+      eapply (cmp_case_instance_empty_eq ind) in eqinst.
       assert (isType Σ Δ (mkApps ptm (args ++ [c]))).
       { eapply isType_eq_context_conversion. eapply validity. econstructor; eauto.
         constructor; eauto. constructor; eauto.

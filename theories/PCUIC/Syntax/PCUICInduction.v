@@ -93,6 +93,87 @@ Proof.
     apply auxt.
 Defined.
 
+(** Same, with induction hypotheses for the stored contexts of a match
+    instantiated at any universe instance, which are not subterms. The
+    comparison of matches relates their instantiated contexts. *)
+Lemma term_forall_list_ind_inst :
+  forall P : term -> Type,
+    (forall n : nat, P (tRel n)) ->
+    (forall i : ident, P (tVar i)) ->
+    (forall (n : nat) (l : list term), All P l -> P (tEvar n l)) ->
+    (forall s, P (tUniv s)) ->
+    (forall (n : aname) (t : term), P t -> forall t0 : term, P t0 ->
+      P (tProd n t t0)) ->
+    (forall (n : aname) (t : term), P t -> forall t0 : term, P t0 ->
+      P (tLambda n t t0)) ->
+    (forall (n : aname) (t : term),
+        P t -> forall t0 : term, P t0 -> forall t1 : term, P t1 ->
+        P (tLetIn n t t0 t1)) ->
+    (forall t u : term, P t -> P u -> P (tApp t u)) ->
+    (forall s (u : Instance.t), P (tConst s u)) ->
+    (forall (i : inductive) (u : Instance.t), P (tInd i u)) ->
+    (forall (i : inductive) (n : nat) (u : Instance.t),
+      P (tConstruct i n u)) ->
+    (forall (ind : case_info) (p : predicate term),
+        tCasePredProp P P p -> forall c : term, P c ->
+        forall l : list (branch term),
+        tCaseBrsProp P l ->
+        (forall u, onctx P (pcontext p)@[u]) ->
+        All (fun br => forall u, onctx P (bcontext br)@[u]) l ->
+        P (tCase ind p c l)) ->
+    (forall (s : projection) (t : term), P t -> P (tProj s t)) ->
+    (forall (m : mfixpoint term) (n : nat), tFixProp P P m -> P (tFix m n)) ->
+    (forall (m : mfixpoint term) (n : nat), tFixProp P P m ->
+      P (tCoFix m n)) ->
+    (forall p, tPrimProp P p -> P (tPrim p)) ->
+    forall t : term, P t.
+Proof.
+  intros P Hrel Hvar Hevar Hsort Hprod Hlam Hlet Happ Hconst Hind Hconstr
+    Hcase Hproj Hfix Hcofix Hprim.
+  enough (H : forall t, P t × (forall u, P t@[u]))
+    by (intros t; exact (H t).1).
+  have onctx_inst : forall ctx,
+    onctx (fun t => P t × (forall u, P t@[u])) ctx ->
+    (forall u, onctx P ctx@[u]).
+  { intros ctx onc u.
+    rewrite /subst_instance /= /subst_instance_context /map_context.
+    eapply All_map, All_impl; tea.
+    intros [na [b|] ty]; cbn; intros [h h']; split; cbn in *;
+      intuition auto. }
+  have ondecl_fst : forall d,
+    ondecl (fun t => P t × (forall u, P t@[u])) d -> ondecl P d.
+  { intros [na [b|] ty] [h h']; cbn in *; split; intuition auto. }
+  induction t using term_forall_list_ind; (split; [|intros uu]); cbn.
+  all: try (first [eapply Hrel|eapply Hvar|eapply Hsort|eapply Hconst
+    |eapply Hind|eapply Hconstr|eapply Hprod|eapply Hlam|eapply Hlet
+    |eapply Hevar|eapply Happ|eapply Hproj|eapply Hfix|eapply Hcofix];
+    intuition auto; solve_all; fail).
+  - destruct X as (hpars & hctx & hret). eapply Hcase.
+    + split; [|split].
+      * eapply All_impl; tea; intros ? []; auto.
+      * eapply All_impl; tea.
+      * exact hret.1.
+    + exact IHt.1.
+    + eapply All_impl; tea; intros br [hctx' hb].
+      split; [eapply All_impl; tea | exact hb.1].
+    + now eapply onctx_inst.
+    + eapply All_impl; tea; intros br [hctx' hb] u.
+      now eapply onctx_inst.
+  - destruct X as (hpars & hctx & hret). eapply Hcase.
+    + split; [|split]; cbn.
+      * eapply All_map, All_impl; tea; intros ? []; auto.
+      * eapply All_impl; tea.
+      * exact (hret.2 uu).
+    + exact (IHt.2 uu).
+    + eapply All_map, All_impl; tea; intros br [hctx' hb].
+      split; [eapply All_impl; tea | exact (hb.2 uu)].
+    + cbn. now eapply onctx_inst.
+    + eapply All_map, All_impl; tea; intros br [hctx' hb] u.
+      now eapply onctx_inst.
+  - eapply Hprim. destruct p as [? []]; cbn in *; intuition auto; solve_all.
+  - eapply Hprim. destruct p as [? []]; cbn in *; intuition auto; solve_all.
+Qed.
+
 Lemma size_decompose_app_rec t L :
   list_size size L + size t = size (decompose_app_rec t L).1 + list_size size (decompose_app_rec t L).2.
 Proof.

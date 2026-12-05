@@ -189,28 +189,6 @@ Proof.
   - left. now eapply subst_equal_inst_inst.
 Qed.
 
-Lemma eq_term_upto_univ_subst_instance Σ cmp_universe cmp_sort pb napp :
-  SubstUnivPreserving (cmp_universe Conv) (cmp_universe Conv) ->
-  SubstUnivPreserving (cmp_universe Conv) (cmp_sort Conv) ->
-  SubstUnivPreserving (cmp_universe Conv) (cmp_sort pb) ->
-  forall t u1 u2,
-    cmp_ulvl_instance (cmp_universe Conv) u1 u2 ->
-    eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp (subst_instance u1 t)
-                            (subst_instance u2 t).
-Proof.
-  intros hsubst_conv hsubst_sort_conv hsubst_sort_pb t.
-  induction t in napp, pb, hsubst_sort_pb |- * using term_forall_list_ind; intros u1 u2 hu.
-  all: cbn; try constructor; eauto using subst_equal_inst_inst, subst_equal_inst_global_inst.
-  all: solve_all; unfold eq_predicate, eq_branches, eq_branch, eq_mfixpoint in *.
-  all: try eapply All2_map, All_All2; tea; cbn; intros; rdest; eauto using subst_equal_inst_inst.
-  - solve_all.
-  - reflexivity.
-  - reflexivity.
-  - destruct p as [? []]; try now constructor.
-    destruct X as (hty & hdef & harr).
-    constructor; cbn; eauto. solve_all.
-Qed.
-
 Lemma add_subst le u i : (add le u)@[i] = union (subst_instance_level_expr i le) u@[i].
 Proof.
   apply equal_exprsets => l.
@@ -463,6 +441,116 @@ Proof.
   simpl. rewrite IHΓ; f_equal.
   destruct a as [? [] ?]; unfold map_decl; cbn;
     now rewrite !subst_instance_two.
+Qed.
+
+(** The stored contexts of matches, instantiated at their instances. *)
+Lemma onctx_eq_ctx_subst_instance_two P (R : term -> term -> Type) u1 u2 Γ :
+  onctx P Γ -> (forall x, P x -> R x@[u1] x@[u2]) ->
+  eq_context_gen (fun _ => R) Conv Γ@[u1] Γ@[u2].
+Proof.
+  intros onc hR. induction onc; cbn; constructor; auto.
+  destruct x as [na [b|] ty], p as [? ?]; cbn in *; constructor; cbn; auto;
+    reflexivity.
+Qed.
+
+Lemma onctx_eq_ctx_subst_instance P (R R' : term -> term -> Type) u Γ Δ :
+  onctx P Γ -> (forall x, P x -> forall y, R x y -> R' x@[u] y@[u]) ->
+  eq_context_gen (fun _ => R) Conv Γ Δ ->
+  eq_context_gen (fun _ => R') Conv Γ@[u] Δ@[u].
+Proof.
+  intros onc hR h. induction h; depelim onc; cbn; constructor; auto.
+  destruct p; depelim o; constructor; cbn; eauto.
+Qed.
+
+Lemma eq_case_contexts_subst_instance_two P R u1 u2 p q q' brs bs bs' :
+  (forall v, onctx P (pcontext p)@[v]) ->
+  All (fun br => forall v, onctx P (bcontext br)@[v]) brs ->
+  (forall x, P x -> R x@[u1] x@[u2]) ->
+  pcontext q = pcontext p -> puinst q = (puinst p)@[u1] ->
+  pcontext q' = pcontext p -> puinst q' = (puinst p)@[u2] ->
+  List.map bcontext bs = List.map bcontext brs ->
+  List.map bcontext bs' = List.map bcontext brs ->
+  eq_case_contexts R q q' bs bs'.
+Proof.
+  rewrite /eq_case_contexts. intros hp hbrs hR -> -> -> -> hb hb'.
+  rewrite -!subst_instance_two_context. split.
+  - now eapply onctx_eq_ctx_subst_instance_two.
+  - induction hbrs in bs, bs', hb, hb' |- *; destruct bs, bs';
+      cbn in *; try discriminate; constructor; noconf hb; noconf hb'.
+    + rewrite H H1 -!subst_instance_two_context.
+      now eapply onctx_eq_ctx_subst_instance_two.
+    + now eapply IHhbrs.
+Qed.
+
+Lemma eq_case_contexts_subst_instance P R R' u p p' q q' brs brs' bs bs' :
+  (forall v, onctx P (pcontext p)@[v]) ->
+  All (fun br => forall v, onctx P (bcontext br)@[v]) brs ->
+  (forall x, P x -> forall y, R x y -> R' x@[u] y@[u]) ->
+  pcontext q = pcontext p -> puinst q = (puinst p)@[u] ->
+  pcontext q' = pcontext p' -> puinst q' = (puinst p')@[u] ->
+  List.map bcontext bs = List.map bcontext brs ->
+  List.map bcontext bs' = List.map bcontext brs' ->
+  eq_case_contexts R p p' brs brs' -> eq_case_contexts R' q q' bs bs'.
+Proof.
+  rewrite /eq_case_contexts. intros hp hbrs hR -> -> -> -> hb hb' [hctx hbr].
+  rewrite -!subst_instance_two_context. split.
+  - now eapply onctx_eq_ctx_subst_instance.
+  - eapply All2_All_mix_left in hbr; tea. clear hbrs.
+    induction hbr in bs, bs', hb, hb' |- *; destruct bs, bs';
+      cbn in *; try discriminate; constructor; noconf hb; noconf hb'.
+    + rewrite H H1 -!subst_instance_two_context.
+      destruct r. now eapply onctx_eq_ctx_subst_instance.
+    + now eapply IHhbr.
+Qed.
+
+Lemma onctx_unit (Γ : context) : onctx (fun _ => unit) Γ.
+Proof.
+  induction Γ as [|[na [b|] ty] Γ]; constructor; auto; split; cbn; auto.
+Qed.
+
+Lemma eq_case_contexts_subst_instance_all (R R' : term -> term -> Type) u
+  p p' q q' brs brs' bs bs' :
+  (forall x y, R x y -> R' x@[u] y@[u]) ->
+  pcontext q = pcontext p -> puinst q = (puinst p)@[u] ->
+  pcontext q' = pcontext p' -> puinst q' = (puinst p')@[u] ->
+  List.map bcontext bs = List.map bcontext brs ->
+  List.map bcontext bs' = List.map bcontext brs' ->
+  eq_case_contexts R p p' brs brs' -> eq_case_contexts R' q q' bs bs'.
+Proof.
+  intros hR.
+  eapply (eq_case_contexts_subst_instance (fun _ => unit)).
+  - intros; apply onctx_unit.
+  - eapply All_refl; intros; apply onctx_unit.
+  - intros; eauto.
+Qed.
+
+Lemma eq_term_upto_univ_subst_instance Σ cmp_universe cmp_sort pb napp :
+  SubstUnivPreserving (cmp_universe Conv) (cmp_universe Conv) ->
+  SubstUnivPreserving (cmp_universe Conv) (cmp_sort Conv) ->
+  SubstUnivPreserving (cmp_universe Conv) (cmp_sort pb) ->
+  forall t u1 u2,
+    cmp_ulvl_instance (cmp_universe Conv) u1 u2 ->
+    eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp (subst_instance u1 t)
+                            (subst_instance u2 t).
+Proof.
+  intros hsubst_conv hsubst_sort_conv hsubst_sort_pb t.
+  induction t in napp, pb, hsubst_sort_pb |- * using term_forall_list_ind_inst;
+    intros u1 u2 hu.
+  all: cbn; try constructor;
+    eauto using subst_equal_inst_inst, subst_equal_inst_global_inst.
+  all: try solve [eapply eq_case_contexts_subst_instance_two;
+    [exact X1|exact X2|..]; cbn; rewrite ?map_map; try reflexivity; eauto].
+  all: solve_all;
+    unfold eq_predicate, eq_branches, eq_branch, eq_mfixpoint in *.
+  all: try eapply All2_map, All_All2; tea; cbn; intros; rdest;
+    eauto using subst_equal_inst_inst.
+  - solve_all.
+  - apply: cmp_instance_opt_variance. now eapply subst_equal_inst_inst.
+  - reflexivity.
+  - reflexivity.
+  - destruct p as [? []]; try now constructor.
+    destruct X as (hty & hdef & harr).
+    constructor; cbn; eauto. solve_all.
 Qed.
 
 Lemma subst_instance_univ_cstr_two u1 u2 c :
@@ -1095,6 +1183,24 @@ Proof.
     all: rewrite !subst_instance_ulvl_make //.
 Qed.
 
+Lemma precompose_subst_instance_opt_variance cmp_universe pb v u i i' :
+  cmp_opt_variance (fun pb => precompose (cmp_universe pb)
+    (subst_instance_univ_lvl u)) pb v i i' ->
+  cmp_opt_variance cmp_universe pb v (subst_instance u i)
+    (subst_instance u i').
+Proof.
+  unfold cmp_opt_variance, subst_instance.
+  destruct v as [| |v].
+  - apply precompose_subst_instance.
+  - len.
+  - intros [H|H]; [left|right].
+    1: now apply precompose_subst_instance.
+    rewrite -(map_id v); apply Forall3_map.
+    apply Forall3_impl with (1 := H); clear v i i' H; intros v ??.
+    destruct v => //=; unfold on_rel in *.
+    all: rewrite !subst_instance_ulvl_make //.
+Qed.
+
 Definition precompose_subst_instance_global__1 Σ cmp_universe pb gr napp u i i'
   := fst (precompose_subst_instance_global Σ cmp_universe pb gr napp u i i').
 
@@ -1113,9 +1219,15 @@ Proof.
   specialize (hsort _ _ _ HH).
   specialize (hsort2 _ _ _ HH).
   clear HH. cbn in huniverse, huniverse2, hsort, hsort2.
-  induction t in napp, pb, huniverse2, hsort2, t' |- * using term_forall_list_ind;
+  induction t in napp, pb, huniverse2, hsort2, t' |- *
+    using term_forall_list_ind_inst;
     inversion 1; subst; cbn; constructor;
       eauto using precompose_subst_instance__2, cmp_ulvl_instance_impl'.
+  all: try solve [eapply eq_case_contexts_subst_instance;
+    [exact X1|exact X2|..|eassumption]; cbn; rewrite ?map_map;
+    try reflexivity; intros; eauto].
+  all: try match goal with
+    h : forall u, onctx _ (pcontext _)@[u] |- _ => clear h X2 end.
   all: unfold eq_predicate, eq_branches, eq_branch, eq_mfixpoint in *.
   all: try (apply All2_map; eapply All2_impl'; tea;
     eapply All_impl; eauto; cbn; intros; aa).
@@ -1123,10 +1235,11 @@ Proof.
     eapply cmp_global_instance_impl_same_napp; eauto.
   - eapply precompose_subst_instance_global__2.
     eapply cmp_global_instance_impl_same_napp; eauto.
-  - destruct X2 as [? [? [? ?]]].
+  - destruct X4 as [? [? [? ?]]].
     repeat split; simpl; eauto; solve_all.
-    * eapply precompose_subst_instance.
-      eapply cmp_ulvl_instance_impl; eauto.
+    * rewrite /cmp_case_instance_gen.
+      eapply precompose_subst_instance_opt_variance.
+      eapply cmp_opt_variance_impl; [..|eassumption]; eauto.
   - destruct p as [? []]; depelim X1; try now constructor.
     destruct X as (hty & hdef & harr).
     constructor; cbn; eauto; solve_all.

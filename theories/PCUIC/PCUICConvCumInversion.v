@@ -98,11 +98,10 @@ Lemma inst_case_ws_cumul_ctx_pb {cf Σ} {wfΣ : wf Σ} {ind mdecl idecl Γ pars 
   on_free_vars_ctx (closedP #|pars'| xpredT) ctx' ->
   is_closed_context Γ ->
   ws_cumul_pb_terms Σ Γ pars pars' ->
-  cmp_ulvl_instance (eq_ulvl Σ) puinst puinst' ->
-  eq_context_upto_names ctx ctx' ->
+  eq_context_gen (fun _ => eq_term Σ Σ) Conv ctx@[puinst] ctx'@[puinst'] ->
   Σ ⊢ Γ,,, inst_case_context pars puinst ctx = Γ,,, inst_case_context pars' puinst' ctx'.
 Proof.
-  intros decli wfp wfp' onp onp' clΓ eqpars eqinst eqctx.
+  intros decli wfp wfp' onp onp' clΓ eqpars eqctx.
   rewrite /inst_case_context.
   eapply ws_cumul_ctx_pb_rel_app.
   have clpars : is_closed_context (Γ,,, smash_context [] (ind_params mdecl)).
@@ -120,29 +119,16 @@ Proof.
   eapply (substitution_ws_cumul_ctx_pb_subst_conv (Γ'':=[])
     (Γ' := smash_context [] mdecl.(ind_params))
     (Γ'0 := smash_context [] mdecl.(ind_params))) => //.
-  * eapply (PCUICSpine.ws_cumul_ctx_pb_rel_trans (Δ' := ctx'@[puinst])).
-    - eapply ws_cumul_ctx_pb_rel_app.
-      eapply eq_context_upto_ws_cumul_ctx_pb.
-      { rewrite on_free_vars_ctx_app clpars /=. len.
-        rewrite on_free_vars_ctx_subst_instance -lenpars.
-        eapply on_free_vars_ctx_impl; tea. apply shiftnP_up. lia. }
-      { rewrite on_free_vars_ctx_app clpars /=. len.
-        rewrite on_free_vars_ctx_subst_instance -lenpars.
-        eapply on_free_vars_ctx_impl; tea. apply shiftnP_up. lia. }
-      eapply eq_context_upto_cat; [reflexivity|].
-      eapply eq_context_upto_names_subst_instance; tc. 1:reflexivity.
-      assumption.
-    - cbn.
-      eapply subst_instance_ws_cumul_ctx_pb_rel => //.
-      rewrite !on_free_vars_ctx_app clΓ /=. len.
-      apply /andP; split.
-      { apply on_free_vars_ctx_smash => //.
-        generalize (declared_inductive_closed_params decli).
-        now move/(closed_ctx_on_free_vars (shiftnP #|Γ| xpred0)). }
-      rewrite -(declared_minductive_ind_npars decli) -wfp'.
-      eapply on_free_vars_ctx_impl; tea.
-      intros i. rewrite closedP_shiftnP.
-      eapply shiftnP_up. lia.
+  * eapply ws_cumul_ctx_pb_rel_app.
+    eapply eq_context_upto_ws_cumul_ctx_pb.
+    { rewrite on_free_vars_ctx_app clpars /=. len.
+      rewrite on_free_vars_ctx_subst_instance -lenpars.
+      eapply on_free_vars_ctx_impl; tea. apply shiftnP_up. lia. }
+    { rewrite on_free_vars_ctx_app clpars /=. len.
+      rewrite on_free_vars_ctx_subst_instance -lenpars.
+      eapply on_free_vars_ctx_impl; tea. apply shiftnP_up. lia. }
+    eapply eq_context_upto_cat; [reflexivity|].
+    eapply eq_context_gen_impl; [..|exact eqctx]; intros ???; tas.
   * now eapply All2_rev.
   * apply (untyped_subslet_ass asspars). now len.
   * apply (untyped_subslet_ass asspars). now len.
@@ -305,9 +291,10 @@ Section fixed.
     whnf RedFlags.default Σ Γ (tCase ci p discr brs) ->
     whnf RedFlags.default Σ Γ (tCase ci' p' discr' brs') ->
     ∥ [× ci = ci',
-      ws_cumul_pb_predicate Σ Γ p p',
-      Σ;;; Γ ⊢ discr = discr' &
-      ws_cumul_pb_brs Σ Γ p brs brs']∥.
+      ws_cumul_pb_predicate Σ Γ ci p p',
+      Σ;;; Γ ⊢ discr = discr',
+      ws_cumul_pb_brs Σ Γ p brs brs' &
+      eq_case_contexts (eq_term Σ Σ) p p' brs brs']∥.
   Proof using wfΣ.
     intros conv decli decli' wfp wfp' whl whr.
     depelim whl; solve_discr.
@@ -347,11 +334,16 @@ Section fixed.
         * eapply closed_red_terms_open_right in clred; solve_all.
         * eapply closed_red_terms_open_right in clred'; solve_all. }
       symmetry. eapply red_terms_ws_cumul_pb_terms. eapply into_red_terms; tea. }
+    have ectxs : eq_case_contexts (eq_term Σ Σ) p p' brs brs'.
+    { eapply eq_case_contexts_map; [..|exact e1]; try reflexivity.
+      * clear -a0. induction a0; cbn; f_equal; auto. apply r.
+      * clear -a2. induction a2; cbn; f_equal; auto. apply r. }
     have eq_instctx : Σ ⊢ Γ,,, inst_case_predicate_context p = Γ,,, inst_case_predicate_context p'.
     { eapply (inst_case_ws_cumul_ctx_pb decli); tea.
       { apply (wf_predicate_length_pars wfp). }
-      { apply (wf_predicate_length_pars wfp'). } }
-    repeat split; eauto.
+      { apply (wf_predicate_length_pars wfp'). }
+      exact ectxs.1. }
+    split; [|split|..|exact ectxs]; eauto.
     - transitivity motiveret0.
       { eapply ws_cumul_pb_alt_closed. exists motiveret, motiveret0.
         split; auto.
@@ -381,9 +373,12 @@ Section fixed.
     - rename a0 into brsa1.
       rename a2 into brsa2.
       rename e0 into brseq.
-      clear -wfΣ decli brsa1 brsa2 brseq clΓ wfp wfp' a a1 p0 p5 p4 p9 c eqpars.
-      induction brseq in brs, brs', brsa1, brsa2, p4, p9 |- *;
+      have hbu := ectxs.2. cbn in hbu.
+      clear -wfΣ decli brsa1 brsa2 brseq clΓ wfp wfp' a a1 p0 p5 p4 p9
+        hbu eqpars.
+      induction brseq in brs, brs', brsa1, brsa2, p4, p9, hbu |- *;
         depelim brsa1; depelim brsa2; [constructor|].
+      depelim hbu.
       destruct p0, p1, r.
       cbn in p4, p9. move/andP: p4 => [fv p4].
       move/andP: p9 => [fv' p9].
@@ -396,8 +391,8 @@ Section fixed.
         { apply (wf_predicate_length_pars wfp'). }
         { rewrite -test_context_k_closed_on_free_vars_ctx //.
           now move/andP: fv'. }
-        { rewrite -test_context_k_closed_on_free_vars_ctx; now move/andP: fv. }
-        now rewrite e e0. }
+        { rewrite -test_context_k_closed_on_free_vars_ctx.
+          now move/andP: fv. } }
       rewrite e e0; split => //.
       transitivity (bbody x); tea.
       { eapply red_ws_cumul_pb. rewrite /inst_case_branch_context. split; auto.
@@ -410,7 +405,8 @@ Section fixed.
           move/andP: fv' => []. len. now setoid_rewrite shiftnP_add. }
         move/andP: fv => [] fv fvx1. len.
         eapply red_on_free_vars in fvx1; tea.
-        { rewrite e (All2_length a0) -e0. now setoid_rewrite shiftnP_add in fvx1. }
+        { rewrite e (All2_length a2) -e0.
+          now setoid_rewrite shiftnP_add in fvx1. }
         rewrite shiftnP_add. relativize (#|bcontext x1| + _).
         1:rewrite -> on_free_vars_ctx_on_ctx_free_vars. 2:now len.
         now eapply ws_cumul_ctx_pb_closed_right in eqctx. }
