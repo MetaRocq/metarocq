@@ -674,6 +674,306 @@ Section Ops.
     move=> nd. have [w h] := fold_add_spec l Empty nd wf_Empty.
     split; [done|]. move=> k v. rewrite h. by split; [move=> [|[]]|left].
   Qed.
+
+  (** ** Union *)
+
+  (** [union s t]: the bindings of [s], and those of [t] whose key is not
+      bound in [s]. The two trees are merged along their common prefixes:
+      a subtree of one of them that the other does not reach is kept as
+      it is. *)
+  Fixpoint union (s t : tree A) {struct s} : tree A :=
+    match s with
+    | Empty => t
+    | Leaf k v => add k v t
+    | Branch p m s0 s1 =>
+      let fix union_s (t : tree A) : tree A :=
+        match t with
+        | Empty => s
+        | Leaf k v => if mem k s then s else add k v s
+        | Branch q n t0 t1 =>
+          if PrimInt63.eqb m n then
+            if PrimInt63.eqb p q then Branch p m (union s0 t0) (union s1 t1)
+            else join p s q t
+          else if PrimInt63.ltb n m then
+            (* [s] branches on a higher bit *)
+            if PrimInt63.eqb (mask q m) p then
+              if zero_bit q m then Branch p m (union s0 t) s1
+              else Branch p m s0 (union s1 t)
+            else join p s q t
+          else
+            (* [t] branches on a higher bit *)
+            if PrimInt63.eqb (mask p n) q then
+              if zero_bit p n then Branch q n (union_s t0) t1
+              else Branch q n t0 (union_s t1)
+            else join p s q t
+        end in
+      union_s t
+    end.
+
+  Definition orelse (o o' : option A) : option A :=
+    match o with Some _ => o | None => o' end.
+
+  Lemma union_Branch_Branch p m s0 s1 q n t0 t1 :
+    let s := Branch p m s0 s1 in
+    let t := Branch q n t0 t1 in
+    union s t =
+    if PrimInt63.eqb m n then
+      if PrimInt63.eqb p q then Branch p m (union s0 t0) (union s1 t1)
+      else join p s q t
+    else if PrimInt63.ltb n m then
+      if PrimInt63.eqb (mask q m) p then
+        if zero_bit q m then Branch p m (union s0 t) s1
+        else Branch p m s0 (union s1 t)
+      else join p s q t
+    else
+      if PrimInt63.eqb (mask p n) q then
+        if zero_bit p n then Branch q n (union s t0) t1
+        else Branch q n t0 (union s t1)
+      else join p s q t.
+  Proof. reflexivity. Qed.
+
+  Lemma find_mapsto_orelse u s t : wf u -> wf s -> wf t ->
+    (forall k v, mapsto k v u <-> mapsto k v s \/ mapsto k v t) ->
+    forall k, find k u = orelse (find k s) (find k t).
+  Proof.
+    move=> wu ws wt h k. rewrite /orelse.
+    destruct (find k s) as [v|] eqn:es.
+    - apply/find_spec => //. apply h. left. exact/find_spec.
+    - destruct (find k t) as [v|] eqn:et.
+      + apply/find_spec => //. apply h. right. exact/find_spec.
+      + destruct (find k u) as [v|] eqn:eu => //.
+        move/(find_spec _ _ _ wu): eu => /h [/(find_spec _ _ _ ws)|
+          /(find_spec _ _ _ wt)]; congruence.
+  Qed.
+
+  Lemma keys_orelse (P : int -> Prop) u s t : wf u -> wf s -> wf t ->
+    (forall k, find k u = orelse (find k s) (find k t)) ->
+    keys_ok P s -> keys_ok P t -> keys_ok P u.
+  Proof.
+    move=> wu ws wt h ks kt k v /(find_spec _ _ _ wu). rewrite h /orelse.
+    destruct (find k s) as [w|] eqn:es.
+    - move=> _. exact: (ks k w (proj1 (find_spec _ _ _ ws) es)).
+    - move/(find_spec _ _ _ wt). exact: kt.
+  Qed.
+
+  Lemma not_empty_orelse u s t : wf s ->
+    (forall k, find k u = orelse (find k s) (find k t)) ->
+    s <> Empty -> u <> Empty.
+  Proof.
+    move=> ws h ne eu. have [k [v hk]] := wf_not_empty _ ws ne.
+    have := h k. rewrite (proj2 (find_spec _ _ _ ws) hk) eu. discriminate.
+  Qed.
+
+  Lemma find_add t k v k' : wf t ->
+    find k' (add k v t) =
+    if PrimInt63.eqb k' k then Some v else find k' t.
+  Proof.
+    move=> w. have [wa ha] := add_spec t k v w.
+    destruct (PrimInt63.eqb k' k) eqn:e.
+    - apply Uint63.eqb_spec in e. subst k'.
+      apply/find_spec => //. apply ha. by left.
+    - have ne : k' <> k.
+      { move=> e'. subst k'. by rewrite Uint63.eqb_refl in e. }
+      destruct (find k' t) as [w'|] eqn:et.
+      + apply/find_spec => //. apply ha. right. split => //.
+        exact/find_spec.
+      + destruct (find k' (add k v t)) as [w'|] eqn:ea => //.
+        move/(find_spec _ _ _ wa): ea => /ha [[e1 _]|[_ h]];
+          [congruence|].
+        move/(find_spec _ _ _ w): h. congruence.
+  Qed.
+
+  Lemma find_keys_none (P : int -> Prop) t k : wf t -> keys_ok P t ->
+    ~ P k -> find k t = None.
+  Proof.
+    move=> w kt nk. destruct (find k t) as [v|] eqn:e => //.
+    move/(find_spec _ _ _ w): e => /kt. done.
+  Qed.
+
+  (** The bit [m] of keys that agree with [p] above a lower bit. *)
+  Lemma zero_bit_agree k p m n n' : 0 <= n -> to_Z m = 2 ^ n -> n' < n ->
+    agree n' k p -> zero_bit k m = zero_bit p m.
+  Proof.
+    move=> hn hm lt ag. rewrite !(zero_bit_spec _ m n) //. by rewrite ag.
+  Qed.
+
+  Lemma pow2_eq_inj n n' : 0 <= n -> 0 <= n' -> 2 ^ n = 2 ^ n' -> n = n'.
+  Proof. move=> h h' e. exact: (Z.pow_inj_r 2 n n') => //; lia. Qed.
+
+  Lemma pow2_lt_inj n n' : 0 <= n -> 0 <= n' -> 2 ^ n < 2 ^ n' -> n < n'.
+  Proof. move=> h h'. apply Z.pow_lt_mono_r_iff; lia. Qed.
+
+  Lemma union_spec s t : wf s -> wf t ->
+    wf (union s t) /\
+    forall k, find k (union s t) = orelse (find k s) (find k t).
+  Proof.
+    move=> ws. revert t.
+    induction ws as [|j w|p m nm s0 s1 hnm hm hp ws0 ih0 ws1 ih1 ns0 ns1
+      ks0 ks1] => t wt.
+    - by split.
+    - have [wa _] := add_spec t j w wt. split => // k.
+      rewrite /union find_add //. cbn. by destruct PrimInt63.eqb.
+    - set s := Branch p m s0 s1.
+      have ws : wf s by apply (wf_Branch _ _ nm).
+      have zbm : forall k, zero_bit k m = negb (Z.testbit (to_Z k) nm).
+      { move=> k. apply zero_bit_spec => //. lia. }
+      have ks : keys_ok (fun k => agree nm k p) s.
+      { by move=> k v [/ks0 []|/ks1 []]. }
+      have zs0 : keys_ok (fun k => zero_bit k m = true) s0.
+      { move=> k v /ks0 [_ hb]. by rewrite zbm hb. }
+      have zs1 : keys_ok (fun k => zero_bit k m = false) s1.
+      { move=> k v /ks1 [_ hb]. by rewrite zbm hb. }
+      have fs : forall k, find k s =
+        if zero_bit k m then find k s0 else find k s1 by [].
+      induction wt as [|j w|q n nn t0 t1 hnn hn hq wt0 iht0 wt1 iht1 nt0
+        nt1 kt0 kt1].
+      + split => // k. rewrite /orelse. cbn [find]. by destruct find.
+      + change (union s (Leaf j w)) with
+          (if mem j s then s else add j w s).
+        destruct (mem j s) eqn:em.
+        * split => // k. rewrite /orelse. cbn [find].
+          destruct (find k s) eqn:e => //.
+          destruct (PrimInt63.eqb k j) eqn:ekj => //.
+          apply Uint63.eqb_spec in ekj. subst k.
+          move: em. rewrite mem_find e. discriminate.
+        * have [wa _] := add_spec s j w ws.
+          split => // k. rewrite find_add // /orelse. cbn [find].
+          destruct (PrimInt63.eqb k j) eqn:ekj.
+          -- apply Uint63.eqb_spec in ekj. subst k.
+             move: em. rewrite mem_find. by destruct find.
+          -- by destruct find.
+      + set t := Branch q n t0 t1.
+        have wt : wf t by apply (wf_Branch _ _ nn).
+        have zbn : forall k, zero_bit k n = negb (Z.testbit (to_Z k) nn).
+        { move=> k. apply zero_bit_spec => //. lia. }
+        have kt : keys_ok (fun k => agree nn k q) t.
+        { by move=> k v [/kt0 []|/kt1 []]. }
+        have zt0 : keys_ok (fun k => zero_bit k n = true) t0.
+        { move=> k v /kt0 [_ hb]. by rewrite zbn hb. }
+        have zt1 : keys_ok (fun k => zero_bit k n = false) t1.
+        { move=> k v /kt1 [_ hb]. by rewrite zbn hb. }
+        have ft : forall k, find k t =
+          if zero_bit k n then find k t0 else find k t1 by [].
+        (* The disjoint case, for [join]. *)
+        have hjoin : ~ agree (Z.max nm nn) p q ->
+          wf (join p s q t) /\
+          forall k, find k (join p s q t) = orelse (find k s) (find k t).
+        { move=> nag.
+          have wj : wf (join p s q t).
+          { apply (join_wf _ _ nm _ _ nn) => //; lia. }
+          split => //. apply find_mapsto_orelse => //. exact: join_mapsto. }
+        rewrite union_Branch_Branch -/s -/t.
+        destruct (PrimInt63.eqb m n) eqn:emn.
+        * apply Uint63.eqb_spec in emn. subst n.
+          have enn : nm = nn by apply pow2_eq_inj; lia.
+          subst nn.
+          destruct (PrimInt63.eqb p q) eqn:epq.
+          -- apply Uint63.eqb_spec in epq. subst q.
+             have [wu0 hu0] := ih0 t0 wt0.
+             have [wu1 hu1] := ih1 t1 wt1.
+             split.
+             ++ apply (wf_Branch _ _ nm) => //.
+                ** exact: not_empty_orelse hu0 ns0.
+                ** exact: not_empty_orelse hu1 ns1.
+                ** exact: keys_orelse hu0 ks0 kt0.
+                ** exact: keys_orelse hu1 ks1 kt1.
+             ++ move=> k. cbn [find]. rewrite hu0 hu1 fs ft.
+                by destruct zero_bit.
+          -- apply hjoin. rewrite Z.max_id => ag.
+             enough (PrimInt63.eqb p q = true) by congruence.
+             apply/Uint63.eqb_spec. apply to_Z_inj, Z.bits_inj' => i hi.
+             destruct (Z.le_gt_cases i nm) as [le|gt].
+             ++ by rewrite hp // hq.
+             ++ exact: ag.
+        * have nmn : to_Z m <> to_Z n.
+          { move=> e. enough (PrimInt63.eqb m n = true) by congruence.
+            apply/Uint63.eqb_spec.
+            exact: to_Z_inj. }
+          destruct (PrimInt63.ltb n m) eqn:lnm.
+          -- (* [s] branches on a higher bit *)
+             move/Uint63.ltb_spec: lnm. rewrite hm hn => lnm.
+             have lt : nn < nm by apply pow2_lt_inj; lia.
+             destruct (PrimInt63.eqb (mask q m) p) eqn:eqm.
+             ++ move/(mask_eqb_spec q p m nm hnm hm hp): eqm => ag.
+                have kt' : keys_ok (fun k => agree nm k p) t.
+                { move=> k v /kt hk. apply: agree_trans ag.
+                  apply: agree_le hk. lia. }
+                have zt : keys_ok (fun k => zero_bit k m = zero_bit q m) t.
+                { move=> k v /kt hk.
+                  exact: (zero_bit_agree k q m nm nn ltac:(lia) hm lt hk). }
+                destruct (zero_bit q m) eqn:zq.
+                ** have [wu hu] := ih0 t wt.
+                   split.
+                   --- apply (wf_Branch _ _ nm) => //.
+                       +++ exact: not_empty_orelse hu ns0.
+                       +++ apply: (keys_orelse _ _ _ _ wu ws0 wt hu ks0).
+                           move=> k v h. split; [exact: kt' h|].
+                           move: (zt k v h).
+                           by rewrite !zbm; destruct Z.testbit.
+                   --- move=> k. cbn [find]. rewrite hu fs /orelse.
+                       destruct (zero_bit k m) eqn:zk => //.
+                       destruct (find k s1) => //.
+                       symmetry. apply: (find_keys_none _ _ _ wt zt).
+                       congruence.
+                ** have [wu hu] := ih1 t wt.
+                   split.
+                   --- apply (wf_Branch _ _ nm) => //.
+                       +++ exact: not_empty_orelse hu ns1.
+                       +++ apply: (keys_orelse _ _ _ _ wu ws1 wt hu ks1).
+                           move=> k v h. split; [exact: kt' h|].
+                           move: (zt k v h).
+                           by rewrite !zbm; destruct Z.testbit.
+                   --- move=> k. cbn [find]. rewrite hu fs /orelse.
+                       destruct (zero_bit k m) eqn:zk => //.
+                       destruct (find k s0) => //.
+                       symmetry. apply: (find_keys_none _ _ _ wt zt).
+                       congruence.
+             ++ apply hjoin. have -> : Z.max nm nn = nm by lia.
+                move=> ag.
+                enough (PrimInt63.eqb (mask q m) p = true) by congruence.
+                apply/(mask_eqb_spec q p m nm hnm hm hp). exact: agree_sym.
+          -- (* [t] branches on a higher bit *)
+             have lmn : to_Z m < to_Z n.
+             { destruct (Z.lt_total (to_Z m) (to_Z n)) as [l|[e|g]] => //.
+               have := proj2 (Uint63.ltb_spec n m) g. congruence. }
+             rewrite hm hn in lmn.
+             have lt : nm < nn by apply pow2_lt_inj; lia.
+             destruct (PrimInt63.eqb (mask p n) q) eqn:epm.
+             ++ move/(mask_eqb_spec p q n nn hnn hn hq): epm => ag.
+                have ks' : keys_ok (fun k => agree nn k q) s.
+                { move=> k v /ks hk. apply: agree_trans ag.
+                  apply: agree_le hk. lia. }
+                have zs : keys_ok (fun k => zero_bit k n = zero_bit p n) s.
+                { move=> k v /ks hk.
+                  exact: (zero_bit_agree k p n nn nm ltac:(lia) hn lt hk). }
+                destruct (zero_bit p n) eqn:zp.
+                ** have [wu hu] := iht0.
+                   split.
+                   --- apply (wf_Branch _ _ nn) => //.
+                       +++ exact: not_empty_orelse hu ltac:(discriminate).
+                       +++ apply: (keys_orelse _ _ _ _ wu ws wt0 hu _ kt0).
+                           move=> k v h. split; [exact: ks' h|].
+                           move: (zs k v h).
+                           by rewrite !zbn; destruct Z.testbit.
+                   --- move=> k. cbn [find]. rewrite hu ft /orelse.
+                       destruct (zero_bit k n) eqn:zk => //.
+                       rewrite (find_keys_none _ _ _ ws zs) //. congruence.
+                ** have [wu hu] := iht1.
+                   split.
+                   --- apply (wf_Branch _ _ nn) => //.
+                       +++ exact: not_empty_orelse hu ltac:(discriminate).
+                       +++ apply: (keys_orelse _ _ _ _ wu ws wt1 hu _ kt1).
+                           move=> k v h. split; [exact: ks' h|].
+                           move: (zs k v h).
+                           by rewrite !zbn; destruct Z.testbit.
+                   --- move=> k. cbn [find]. rewrite hu ft /orelse.
+                       destruct (zero_bit k n) eqn:zk => //.
+                       rewrite (find_keys_none _ _ _ ws zs) //. congruence.
+             ++ apply hjoin. have -> : Z.max nm nn = nn by lia.
+                move=> ag.
+                enough (PrimInt63.eqb (mask p n) q = true) by congruence.
+                by apply/(mask_eqb_spec p q n nn hnn hn hq).
+  Qed.
 End Ops.
 
 Section Map.
@@ -1030,5 +1330,33 @@ Module Make <: FMapInterface.Sfun IntOT.
     apply (@L.map2_2 _ _ _ f); [exact: elements_3|exact: elements_3|].
     exists e. rewrite /L.PX.MapsTo InA_eqke.
     by apply (proj2 (map2_wf f m m')).
+  Qed.
+  (** Union, besides [Sfun]: the bindings of [m], and those of [m'] whose
+      key is not bound in [m]. *)
+  Definition union (elt : Type) (m m' : t elt) : t elt :=
+    Mk (proj1 (Raw.union_spec _ _ (is_wf m) (is_wf m'))).
+
+  Lemma union_find (elt : Type) (m m' : t elt) x :
+    find x (union m m') =
+    match find x m with Some e => Some e | None => find x m' end.
+  Proof.
+    rewrite /find /union /=.
+    rewrite (proj2 (Raw.union_spec _ _ (is_wf m) (is_wf m')) x) /Raw.orelse.
+    by destruct Raw.find.
+  Qed.
+
+  Lemma union_In (elt : Type) (m m' : t elt) x :
+    In x (union m m') <-> In x m \/ In x m'.
+  Proof.
+    split.
+    - move=> [e he]. have := find_1 he. rewrite union_find.
+      destruct (find x m) as [e'|] eqn:h => he'.
+      + left. exists e'. exact: find_2.
+      + right. exists e. exact: find_2.
+    - move=> [[e he]|[e he]]; have h := find_1 he.
+      + exists e. apply find_2. by rewrite union_find h.
+      + destruct (find x m) as [e'|] eqn:h'.
+        * exists e'. apply find_2. by rewrite union_find h'.
+        * exists e. apply find_2. by rewrite union_find h' h.
   Qed.
 End Make.

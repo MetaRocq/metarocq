@@ -640,7 +640,11 @@ Module IntLevelSet <: LevelSet_fun IntLevel.
   Definition remove : elt -> t -> t := @M.remove unit.
   Definition fold {A : Type} (f : elt -> A -> A) (s : t) (i : A) : A :=
     M.fold (fun k _ => f k) s i.
-  Definition union (s s' : t) : t := fold add s s'.
+  (** The small ids are merged structurally; the large ones, never
+      allocated in practice, are added one by one. *)
+  Definition union (s s' : t) : t :=
+    M.ZM.fold (fun z _ acc => add (Large z) acc) (M.large s)
+      (M.Mk (M.P.union (M.small s) (M.small s')) (M.large s')).
   Definition inter (s s' : t) : t :=
     fold (fun x acc => if mem x s' then add x acc else acc) s empty.
   Definition diff (s s' : t) : t := fold remove s' s.
@@ -683,6 +687,12 @@ Module IntLevelSet <: LevelSet_fun IntLevel.
   Qed.
 
   (** The elements, as a list. *)
+  Lemma In_Small i s : In (Small i) s <-> M.P.In i (M.small s).
+  Proof. reflexivity. Qed.
+
+  Lemma In_Large z s : In (Large z) s <-> M.ZM.In z (M.large s).
+  Proof. reflexivity. Qed.
+
   Lemma In_elements x s : In x s <-> List.In x (elements s).
   Proof.
     rewrite /In /elements in_map_iff. split.
@@ -850,7 +860,27 @@ Module IntLevelSet <: LevelSet_fun IntLevel.
 
   Lemma union_spec : In x (union s s') <-> In x s \/ In x s'.
   Proof using Type.
-    by rewrite /union fold_elements In_fold_add -In_elements.
+    rewrite /union.
+    have -> : forall acc, M.ZM.fold (fun z _ acc => add (Large z) acc)
+        (M.large s) acc =
+      fold_left (flip add)
+        (List.map (fun p => Large (fst p)) (M.ZM.elements (M.large s))) acc.
+    { move=> acc. by rewrite M.ZM.fold_1 M.fold_left_map'. }
+    rewrite In_fold_add in_map_iff.
+    destruct x as [i|z].
+    - rewrite !In_Small /= M.P.union_In. split.
+      + move=> [[p [e _]]|h]; [discriminate|exact h].
+      + move=> h. by right.
+    - rewrite !In_Large /=.
+      have hz : (exists p, Large (fst p) = Large z /\
+          List.In p (M.ZM.elements (M.large s))) <->
+        M.ZM.In z (M.large s).
+      { split.
+        - move=> [[z' e] [/= [= ->] h]]. exists e. apply M.ZM.elements_2.
+          exact (proj2 (M.InA_eqke_iff _ _) h).
+        - move=> [e h]. exists (z, e). split => //.
+          exact (proj1 (M.InA_eqke_iff _ _) (M.ZM.elements_1 h)). }
+      by rewrite hz.
   Qed.
 
   Lemma inter_spec : In x (inter s s') <-> In x s /\ In x s'.
