@@ -14,11 +14,11 @@
   EUnboxing EWcbvEval EWellformed ExAst Extract ExtractionCorrectness Fin
   GuardedToUnguardedFix HornClauses HornSemilatticeEquiv InitialSemilattice
   InlineProjections Inlining Interfaces Interned IntLevels Model Models
-  MRInstances Optimize OptimizeCorrectness OptimizePropDiscr
-  PartialLoopChecking PCUICAst PCUICAstUtils PCUICCases PCUICEqualityDec
-  PCUICErrors PCUICExpandLets PCUICGlobalEnv PCUICNormal PCUICPosition
-  PCUICPrimitive PCUICProgram PCUICSafeReduce PCUICSafeRetyping PCUICTransform
-  PCUICTyping PCUICWfEnv PCUICWfEnvImpl PushForce RebuildWfEnv
+  MRInstances Optimize OptimizeCorrectness OptimizePropDiscr OrderedTypeEx
+  PartialLoopChecking PatriciaMap PCUICAst PCUICAstUtils PCUICCases
+  PCUICEqualityDec PCUICErrors PCUICExpandLets PCUICGlobalEnv PCUICNormal
+  PCUICPosition PCUICPrimitive PCUICProgram PCUICSafeReduce PCUICSafeRetyping
+  PCUICTransform PCUICTyping PCUICWfEnv PCUICWfEnvImpl PushForce RebuildWfEnv
   RemoveMatchOnBox RemoveParams Rename ReorderCstrs ResultMonad ssrbool
   TemplateToPCUIC uGraph0 Unboxing UnivLevelSets UnivLoopChecking Utils Vector
   VectorDef)

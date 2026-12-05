@@ -7,13 +7,13 @@
  (extracted_modules
   Common1 Deciders Extraction HornClauses HornSemilatticeEquiv Init0
   InitialSemilattice Interfaces Interned IntLevels Model Models MRInstances
-  PartialLoopChecking PCUICAst PCUICAstUtils PCUICCases PCUICEquality
-  PCUICEqualityDec PCUICErrors PCUICGlobalEnv PCUICNestedPositivity PCUICNormal
-  PCUICPosition PCUICPretty PCUICPrimitive PCUICProgram PCUICReflect PCUICSize
-  PCUICSafeChecker PCUICSafeConversion PCUICSafeReduce PCUICTypeChecker
-  PCUICTyping PCUICWfEnv PCUICWfEnvImpl Rename SafeTemplateChecker ssrbool
-  TemplateToPCUIC uGraph0
-  UnivLevelSets UnivLoopChecking)
+  OrderedTypeEx PartialLoopChecking PatriciaMap PCUICAst PCUICAstUtils
+  PCUICCases PCUICEquality PCUICEqualityDec PCUICErrors PCUICGlobalEnv
+  PCUICNestedPositivity PCUICNormal PCUICPosition PCUICPretty PCUICPrimitive
+  PCUICProgram PCUICReflect PCUICSize PCUICSafeChecker PCUICSafeConversion
+  PCUICSafeReduce PCUICTypeChecker PCUICTyping PCUICWfEnv PCUICWfEnvImpl Rename
+  SafeTemplateChecker ssrbool TemplateToPCUIC uGraph0 UnivLevelSets
+  UnivLoopChecking)
  (theories
   Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
   MetaRocq.Template MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC MetaRocq.SafeCheckerPlugin))
