@@ -2042,24 +2042,45 @@ Module Model (LS : LevelSets).
           hnf in e; subst l. apply LevelMap.find_1 in hm. congruence.
   Qed.
 
-  (* Updates the entries in m with the values in m' if any *)
+  (* Updates the entries in m with the values in m' if any.
+     A fold over m', which is usually much smaller than m
+     (e.g. a restriction of it). *)
   Definition model_update (m m' : model) : model :=
-    LevelMap.mapi (fun l k =>
-      match LevelMap.find l m' with
-      | Some k' => k'
-      | None => k
-      end) m.
+    LevelMap.fold (fun l k acc =>
+      if LevelMap.mem l m then LevelMap.add l k acc else acc) m' m.
 
-  Instance model_update_proper : Proper (LevelMap.Equal ==> LevelMap.Equal ==> LevelMap.Equal) model_update.
+  Lemma model_update_find m m' l :
+    LevelMap.find l (model_update m m') =
+    match LevelMap.find l m with
+    | Some k =>
+      Some (match LevelMap.find l m' with Some k' => k' | None => k end)
+    | None => None
+    end.
   Proof.
-    intros ? ? eq ? ? eq'.
     rewrite /model_update.
-    apply LevelMapFact.F.Equal_mapsto_iff.
-    intros k e.
-    rewrite LevelMapFact.F.mapi_mapsto_iff. now intros ? ? ? ->.
-    rewrite LevelMapFact.F.mapi_mapsto_iff. now intros ? ? ? ->.
-    firstorder. exists x1. rewrite H. now rewrite -eq eq'.
-    rewrite H. exists x1. now rewrite eq -eq'.
+    pattern m', (LevelMap.fold (fun l k acc =>
+      if LevelMap.mem l m then LevelMap.add l k acc else acc) m' m).
+    apply LevelMapFact.fold_rec.
+    - intros m'' he. destruct LevelMap.find => //.
+      rewrite LevelMapFact.F.elements_o.
+      rewrite LevelMapFact.elements_Empty in he. now rewrite he.
+    - intros k e acc m1 m2 hm nin hadd ih.
+      rewrite hadd LevelMapFact.F.add_o LevelMapFact.F.mem_find_b.
+      destruct (LevelMap.find k m) eqn:hk => /=.
+      + rewrite LevelMapFact.F.add_o.
+        destruct LevelMap.OT.eq_dec as [e'|ne].
+        * hnf in e'; subst k. now rewrite hk.
+        * exact ih.
+      + destruct LevelMap.OT.eq_dec as [e'|ne].
+        * hnf in e'; subst k. now rewrite ih hk.
+        * exact ih.
+  Qed.
+
+  Instance model_update_proper :
+    Proper (LevelMap.Equal ==> LevelMap.Equal ==> LevelMap.Equal) model_update.
+  Proof.
+    intros ? ? eq ? ? eq' l.
+    now rewrite !model_update_find eq eq'.
   Qed.
 
   Lemma model_update_spec m m' :
@@ -2067,22 +2088,11 @@ Module Model (LS : LevelSets).
       (~ LevelMap.In l m' /\ LevelMap.MapsTo l k m) \/
       (LevelMap.MapsTo l k m' /\ LevelMap.In l m).
   Proof.
-    intros l k; split.
-    - unfold model_update => hl.
-      eapply LevelMapFact.F.mapi_inv in hl as [a [k' [-> [eqk mt]]]].
-      move: eqk; elim: (find_spec l m').
-      + intros ? hm <-. right; split => //. now exists a.
-      + intros nin ->. left. split => //.
-    - intros [[nin hm]|[inm' inm]].
-      * eapply LevelMapFact.F.mapi_mapsto_iff. now intros x y e ->.
-        elim: (find_spec l m').
-        + intros k0 hm'. elim nin. now exists k0.
-        + intros _. exists k. split => //.
-      * eapply LevelMapFact.F.mapi_mapsto_iff. now intros x y e ->.
-        elim: (find_spec l m').
-        + intros k0 hm'. destruct inm as [a inm]. exists a. split => //.
-          now eapply LevelMapFact.F.MapsTo_fun in inm'; tea.
-        + intros nin; elim nin. now exists k.
+    intros l k.
+    rewrite !LevelMapFact.F.find_mapsto_iff !LevelMapFact.F.in_find_iff
+      model_update_find.
+    destruct (LevelMap.find l m), (LevelMap.find l m');
+      intuition congruence.
   Qed.
 
   Lemma model_update_restrict m W : model_update m (restrict_model W m) =m m.
