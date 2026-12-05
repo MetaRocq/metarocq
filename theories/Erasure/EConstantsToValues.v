@@ -67,6 +67,32 @@ From MetaRocq.Erasure Require Import EProgram EWellformed EWcbvEval.
 From MetaRocq.Common Require Import Transform.
 
 
+(* For performance, we locally override easy with a variant of easy0 that does
+   not try to solve the goal by inversion on every hypothesis. *)
+#[local] Ltac easy_no_inv :=
+  let rec use_hyp H :=
+   (match type of H with
+    | _ /\ _ => exact H || destruct_hyp H
+    | _ * _ => exact H || destruct_hyp H
+    | _ => try (solve [ inversion H ])
+    end)
+  with do_intro := (let H := fresh in
+                    intro H; use_hyp H)
+  with destruct_hyp H := (case H; clear H; do_intro; do_intro)
+  in
+  let rec use_hyps :=
+   (match goal with
+    | H:_ /\ _ |- _ => exact H || (destruct_hyp H; use_hyps)
+    | H:_ * _ |- _ => exact H || (destruct_hyp H; use_hyps)
+    | _ => idtac
+    end)
+  in
+  let do_atom := (solve [ trivial with eq_true | reflexivity | symmetry; trivial | contradiction | congruence]) in
+  let rec do_ccl := (try do_atom; repeat (do_intro; try do_atom); try arith_congr; (solve [ split; do_ccl ])) in
+  (solve [ do_atom | use_hyps; do_ccl ]) || fail "Cannot solve this goal".
+
+#[local] Ltac easy ::= easy_no_inv || solve [intuition eauto 3 with core terms].
+
 Create HintDb consts_to_values_rw_hints.
 Ltac simple := repeat (
     eassumption ||
