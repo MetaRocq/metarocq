@@ -55,7 +55,9 @@ Lemma declared_inductive_minductive' {Σ ind mdecl idecl} :
 Proof. now intros []. Qed.
 
 #[global]
-Hint Extern 0 => eapply declared_inductive_minductive : pcuic core.
+Hint Extern 0 (declared_minductive_gen _ _ _) => eapply declared_inductive_minductive : pcuic core.
+#[global]
+Hint Extern 0 (_ = Some _) => eapply declared_inductive_minductive : pcuic core.
 
 Coercion declared_inductive_minductive : declared_inductive_gen >-> declared_minductive_gen.
 Coercion declared_inductive_minductive' : declared_inductive >-> declared_minductive.
