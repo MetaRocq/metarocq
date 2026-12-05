@@ -17,6 +17,16 @@ Definition eta_rule : foo = fun x => foo x := eq_refl.
 Fail MetaRocq SafeCheck eta_rule.
 MetaRocq UnsafeCheck eta_rule.
 
+(* Eta of an application: [Q y] against [fun p => Q y p] (as in
+   Corelib.Init.Logic.rew_ex) eta-expands [Q y], with its argument [y] *)
+Definition eta_app (A : Type) (Q : A -> A -> Prop) (y : A) (h : ex (Q y)) :
+  ex (fun p => Q y p) := h.
+MetaRocq UnsafeCheck eta_app.
+Definition eta_app_rev (A : Type) (Q : A -> A -> Prop) (y : A) (h : ex (fun p => Q y p)) :
+  ex (Q y) := h.
+MetaRocq UnsafeCheck eta_app_rev.
+MetaRocq UnsafeCheck @Corelib.Init.Logic.rew_ex.
+
 (* Eta for primitive records. They live in Set: their occurrences as
    arguments of the template polymorphic [eq] then need no universe
    constraint. *)

@@ -5951,10 +5951,17 @@ Qed.
             (ise : is_eta_conv t1 t2)
             (aux : Aux Fallback Γ t1 π1 t2 π2 h2)
             : ConversionResult (conv_term leq Γ t1 π1 t2 π2) :=
+    (* [t2] applied to the arguments on top of [π2] is compared with [tLambda na A t]:
+       the arguments go under the binder with [t2], [mkApps t2 args] being eta-expanded
+       as a whole. The application frames do not change the context, so the stacks
+       still have the same context. *)
     isconv_eta Γ leq ?(tLambda na A t) π1 h1 t2 π2 h2 ir1 ir2 hx we (eta_left na A t t2) aux :=
-      isconv_red leq t (Lambda_bd na A :: π1) (tApp (lift 1 0 t2) (tRel 0)) (Lambda_bd na A :: π2) aux;
+      isconv_red leq t (Lambda_bd na A :: π1)
+        (tApp (lift 1 0 (mkApps t2 (decompose_stack π2).1)) (tRel 0))
+        (Lambda_bd na A :: (decompose_stack π2).2) aux;
     isconv_eta Γ leq t1 π1 h1 ?(tLambda na A t) π2 h2 ir1 ir2 hx we (eta_right na A t t1) aux :=
-      isconv_red leq (tApp (lift 1 0 t1) (tRel 0)) (Lambda_bd na A :: π1) t (Lambda_bd na A :: π2) aux;
+      isconv_red leq (tApp (lift 1 0 (mkApps t1 (decompose_stack π1).1)) (tRel 0))
+        (Lambda_bd na A :: (decompose_stack π1).2) t (Lambda_bd na A :: π2) aux;
     isconv_eta Γ leq t1 π1 h1 t2 π2 h2 ir1 ir2 hx we (eta_none t1 t2 nlam1 nlam2) aux
       := isconv_eta_record Γ leq t1 π1 h1 t2 π2 h2 hx we aux.
   Proof.
