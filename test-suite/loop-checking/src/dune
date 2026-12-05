@@ -3,7 +3,8 @@
  (extracted_modules
   ColorWorkload Common1 Common2 Deciders HornClauses HornSemilatticeEquiv
   Init0 InitialSemilattice Interfaces Interned IntLevels LoopCheckingPlugin
-  Model Models MRInstances PartialLoopChecking Rename ssrbool uGraph0
+  Model Models MRInstances OrderedTypeEx PartialLoopChecking
+  PatriciaMap Rename ssrbool uGraph0
   UnivLevelSets UnivLoopChecking)
  (theories
   Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common

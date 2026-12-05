@@ -36,4 +36,13 @@ Extract Inlined Constant PrimInt63.ltb => "Uint63.lt".
 Extraction Inline Levels.UGlobal.compare_uid
   LoopChecking.IntLevels.IntLevel.compare
   LoopChecking.IntLevels.IntLevelMap.OT.compare.
+(** The bit operations of the Patricia trees on small ids. *)
+Extract Inlined Constant PrimInt63.land => "Uint63.l_and".
+Extract Inlined Constant PrimInt63.lxor => "Uint63.l_xor".
+Extract Inlined Constant PrimInt63.lsl => "Uint63.l_sl".
+Extract Inlined Constant PrimInt63.add => "Uint63.add".
+Extract Inlined Constant PrimInt63.sub => "Uint63.sub".
+Extract Inlined Constant PrimInt63.head0 => "Uint63.head0".
+Extraction Inline PatriciaMap.zero_bit PatriciaMap.mask
+  PatriciaMap.highest_bit.
 
