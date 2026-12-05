@@ -147,7 +147,29 @@ Inductive ConversionError :=
 | HeadMismatch
     (leq : conv_pb)
     (Γ1 : context) (t1 : term)
+    (Γ2 : context) (t2 : term)
+
+(** Two sorts, or two occurrences of the same global reference, whose
+    universes are not related. *)
+| UniverseMismatch
+    (leq : conv_pb)
+    (Γ1 : context) (t1 : term)
     (Γ2 : context) (t2 : term).
+
+(** The error for two heads that are not related: a universe mismatch when
+    they are sorts or the same global reference. *)
+Definition head_mismatch leq Γ1 t1 Γ2 t2 :=
+  let same_head :=
+    match t1, t2 with
+    | tUniv _, tUniv _ => true
+    | tConst c _, tConst c' _ => eqb c c'
+    | tInd i _, tInd i' _ => eqb i i'
+    | tConstruct i k _, tConstruct i' k' _ => eqb i i' && eqb k k'
+    | _, _ => false
+    end
+  in
+  if same_head then UniverseMismatch leq Γ1 t1 Γ2 t2
+  else HeadMismatch leq Γ1 t1 Γ2 t2.
 
 Inductive type_error :=
 | UnboundRel (n : nat)
@@ -353,24 +375,53 @@ Fixpoint string_of_conv_error Σ (e : ConversionError) : string :=
       nl ^ "and" ^ nl ^
       print_term Σ Γ (tPrim p') ^
       nl ^ " have distinct values"
+  (* [t2] is the head of the second term applied to the arguments already
+     compared, [args1] those of the first term. *)
   | StackHeadError leq Γ1 t1 args1 u1 l1 Γ2 t2 u2 l2 e =>
-      "TODO stackheaderror" ^ nl ^
+      "When comparing the applications" ^ nl ^
+      print_term Σ Γ1 (mkApps t1 (args1 ++ u1 :: l1)) ^
+      nl ^ "and" ^ nl ^ print_term Σ Γ2 (mkApps t2 (u2 :: l2)) ^
+      nl ^ "their argument number " ^ string_of_nat (S #|args1|) ^ nl ^
+      print_term Σ Γ1 u1 ^
+      nl ^ "and" ^ nl ^ print_term Σ Γ2 u2 ^
+      nl ^ "are not convertible:" ^ nl ^
       string_of_conv_error Σ e
+  (* The error [e] on the remaining arguments describes the whole
+     applications. *)
   | StackTailError leq Γ1 t1 args1 u1 l1 Γ2 t2 u2 l2 e =>
-      "TODO stacktailerror" ^ nl ^
       string_of_conv_error Σ e
   | StackMismatch Γ1 t1 args1 l1 Γ2 t2 l2 =>
-      "Convertible terms" ^ nl ^
-      print_term Σ Γ1 t1 ^
+      "The convertible terms" ^ nl ^
+      print_term Σ Γ1 (mkApps t1 args1) ^
       nl ^ "and" ^ nl ^ print_term Σ Γ2 t2 ^
-      "are convertible/convertible (TODO) but applied to a different number" ^
-      " of arguments."
+      nl ^ "are applied to a different number of arguments: " ^
+      string_of_nat #|l1| ^ " and " ^ string_of_nat #|l2| ^ "."
   | HeadMismatch leq Γ1 t1 Γ2 t2 =>
       "Terms" ^ nl ^
       print_term Σ Γ1 t1 ^
       nl ^ "and" ^ nl ^ print_term Σ Γ2 t2 ^
       nl ^ "do not have the same head when comparing for " ^
       string_of_conv_pb leq
+  | UniverseMismatch leq Γ1 t1 Γ2 t2 =>
+      match t1 with
+      | tUniv _ =>
+        "The sorts" ^ nl ^
+        print_term Σ Γ1 t1 ^
+        nl ^ "and" ^ nl ^ print_term Σ Γ2 t2 ^
+        nl ^ "are not related for " ^ string_of_conv_pb leq ^ "."
+      | _ =>
+        "The terms" ^ nl ^
+        print_term Σ Γ1 t1 ^
+        nl ^ "and" ^ nl ^ print_term Σ Γ2 t2 ^
+        nl ^ "have the same head, but their universe instances are not" ^
+        " related for " ^ string_of_conv_pb leq ^ "."
+      end
+  end.
+
+Definition print_in_context Σ Γ :=
+  match Γ with
+  | [] => ""
+  | _ => nl ^ "in context:" ^ nl ^ print_context Σ [] Γ
   end.
 
 Definition string_of_type_error Σ (e : type_error) : string :=
@@ -389,11 +440,11 @@ Definition string_of_type_error Σ (e : type_error) : string :=
       print_term Σ Γ t' ^ nl ^ "and:" ^ nl ^ print_term Σ Γ u' ^
       nl ^ "error:" ^ nl ^ string_of_conv_error Σ e ^
       (* nl ^ "in universe graph:" ^ nl ^ print_universes_graph G ^ nl ^ *)
-      " and context: " ^ nl ^ print_context Σ [] Γ
+      print_in_context Σ Γ
   | NotConvertible _ G Γ t u => "Terms are not convertible:" ^ nl ^
       print_term Σ Γ t ^ nl ^ "and:" ^ nl ^ print_term Σ Γ u ^
       (* nl ^ "in universe graph:" ^ nl ^ print_universes_graph G ^ nl ^ *)
-      " and context: " ^ nl ^ print_context Σ [] Γ
+      print_in_context Σ Γ
   | NotASort t => "Not a sort: " ^ print_term Σ [] t
   | NotAProduct t t' => "Not a product" ^ print_term Σ [] t ^ nl ^
     "(after reducing to " ^ print_term Σ [] t'
