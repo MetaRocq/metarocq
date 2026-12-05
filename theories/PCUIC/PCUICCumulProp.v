@@ -780,9 +780,22 @@ Proof using Type.
   - constructor. now eapply cmp_True_subst_instance.
   - constructor. now eapply cmp_instance_opt_variance, cmp_True_subst_instance.
   - constructor. now eapply cmp_instance_opt_variance, cmp_True_subst_instance.
-  - cbn. constructor. splits; simpl; solve_all.
-    eapply cmp_True_subst_instance; tea. reflexivity.
-    apply IHT.
+  - cbn. constructor.
+    4:{ have hi : cmp_ulvl_instance (fun _ _ => True)
+          (puinst p)@[u] (puinst p)@[u'].
+        { eapply Forall2_triv. now rewrite /subst_instance /= !length_map. }
+        have hc : forall Δ, eq_context_gen (fun _ => eq_term_prop Σ 0) Conv
+          Δ@[(puinst p)@[u]] Δ@[(puinst p)@[u']].
+        { intros Δ. eapply eq_context_gen_impl; [..|eapply
+            (PCUICConfluence.eq_context_upto_names_subst_instance Σ
+              (fun _ _ _ => True) (fun _ => eq_univ_prop) Conv); tc;
+            [exact hi|reflexivity]].
+          all: intros ???; tas. }
+        split; cbn; [apply hc|].
+        eapply All2_map, All2_refl. intros; apply hc. }
+    all: splits; simpl; solve_all.
+    eapply cmp_instance_opt_variance, cmp_True_subst_instance; tea.
+    reflexivity.
     eapply All2_map.
     eapply All_All2; tea. cbn. unfold eq_branch.
     intuition auto. rewrite /id. reflexivity.
@@ -1149,7 +1162,9 @@ Proof using Type Hcf cf.
       rewrite /pre_case_predicate_context_gen /inst_case_context.
       eapply eq_context_upto_names_map2_set_binder_name; tea.
       eapply eq_context_upto_subst_context; tea. 1,2: tc.
-      eapply eq_context_upto_univ_subst_instance; try tc. tas.
+      eapply PCUICConfluence.eq_context_upto_names_case_contexts;
+        [tc|tc|exact conv_pctx|exact X1|].
+      match goal with h : eq_case_contexts _ _ _ _ _ |- _ => exact h.1 end.
       now eapply All2_rev. }
     eapply All2_app. 2:(repeat constructor; eauto using eq_term_eq_term_prop_impl).
     eapply cumul_prop_mkApps_Ind_inv in X7 => //.

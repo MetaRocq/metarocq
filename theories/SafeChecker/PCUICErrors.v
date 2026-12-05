@@ -47,19 +47,29 @@ Inductive ConversionError :=
     (Γ1 : context)
     (ci : case_info) (p : predicate term) (c : term) (brs : list (branch term))
     (Γ2 : context)
-    (ci' : case_info) (p' : predicate term) (c' : term) (brs' : list (branch term))
+    (ci' : case_info) (p' : predicate term) (c' : term)
+    (brs' : list (branch term))
 
 | CasePredParamsUnequalLength
     (Γ1 : context)
     (ci : case_info) (p : predicate term) (c : term) (brs : list (branch term))
     (Γ2 : context)
-    (ci' : case_info) (p' : predicate term) (c' : term) (brs' : list (branch term))
+    (ci' : case_info) (p' : predicate term) (c' : term)
+    (brs' : list (branch term))
 
 | CasePredUnequalUniverseInstances
     (Γ1 : context)
     (ci : case_info) (p : predicate term) (c : term) (brs : list (branch term))
     (Γ2 : context)
-    (ci' : case_info) (p' : predicate term) (c' : term) (brs' : list (branch term))
+    (ci' : case_info) (p' : predicate term) (c' : term)
+    (brs' : list (branch term))
+
+| CaseUnequalContexts
+    (Γ1 : context)
+    (ci : case_info) (p : predicate term) (c : term) (brs : list (branch term))
+    (Γ2 : context)
+    (ci' : case_info) (p' : predicate term) (c' : term)
+    (brs' : list (branch term))
 
 | DistinctStuckProj
     (Γ : context) (p : projection) (c : term)
@@ -230,6 +240,12 @@ Fixpoint string_of_conv_error Σ (e : ConversionError) : string :=
       print_term Σ Γ (tCase ci p c brs) ^
       nl ^ "and" ^ nl ^ print_term Σ Γ' (tCase ci' p' c' brs') ^
       nl ^ "have unequal universe instances."
+  | CaseUnequalContexts Γ ci p c brs Γ' ci' p' c' brs' =>
+      "The two stuck pattern-matches" ^ nl ^
+      print_term Σ Γ (tCase ci p c brs) ^
+      nl ^ "and" ^ nl ^ print_term Σ Γ' (tCase ci' p' c' brs') ^
+      nl ^ "have predicate or branch contexts that differ once" ^
+      " instantiated at their universe instances."
   | ContextNotConvertibleAnn Γ decl Γ' decl' =>
       "When comparing the declarations" ^ nl ^
       print_context_decl Σ Γ decl ^ nl ^

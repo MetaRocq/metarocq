@@ -269,86 +269,6 @@ Proof.
   all: assumption.
 Defined.
 
-Lemma nl_eq_term_upto_univ Σ cmp_universe cmp_sort pb napp t t' :
-    eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp t t' ->
-    eq_term_upto_univ_napp (nl_global_env Σ) cmp_universe cmp_sort pb napp (nl t) (nl t').
-Proof.
-  induction t in napp, pb, t' |- * using term_forall_list_ind; intro e.
-  all: dependent destruction e.
-  all: simpl.
-  all: try solve [ econstructor ; eauto ].
-  - econstructor.
-    solve_all.
-  - econstructor. all: try solve [ eauto ].
-    eapply cmp_global_instance_nl; eauto.
-  - econstructor. all: try solve [ eauto ].
-    eapply cmp_global_instance_nl; eauto.
-  - econstructor; eauto.
-    + red. destruct e; intuition auto; simpl.
-      * solve_all.
-      * eapply eq_context_nl_IH; tea.
-      * solve_all.
-    + unfold eq_branches in *. solve_all. unfold eq_branch in *.
-      intuition auto; simpl.
-      * eapply eq_context_nl_IH; tea.
-      * solve_all.
-  - econstructor; eauto. unfold eq_mfixpoint in *.
-    solve_all.
-  - econstructor; eauto. unfold eq_mfixpoint in *.
-    solve_all.
-  - constructor.
-    destruct p as [? []], i' as [? []]; depelim o; try now constructor.
-    destruct X as (hty & hdef & harr).
-    constructor; cbn; eauto.
-    solve_all.
-Qed.
-
-Lemma eq_context_nl Σ cmp_universe cmp_sort pb ctx ctx' :
-  eq_context_gen (fun pb => eq_term_upto_univ Σ cmp_universe cmp_sort pb) pb ctx ctx' ->
-  eq_context_gen (fun pb => eq_term_upto_univ (nl_global_env Σ) cmp_universe cmp_sort pb) pb (nlctx ctx) (nlctx ctx').
-Proof.
-  intros H.
-  induction H; constructor; simpl; destruct p; intuition
-    (constructor; auto using nl_eq_term_upto_univ).
-Qed.
-
-Lemma nl_leq_term {cf:checker_flags} Σ:
-  forall φ t t',
-    leq_term Σ φ t t' ->
-    leq_term (nl_global_env Σ) φ (nl t) (nl t').
-Proof.
-  intros. apply nl_eq_term_upto_univ. assumption.
-Qed.
-
-Lemma nl_eq_term {cf:checker_flags} Σ:
-  forall φ t t',
-    eq_term Σ φ t t' ->
-    eq_term (nl_global_env Σ) φ (nl t) (nl t').
-Proof.
-  intros. apply nl_eq_term_upto_univ. assumption.
-Qed.
-
-Lemma nl_compare_term {cf:checker_flags} Σ φ pb t t' :
-    compare_term Σ φ pb t t' ->
-    compare_term (nl_global_env Σ) φ pb (nl t) (nl t').
-Proof.
-  destruct pb; intros.
-  - apply nl_eq_term. assumption.
-  - apply nl_leq_term. assumption.
-Qed.
-
-Corollary eq_term_nl_eq :
-  forall u v,
-    eq_term_upto_univ empty_global_env (fun _ => eq) (fun _ => eq) Conv u v ->
-    nl u = nl v.
-Proof.
-  intros u v h.
-  eapply nameless_eq_term_spec.
-  - eapply nl_spec.
-  - eapply nl_spec.
-  - instantiate (1:=0). now eapply (nl_eq_term_upto_univ empty_global_env).
-Qed.
-
 Local Ltac ih3 :=
   lazymatch goal with
   | ih : forall Rle napp v, eq_term_upto_univ_napp _ _ _ _ (nl ?u) _ -> _
@@ -734,34 +654,6 @@ Proof.
   - f_equal; solve_all.
 Qed.
 
-Lemma nl_eq_decl {cf:checker_flags} :
-  forall Σ φ pb d d',
-    compare_decl Σ φ pb d d' ->
-    compare_decl (nl_global_env Σ) φ pb (map_decl nl d) (map_decl nl d').
-Proof.
-  intros Σ φ pb d d' []; constructor; destruct pb;
-  intuition auto using nl_eq_term, nl_leq_term.
-Qed.
-
-Lemma nl_eq_decl' {cf:checker_flags} :
-  forall Σ φ pb d d',
-    compare_decl Σ φ pb d d' ->
-    compare_decl (nl_global_env Σ) φ pb (map_decl_anon nl d) (map_decl_anon nl d').
-Proof.
-  intros Σ φ pb d d' []; constructor; destruct pb;
-  intuition auto using nl_eq_term, nl_leq_term.
-Qed.
-
-Lemma nl_eq_context {cf:checker_flags} :
-  forall Σ φ pb Γ Γ',
-    compare_context Σ φ pb Γ Γ' ->
-    compare_context (nl_global_env Σ) φ pb (nlctx Γ) (nlctx Γ').
-Proof.
-  intros Σ φ pb Γ Γ' h.
-  unfold eq_context, nlctx.
-  now eapply eq_context_nl.
-Qed.
-
 Lemma nl_decompose_app :
   forall t,
     decompose_app (nl t)
@@ -1089,6 +981,194 @@ Proof.
   rewrite /cstr_branch_context.
   rewrite nl_expand_lets_ctx. f_equal.
   rewrite nlctx_subst_context /= // nl_inds //. now len.
+Qed.
+
+(** ** The case variance does not depend on names *)
+
+Lemma existsb_map {A B} (f : A -> B) (g : B -> bool) l :
+  existsb g (map f l) = existsb (fun x => g (f x)) l.
+Proof. induction l => //=. now rewrite IHl. Qed.
+
+Lemma existsb_All_ext {A} (f g : A -> bool) l :
+  All (fun x => f x = g x) l -> existsb f l = existsb g l.
+Proof. induction 1 => //=. now rewrite p IHX. Qed.
+
+Lemma nl_ind_predicate_context ind mdecl idecl :
+  eq_context_upto_names
+    (ind_predicate_context ind (nl_mutual_inductive_body mdecl)
+      (nl_one_inductive_body idecl))
+    (nlctx (ind_predicate_context ind mdecl idecl)).
+Proof.
+  rewrite /ind_predicate_context /=. constructor.
+  - rewrite /map_decl_anon /= nl_mkApps /= nl_to_extended_list
+      nlctx_app_context nlctx_smash_context -nl_expand_lets_ctx /=.
+    constructor. reflexivity.
+  - rewrite nl_expand_lets_ctx. reflexivity.
+Qed.
+
+Lemma lookup_inductive_gen_nl Σ ind :
+  lookup_inductive_gen (lookup_env (nl_global_env Σ)) ind =
+  option_map (fun '(mdecl, idecl) =>
+    (nl_mutual_inductive_body mdecl, nl_one_inductive_body idecl))
+    (lookup_inductive_gen (lookup_env Σ) ind).
+Proof.
+  rewrite /lookup_inductive_gen /lookup_minductive_gen nl_lookup_env.
+  destruct lookup_env as [[]|] => //=. rewrite nth_error_map.
+  now destruct nth_error.
+Qed.
+
+Lemma ind_full_variance_nl Σ ind :
+  ind_full_variance_gen (lookup_env (nl_global_env Σ)) ind =
+  ind_full_variance_gen (lookup_env Σ) ind.
+Proof.
+  rewrite /ind_full_variance_gen lookup_inductive_gen_nl.
+  now destruct lookup_inductive_gen as [[]|].
+Qed.
+
+Lemma onctx_eq_ctx_nl P (R R' : term -> term -> Type) Γ Δ :
+  onctx P Γ -> (forall x, P x -> forall y, R x y -> R' (nl x) (nl y)) ->
+  eq_context_gen (fun _ => R) Conv Γ Δ ->
+  eq_context_gen (fun _ => R') Conv (nlctx Γ) (nlctx Δ).
+Proof.
+  intros onc hR h. induction h; depelim onc; cbn; constructor; auto.
+  destruct p; depelim o; constructor; cbn; eauto.
+Qed.
+
+Lemma nl_eq_case_contexts P R R' p p' brs brs' :
+  (forall u, onctx P (pcontext p)@[u]) ->
+  All (fun br => forall u, onctx P (bcontext br)@[u]) brs ->
+  (forall x, P x -> forall y, R x y -> R' (nl x) (nl y)) ->
+  eq_case_contexts R p p' brs brs' ->
+  eq_case_contexts R' (nl_predicate nl p) (nl_predicate nl p')
+    (map (nl_branch nl) brs) (map (nl_branch nl) brs').
+Proof.
+  intros hp hbrs hR [hctx hb]. split.
+  - change (pcontext (nl_predicate nl ?q)) with (nlctx (pcontext q)).
+    change (puinst (nl_predicate nl ?q)) with (puinst q).
+    rewrite !subst_instance_nlctx. now eapply onctx_eq_ctx_nl.
+  - eapply All2_map, All2_impl;
+      [eapply All2_All_mix_left; [exact hbrs|exact hb]|].
+    intros br br' [h e].
+    change (bcontext (nl_branch nl ?b)) with (nlctx (bcontext b)).
+    change (puinst (nl_predicate nl ?q)) with (puinst q).
+    rewrite !subst_instance_nlctx. now eapply onctx_eq_ctx_nl.
+Qed.
+
+Lemma nl_eq_term_upto_univ Σ cmp_universe cmp_sort pb napp t t' :
+    eq_term_upto_univ_napp Σ cmp_universe cmp_sort pb napp t t' ->
+    eq_term_upto_univ_napp (nl_global_env Σ) cmp_universe cmp_sort pb napp
+      (nl t) (nl t').
+Proof.
+  induction t in napp, pb, t' |- * using term_forall_list_ind_inst; intro e.
+  all: dependent destruction e.
+  all: simpl.
+  all: try solve [ econstructor ; eauto ].
+  - econstructor.
+    solve_all.
+  - econstructor. all: try solve [ eauto ].
+    eapply cmp_global_instance_nl; eauto.
+  - econstructor. all: try solve [ eauto ].
+    eapply cmp_global_instance_nl; eauto.
+  - econstructor; eauto.
+    3: eapply nl_eq_case_contexts; [exact X1|exact X2|..|eassumption];
+      intros; eauto.
+    all: clear X1 X2.
+    + red. destruct e; intuition auto; simpl.
+      * solve_all.
+      * rewrite /cmp_case_instance_gen ind_full_variance_nl. assumption.
+      * eapply eq_context_nl_IH; tea.
+      * solve_all.
+    + unfold eq_branches in *. solve_all. unfold eq_branch in *.
+      intuition auto; simpl.
+      * eapply eq_context_nl_IH; tea.
+      * solve_all.
+  - econstructor; eauto. unfold eq_mfixpoint in *.
+    solve_all.
+  - econstructor; eauto. unfold eq_mfixpoint in *.
+    solve_all.
+  - constructor.
+    destruct p as [? []], i' as [? []]; depelim o; try now constructor.
+    destruct X as (hty & hdef & harr).
+    constructor; cbn; eauto.
+    solve_all.
+Qed.
+
+Lemma eq_context_nl Σ cmp_universe cmp_sort pb ctx ctx' :
+  eq_context_gen (fun pb => eq_term_upto_univ Σ cmp_universe cmp_sort pb) pb
+    ctx ctx' ->
+  eq_context_gen
+    (fun pb => eq_term_upto_univ (nl_global_env Σ) cmp_universe cmp_sort pb)
+    pb (nlctx ctx) (nlctx ctx').
+Proof.
+  intros H.
+  induction H; constructor; simpl; destruct p; intuition
+    (constructor; auto using nl_eq_term_upto_univ).
+Qed.
+
+Lemma nl_leq_term {cf:checker_flags} Σ:
+  forall φ t t',
+    leq_term Σ φ t t' ->
+    leq_term (nl_global_env Σ) φ (nl t) (nl t').
+Proof.
+  intros. apply nl_eq_term_upto_univ. assumption.
+Qed.
+
+Lemma nl_eq_term {cf:checker_flags} Σ:
+  forall φ t t',
+    eq_term Σ φ t t' ->
+    eq_term (nl_global_env Σ) φ (nl t) (nl t').
+Proof.
+  intros. apply nl_eq_term_upto_univ. assumption.
+Qed.
+
+Lemma nl_compare_term {cf:checker_flags} Σ φ pb t t' :
+    compare_term Σ φ pb t t' ->
+    compare_term (nl_global_env Σ) φ pb (nl t) (nl t').
+Proof.
+  destruct pb; intros.
+  - apply nl_eq_term. assumption.
+  - apply nl_leq_term. assumption.
+Qed.
+
+Corollary eq_term_nl_eq :
+  forall u v,
+    eq_term_upto_univ empty_global_env (fun _ => eq) (fun _ => eq) Conv u v ->
+    nl u = nl v.
+Proof.
+  intros u v h.
+  eapply nameless_eq_term_spec.
+  - eapply nl_spec.
+  - eapply nl_spec.
+  - instantiate (1:=0). now eapply (nl_eq_term_upto_univ empty_global_env).
+Qed.
+
+Lemma nl_eq_decl {cf:checker_flags} :
+  forall Σ φ pb d d',
+    compare_decl Σ φ pb d d' ->
+    compare_decl (nl_global_env Σ) φ pb (map_decl nl d) (map_decl nl d').
+Proof.
+  intros Σ φ pb d d' []; constructor; destruct pb;
+  intuition auto using nl_eq_term, nl_leq_term.
+Qed.
+
+Lemma nl_eq_decl' {cf:checker_flags} :
+  forall Σ φ pb d d',
+    compare_decl Σ φ pb d d' ->
+    compare_decl (nl_global_env Σ) φ pb (map_decl_anon nl d)
+      (map_decl_anon nl d').
+Proof.
+  intros Σ φ pb d d' []; constructor; destruct pb;
+  intuition auto using nl_eq_term, nl_leq_term.
+Qed.
+
+Lemma nl_eq_context {cf:checker_flags} :
+  forall Σ φ pb Γ Γ',
+    compare_context Σ φ pb Γ Γ' ->
+    compare_context (nl_global_env Σ) φ pb (nlctx Γ) (nlctx Γ').
+Proof.
+  intros Σ φ pb Γ Γ' h.
+  unfold eq_context, nlctx.
+  now eapply eq_context_nl.
 Qed.
 
 Lemma nl_case_branch_context ind mdecl p br cdecl :

@@ -310,6 +310,7 @@ Proof.
     econstructor; eauto.
     red. intuition; eauto. reflexivity.
     apply All2_same; intros. intuition eauto; reflexivity.
+    case_ctxs_refl.
   - specialize (IHh (Δ ,,, PCUICCases.inst_case_predicate_context p)).
     forward IHh.
     eapply eq_context_upto_cat => //.
@@ -320,12 +321,14 @@ Proof.
     + econstructor; try red; intuition (simpl; eauto); try reflexivity.
       * now eapply All2_same.
       * eapply All2_same. split; reflexivity.
+      * now eapply All2_same; intros; reflexivity.
   - specialize (IHh _ e) as [? [? ?]].
     eexists. split.
     + solve [ econstructor ; eauto ].
     + econstructor; try red; intuition (simpl; eauto); try reflexivity.
       * now eapply All2_same.
       * eapply All2_same. split; reflexivity.
+      * now eapply All2_same; intros; reflexivity.
   - eapply (OnOne2_impl (Q:=fun x y => (∑ v', _) × bcontext x = bcontext y)) in X; tea.
     2:{ intros x y [[red IH] eq]. split; tas.
         specialize (IH (Δ ,,, inst_case_branch_context p x)).
@@ -340,6 +343,8 @@ Proof.
     econstructor; eauto; try reflexivity.
     eapply OnOne2_All2; tea => /=; unfold eq_branch; intuition eauto; try reflexivity.
     now rewrite b.
+    case_ctxs_refl.
+    clear -Heq. induction Heq; cbn; f_equal; auto. symmetry; apply p.
 
   - destruct (IHh _ e) as [x [redl redr]].
     exists (tApp x M2).
@@ -781,6 +786,27 @@ Proof.
   all: now apply eq_term_upto_univ_subst_instance.
 Qed.
 
+(** Contexts equal up to names to the stored contexts of two related
+    matches, instantiated at their instances, are related. *)
+Lemma eq_context_upto_names_case_contexts Σ cmp_ulvl cmp_univ pb Γ Δ Δ' u u' :
+  RelationClasses.subrelation (cmp_ulvl Conv) (cmp_ulvl pb) ->
+  RelationClasses.subrelation (cmp_univ Conv) (cmp_univ pb) ->
+  eq_context_upto_names Δ Γ -> eq_context_upto_names Δ' Γ ->
+  eq_context_gen (fun _ => eq_term_upto_univ Σ cmp_ulvl cmp_univ Conv) Conv
+    Δ@[u] Δ'@[u'] ->
+  eq_context_upto Σ cmp_ulvl cmp_univ pb Γ@[u] Γ@[u'].
+Proof.
+  intros hsub hsub' h h' e.
+  have hl : eq_context_upto_names Γ@[u] Δ@[u].
+  { eapply eq_context_upto_names_inst. now symmetry. }
+  have hr : eq_context_upto_names Δ'@[u'] Γ@[u'].
+  { now eapply eq_context_upto_names_inst. }
+  have e' := eq_context_gen_upto_names_l _ _ _ _ hl
+    (eq_context_gen_upto_names_r _ _ _ _ e hr).
+  eapply eq_context_gen_impl; [..|exact e']; intros x y hxy; cbn; tas.
+  eapply eq_term_upto_univ_leq; tea; auto.
+Qed.
+
 (*Lemma eq_context_upto_eq_univ_subst_instance {cf:checker_flags} Σ φ Re Rle :
   RelationClasses.Reflexive (Re φ) ->
   RelationClasses.Transitive (Re φ) ->
@@ -805,6 +831,14 @@ Proof.
   tea.
   eapply eq_context_upto_univ_subst_instance; tc. tea.
 Qed.*)
+
+(** From the stored contexts of related matches to related contexts. *)
+Ltac eq_ctx_conv_pb h :=
+  eapply eq_context_gen_impl;
+    [let hh := fresh in intros ?? hh; exact hh|
+     let hh := fresh in intros ?? hh;
+       eapply eq_term_upto_univ_leq; [..|exact hh]; auto|
+     exact h].
 
 Lemma red1_eq_term_upto_univ_l {Σ Σ' : global_env} cmp_ulvl cmp_univ pb napp Γ u v u' :
   RelationClasses.PreOrder (cmp_ulvl Conv) ->
@@ -916,8 +950,10 @@ Proof.
       eapply eq_context_extended_subst; tea.
       rewrite /inst_case_branch_context.
       eapply eq_context_upto_subst_context; tc.
-      eapply eq_context_upto_names_subst_instance.
-      4,5:tea. all:tc. apply e.
+      { destruct e2 as [_ hbrs].
+        eapply All2_nth_error in hbrs; tea.
+        eapply eq_context_gen_impl; [..|exact hbrs]; intros x y hxy; cbn; tas.
+        eapply eq_term_upto_univ_leq; tea; auto. }
       now eapply All2_rev, e. }
       now eapply All2_rev, All2_skipn.
   - apply eq_term_upto_univ_napp_mkApps_l_inv in e as [? [? [[h1 h2] h3]]]. subst.
@@ -1067,8 +1103,9 @@ Proof.
         2:{ instantiate (1:=PCUICCases.inst_case_predicate_context p').
             rewrite /inst_case_predicate_context /inst_case_context.
             eapply eq_context_upto_subst_context; tc.
-            eapply eq_context_upto_names_subst_instance.
-            4,5:tea. all:tc.
+            { match goal with h : eq_case_contexts _ _ _ _ _ |- _ =>
+                destruct h as [hp _] end.
+              eq_ctx_conv_pb hp. }
             now eapply All2_rev. }
         eapply eq_context_upto_refl; tc. }
     all:tc.
@@ -1081,22 +1118,28 @@ Proof.
 
   - depelim e.
     eapply OnOne2_prod_assoc in X as [_ X].
+    match goal with h : eq_case_contexts _ _ _ _ _ |- _ =>
+      rename h into ectxs end.
+    (* [e] is left for the parameters. *)
+    destruct e as [e [einst [ectx eret]]].
+    have hb := ectxs.2. cbn in hb.
     assert (h : ∑ brs0,
           OnOne2 (fun br br' =>
             on_Trel_eq (red1 Σ (Γ ,,, inst_case_branch_context p' br)) bbody bcontext br br') brs' brs0 ×
           eq_branches (fun t u => eq_term_upto_univ Σ' cmp_ulvl cmp_univ Conv t u) brs'0 brs0
         ).
-      { induction X in e1, brs' |- *.
+      { clear einst ectxs. induction X in e1, brs', hb |- *.
         - destruct p0 as [p2 p3].
           dependent destruction e1. destruct e1 as [h1 h2].
+          dependent destruction hb.
           eapply p2 in h2 as hh ; eauto.
           destruct hh as [? [? ?]].
           eapply (red1_eq_context_upto_l (cmp_ulvl := cmp_ulvl) (cmp_univ := cmp_univ) (pb := pb) (Δ := Γ ,,, inst_case_branch_context p' y)) in r; cycle -1.
           { eapply eq_context_upto_cat; tea. reflexivity.
             rewrite /inst_case_branch_context /inst_case_context.
             eapply eq_context_upto_subst_context; tc.
-            eapply eq_context_upto_names_subst_instance. 4,5:tea. all:tc.
-            apply e. apply All2_rev, e. }
+            { eq_ctx_conv_pb a. }
+            apply All2_rev, e. }
           all:tc.
           destruct r as [v' [redv' eqv']].
           eexists. split.
@@ -1105,16 +1148,23 @@ Proof.
           + constructor. all: eauto.
             split ; eauto. cbn. transitivity (bcontext hd) ; eauto.
             now rewrite p3. simpl. now transitivity x.
-        - dependent destruction e1.
-          destruct (IHX _ e2) as [? [? ?]].
+        - dependent destruction e1. dependent destruction hb.
+          destruct (IHX _ e2 hb) as [? [? ?]].
           eexists. split.
           + eapply OnOne2_tl. eassumption.
           + constructor. all: eauto.
       }
       destruct h as [brs0 [? ?]].
+      (* The reduced branches have the same contexts. *)
+      have hctxs : map bcontext brs'0 = map bcontext brs.
+      { clear -X. induction X as [? ? ? [? heq]|]; cbn; f_equal; auto. }
+      have hctxs' : map bcontext brs0 = map bcontext brs'.
+      { clear -o. induction o as [? ? ? [? heq]|]; cbn; f_equal; auto. }
       eexists. split.
       * eapply case_red_brs; tea.
       * constructor. all: eauto.
+        repeat split; eauto.
+        eapply eq_case_contexts_map; [..|exact ectxs]; tea; reflexivity.
 
   - dependent destruction e.
     assert (h : ∑ args,

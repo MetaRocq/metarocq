@@ -1685,7 +1685,11 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
         argument respects it and each index (in the conclusion) does as well.
         We formalize this by asking for a cumulativity relation between the contexts
         of arguments and conversion of the lists of indices instanciated with [u] and
-        [u'] where [u `v` u']. *)
+        [u'] where [u `v` u'].
+        The lets of the parameters are expanded, but not the ones of the
+        arguments and indices: as in Rocq's kernel, the type of a local
+        definition is compared by cumulativity and its body by conversion,
+        since a match exposes the bodies in its branch and return contexts. *)
 
     Definition ind_arities mdecl := arities_context (ind_bodies mdecl).
 
@@ -1694,8 +1698,8 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
       match variance_ulvls univs v with
       | Some (univs, u, u') =>
         cumul_ctx_rel Pcmp (Σ, univs) (smash_context [] (ind_params mdecl))@[u]
-          (expand_lets_ctx (ind_params mdecl) (smash_context [] indices))@[u]
-          (expand_lets_ctx (ind_params mdecl) (smash_context [] indices))@[u']
+          (expand_lets_ctx (ind_params mdecl) indices)@[u]
+          (expand_lets_ctx (ind_params mdecl) indices)@[u']
       | None => False
       end.
 
@@ -1704,8 +1708,8 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
       match variance_ulvls univs v with
       | Some (univs, u, u') =>
         cumul_ctx_rel Pcmp (Σ, univs) (ind_arities mdecl ,,, smash_context [] (ind_params mdecl))@[u]
-          (expand_lets_ctx (ind_params mdecl) (smash_context [] (cstr_args cs)))@[u]
-          (expand_lets_ctx (ind_params mdecl) (smash_context [] (cstr_args cs)))@[u'] *
+          (expand_lets_ctx (ind_params mdecl) (cstr_args cs))@[u]
+          (expand_lets_ctx (ind_params mdecl) (cstr_args cs))@[u'] *
         All2
           (Pcmp (Σ, univs) (ind_arities mdecl ,,, smash_context [] (ind_params mdecl ,,, cstr_args cs))@[u] Conv)
           (map (subst_instance u ∘ expand_lets (ind_params mdecl ,,, cstr_args cs)) (cstr_indices cs))

@@ -105,15 +105,19 @@ Proof.
   - eapply cumul_Case; try solve [intuition eauto; eauto].
     * cbv [cumul_predicate] in *; destruct_head'_prod. repeat split; eauto; cbn.
       + apply All2_map. repeat toAll. eapply All2_impl. 1: tea. cbn; intros. destruct_head'_prod; eauto.
-      + apply precompose_subst_instance. eapply cmp_ulvl_instance_impl.
-        1:now apply eq_universe_subst_instance.
-        eauto.
+      + rewrite /cmp_case_instance_gen.
+        apply precompose_subst_instance_opt_variance.
+        eapply cmp_opt_variance_impl; [..|eassumption].
+        all: now apply eq_universe_subst_instance.
       + rewrite -> subst_instance_app, inst_case_predicate_context_subst_instance in *.
         eauto.
     * unfold cumul_branches, cumul_branch in *.
       eapply All2_map. repeat toAll. eapply All2_impl. 1: tea. cbn; intros.
       repeat split; intuition eauto.
       rewrite -> subst_instance_app, inst_case_branch_context_subst_instance in *; eauto.
+    * eapply eq_case_contexts_subst_instance_all; [..|eassumption];
+        cbn; rewrite ?map_map; try reflexivity.
+      intros ??; now eapply eq_term_subst_instance.
   - eapply cumul_Fix. apply All2_map. repeat toAll. eapply All2_impl. 1: tea.
     cbn; intros; intuition eauto.
     rewrite -> subst_instance_app, fix_context_subst_instance in *; eauto.

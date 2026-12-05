@@ -525,9 +525,19 @@ Section Conversion.
 
   Definition abstract_env_compare_global_instance := compare_global_instance (abstract_env_lookup X) (abstract_env_compare_ulvl X).
 
-  Notation eqb_ctx := (eqb_ctx_upto (abstract_env_compare_ulvl X) (abstract_env_compare_univ X) abstract_env_compare_global_instance Conv).
-  Notation cmpb_term_napp := (eqb_term_upto_univ_napp (abstract_env_compare_ulvl X) (abstract_env_compare_univ X) abstract_env_compare_global_instance).
-  Notation cmpb_term pb := (eqb_term_upto_univ (abstract_env_compare_ulvl X) (abstract_env_compare_univ X) abstract_env_compare_global_instance pb).
+  Definition abstract_env_compare_case_instance :=
+    compare_case_instance (abstract_env_lookup X)
+      (abstract_env_compare_ulvl X).
+
+  Notation eqb_ctx := (eqb_ctx_upto (abstract_env_compare_ulvl X)
+    (abstract_env_compare_univ X) abstract_env_compare_global_instance
+    abstract_env_compare_case_instance Conv).
+  Notation cmpb_term_napp := (eqb_term_upto_univ_napp
+    (abstract_env_compare_ulvl X) (abstract_env_compare_univ X)
+    abstract_env_compare_global_instance abstract_env_compare_case_instance).
+  Notation cmpb_term pb := (eqb_term_upto_univ (abstract_env_compare_ulvl X)
+    (abstract_env_compare_univ X) abstract_env_compare_global_instance
+    abstract_env_compare_case_instance pb).
   Notation eqb_term := (cmpb_term Conv).
   Notation leqb_term := (cmpb_term Cumul).
 
@@ -825,6 +835,24 @@ Section Conversion.
       revert hl'. apply reflect_iff, wf_instanceP.
   Qed.
 
+  Definition compare_case_instance_correct {Σ}
+    (wfΣ : abstract_env_ext_rel X Σ) ci l l' :
+      wf_instance Σ l ->
+      wf_instance Σ l' ->
+      cmp_case_instance Σ (compare_ulvl Σ) ci l l' <->
+      abstract_env_compare_case_instance ci l l'.
+  Proof.
+    intros hl hl'. apply reflect_iff. eapply reflect_cmp_case_instance; eauto.
+    - intros ? ? Hu Hu'; apply iff_reflect;
+        apply (abstract_env_compare_ulvl_correct _ wfΣ).
+      all: now apply wf_ulvl_iff.
+    - intros; now eapply abstract_env_lookup_correct'.
+    - rewrite wf_ulvlb_instance_forall.
+      revert hl. apply reflect_iff, wf_instanceP.
+    - rewrite wf_ulvlb_instance_forall.
+      revert hl'. apply reflect_iff, wf_instanceP.
+  Qed.
+
   Lemma cmpb_term_correct Σ (wfΣ : abstract_env_ext_rel X Σ) pb napp t u :
     wf_ulvls Σ t ->
     wf_ulvls Σ u ->
@@ -838,7 +866,131 @@ Section Conversion.
     1,2: intros ????; apply iff_reflect, abstract_env_compare_ulvl_correct; tea; now apply wf_ulvl_iff.
     1,2: intros ????; apply iff_reflect, abstract_env_compare_univ_correct; tea; now apply wf_univ_iff.
     1,2: intros ??????; apply iff_reflect, compare_global_instance_correct; tea.
+    5: intros ?????; apply iff_reflect, compare_case_instance_correct; tea.
     all: rewrite -> wf_ulvlb_instance_forall in *; now eapply wf_instance_iff.
+  Qed.
+
+  (** The stored contexts of two matches are compared once instantiated at
+      their universe instances. Reduction never changes them, so this is
+      checked once, on the stuck matches. *)
+  Definition eqb_case_contexts (p p' : predicate term)
+    (brs brs' : list (branch term)) :=
+    eqb_ctx (pcontext p)@[puinst p] (pcontext p')@[puinst p'] &&
+    forallb2 (fun br br' =>
+      eqb_ctx (bcontext br)@[puinst p] (bcontext br')@[puinst p']) brs brs'.
+
+  (** The instantiated stored contexts of the branches still to compare. *)
+  Definition eq_brs_contexts Σ (p p' : predicate term)
+    (brs brs' : list (branch term)) :=
+    All2 (fun br br' => eq_context_gen (fun _ => compare_term Σ Σ Conv) Conv
+      (bcontext br)@[puinst p] (bcontext br')@[puinst p']) brs brs'.
+
+  Lemma eqb_ctx_conv_correct Σ (wfΣ : abstract_env_ext_rel X Σ) Γ Δ :
+    wf_ctx_ulvls Σ Γ -> wf_ctx_ulvls Σ Δ ->
+    reflectT (eq_context_gen (fun _ => compare_term Σ Σ Conv) Conv Γ Δ)
+      (eqb_ctx Γ Δ).
+  Proof.
+    intros hΓ hΔ.
+    eapply reflectT_change_left; cycle 1.
+    { eapply (reflect_eqb_ctx_gen Σ (wf_ulvlb Σ) closedu _ _
+        (compare_ulvl Σ) (compare_univ Σ)); tea.
+      1,2: intros ????; apply iff_reflect, abstract_env_compare_ulvl_correct;
+        tea; now apply wf_ulvl_iff.
+      1,2: intros ????; apply iff_reflect, abstract_env_compare_univ_correct;
+        tea; now apply wf_univ_iff.
+      1,2: intros ??????; apply iff_reflect, compare_global_instance_correct;
+        tea.
+      5: intros ?????; apply iff_reflect, compare_case_instance_correct; tea.
+      all: rewrite -> wf_ulvlb_instance_forall in *;
+        now eapply wf_instance_iff. }
+    split; eapply eq_context_gen_impl; intros ??; trivial.
+  Qed.
+
+  Lemma wf_case_contexts Σ ci p c brs :
+    wf_ulvls Σ (tCase ci p c brs) ->
+    wf_ctx_ulvls Σ (pcontext p)@[puinst p] ×
+    All (fun br => wf_ctx_ulvls Σ (bcontext br)@[puinst p]) brs.
+  Proof.
+    rewrite /wf_ulvls /=. move/and5P => [_ _ hp _ /andP[_ hbrs]].
+    split.
+    - rewrite wf_ctx_ulvls_subst_instance.
+      move: hp; rewrite test_context_andb => /andP[_ h]; exact h.
+    - eapply forallb_All in hbrs. eapply All_impl; tea.
+      intros br; rewrite /test_branch => /andP[hc _].
+      rewrite wf_ctx_ulvls_subst_instance.
+      move: hc; rewrite test_context_andb => /andP[_ h]; exact h.
+  Qed.
+
+  Lemma eqb_case_contexts_correct Σ (wfΣ : abstract_env_ext_rel X Σ)
+    ci p c brs ci' p' c' brs' :
+    wf_ulvls Σ (tCase ci p c brs) -> wf_ulvls Σ (tCase ci' p' c' brs') ->
+    reflectT (eq_case_contexts (compare_term Σ Σ Conv) p p' brs brs')
+      (eqb_case_contexts p p' brs brs').
+  Proof.
+    move/wf_case_contexts => [hp hbrs] /wf_case_contexts [hp' hbrs'].
+    eapply reflectT_change_left2; cycle 1.
+    - now eapply eqb_ctx_conv_correct.
+    - eapply All_reflect_reflect_All2; [|exact hbrs'].
+      eapply All_impl; [exact hbrs|]. intros br hbr br' hbr'.
+      now eapply eqb_ctx_conv_correct.
+    - split; [intros []; split; tas|intros []; split; tas].
+  Qed.
+
+  Lemma wtp_case_contexts {Γ ci p c brs π ci' p' c' brs' π'}
+    (h : wtp Γ (tCase ci p c brs) π) (h' : wtp Γ (tCase ci' p' c' brs') π')
+    (e : true = eqb_case_contexts p p' brs brs') :
+    forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+      ∥ eq_case_contexts (compare_term Σ Σ Conv) p p' brs brs' ∥.
+  Proof.
+    intros Σ wfΣ. destruct (hΣ _ wfΣ) as [wΣ].
+    specialize (h _ wfΣ). specialize (h' _ wfΣ).
+    zip fold in h. zip fold in h'.
+    eapply welltyped_context in h as [? h]; eauto.
+    eapply welltyped_context in h' as [? h']; eauto.
+    constructor.
+    have wf1 : wf_ulvls Σ (tCase ci p c brs).
+    { eapply welltyped_wf; tea; now econstructor. }
+    have wf2 : wf_ulvls Σ (tCase ci' p' c' brs').
+    { eapply welltyped_wf; tea; now econstructor. }
+    eapply (elimT (eqb_case_contexts_correct Σ wfΣ _ _ _ _ _ _ _ _ wf1 wf2)).
+    now rewrite -e.
+  Qed.
+
+  Definition wtp_case_pcontexts {Γ ci p c brs π ci' p' c' brs' π'}
+    (h : wtp Γ (tCase ci p c brs) π) (h' : wtp Γ (tCase ci' p' c' brs') π')
+    (e : true = eqb_case_contexts p p' brs brs') :
+    forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+      ∥ eq_context_gen (fun _ => compare_term Σ Σ Conv) Conv
+          (pcontext p)@[puinst p] (pcontext p')@[puinst p'] ∥ :=
+    fun Σ wfΣ => let '(sq hc) := wtp_case_contexts h h' e Σ wfΣ in
+      sq hc.1.
+
+  Definition wtp_case_bcontexts {Γ ci p c brs π ci' p' c' brs' π'}
+    (h : wtp Γ (tCase ci p c brs) π) (h' : wtp Γ (tCase ci' p' c' brs') π')
+    (e : true = eqb_case_contexts p p' brs brs') :
+    forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+      ∥ eq_brs_contexts Σ p p' brs brs' ∥ :=
+    fun Σ wfΣ => let '(sq hc) := wtp_case_contexts h h' e Σ wfΣ in
+      sq hc.2.
+
+  Lemma not_eq_case_contexts {Γ ci p c brs π ci' p' c' brs' π'}
+    (h : wtp Γ (tCase ci p c brs) π) (h' : wtp Γ (tCase ci' p' c' brs') π')
+    (e : false = eqb_case_contexts p p' brs brs') :
+    forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+      ~ ∥ eq_case_contexts (compare_term Σ Σ Conv) p p' brs brs' ∥.
+  Proof.
+    intros Σ wfΣ [hc]. destruct (hΣ _ wfΣ) as [wΣ].
+    specialize (h _ wfΣ). specialize (h' _ wfΣ).
+    zip fold in h. zip fold in h'.
+    eapply welltyped_context in h as [? h]; eauto.
+    eapply welltyped_context in h' as [? h']; eauto.
+    have wf1 : wf_ulvls Σ (tCase ci p c brs).
+    { eapply welltyped_wf; tea; now econstructor. }
+    have wf2 : wf_ulvls Σ (tCase ci' p' c' brs').
+    { eapply welltyped_wf; tea; now econstructor. }
+    move: e.
+    case: (eqb_case_contexts_correct Σ wfΣ ci p c brs ci' p' c' brs' wf1 wf2)
+      => //.
   Qed.
 
   Equations(noeqns) _isconv_red (Γ : context) (leq : conv_pb)
@@ -1464,7 +1616,8 @@ Qed.
     intros memu memu'.
     eapply introT.
     unfold wf_instance in *.
-    eapply reflect_reflectT, reflect_cmp_ulvl_instance with (p := wf_ulvlb Σ); tea.
+    eapply reflect_reflectT, reflect_cmp_ulvl_instance with (pl := wf_ulvlb Σ)
+      (pr := wf_ulvlb Σ); tea.
     1: intros ????; eapply iff_reflect, abstract_env_compare_ulvl_correct with (conv_pb := Conv); tea.
     1,2: now eapply wf_ulvl_iff.
     all: solve_all; eapply wf_ulvl_iff => //.
@@ -1939,7 +2092,8 @@ Qed.
   (p' : predicate term) (c' : term) (brs1' brs2' : list (branch term))
   (π' : stack) (h' : wtp Γ (tCase ci p' c' (brs1' ++ br' :: brs2')) π')
   (hx : conv_stack_ctx Γ π π')
-  (hp : forall Σ (wfΣ : abstract_env_ext_rel X Σ), ∥ ws_cumul_pb_predicate Σ (Γ ,,, stack_context π) p p' ∥)
+  (hp : forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+    ∥ ws_cumul_pb_predicate Σ (Γ ,,, stack_context π) ci p p' ∥)
   (h1 : forall Σ (wfΣ : abstract_env_ext_rel X Σ), ∥ ws_cumul_pb_brs Σ (Γ ,,, stack_context π) p brs1 brs1' ∥) :
   ∥ ∑ mdecl idecl,
     [× forall Σ (wfΣ : abstract_env_ext_rel X Σ), declared_inductive Σ ci mdecl idecl,
@@ -2021,6 +2175,15 @@ Qed.
   Qed.
 
 
+  Lemma eq_brs_contexts_tail {p p' br br' brs brs'} :
+    (forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+      ∥ eq_brs_contexts Σ p p' (br :: brs) (br' :: brs') ∥) ->
+    forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+      ∥ eq_brs_contexts Σ p p' brs brs' ∥.
+  Proof using Type.
+    intros h Σ wfΣ. destruct (h _ wfΣ) as [h']. depelim h'. now constructor.
+  Qed.
+
   Equations isconv_branches (Γ : context)
     (ci : case_info)
     (p : predicate term) (c : term) (brs1 brs2 : list (branch term))
@@ -2028,7 +2191,10 @@ Qed.
     (p' : predicate term) (c' : term) (brs1' brs2' : list (branch term))
     (π' : stack) (h' : wtp Γ (tCase ci p' c' (brs1' ++ brs2')) π')
     (hx : conv_stack_ctx Γ π π')
-    (hp : forall Σ (wfΣ : abstract_env_ext_rel X Σ), ∥ ws_cumul_pb_predicate Σ (Γ ,,, stack_context π) p p' ∥)
+    (hp : forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+      ∥ ws_cumul_pb_predicate Σ (Γ ,,, stack_context π) ci p p' ∥)
+    (hc : forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+      ∥ eq_brs_contexts Σ p p' brs2 brs2' ∥)
     (h1 : forall Σ (wfΣ : abstract_env_ext_rel X Σ), ∥ ws_cumul_pb_brs Σ (Γ ,,, stack_context π) p brs1 brs1' ∥)
     (aux : Aux Term Γ (tCase ci p c (brs1 ++ brs2)) π (tCase ci p' c' (brs1' ++ brs2')) π' h')
     : ConversionResult (forall Σ (wfΣ : abstract_env_ext_rel X Σ), ∥ ws_cumul_pb_brs Σ (Γ ,,, stack_context π) p brs2 brs2' ∥)
@@ -2036,14 +2202,17 @@ Qed.
 
     isconv_branches Γ ci
       p c brs1 ({| bcontext := m; bbody := br |} :: brs2) π h
-      p' c' brs1' ({| bcontext := m'; bbody := br' |} :: brs2') π' h' hx hp h1 aux
+      p' c' brs1' ({| bcontext := m'; bbody := br' |} :: brs2') π' h'
+      hx hp hc h1 aux
      with isconv_red_raw Conv
               br (Case_branch ci p c (brs1, branch_hole_body m, brs2) :: π)
               br' (Case_branch ci p' c' (brs1', branch_hole_body m', brs2') :: π') aux := {
       | Success h2
         with isconv_branches Γ ci
               p c (brs1 ++ [{|bcontext := m; bbody := br|}]) brs2 π _
-              p' c' (brs1' ++ [{| bcontext := m'; bbody := br'|}]) brs2' π' _ hx hp _ (expand aux) := {
+              p' c' (brs1' ++ [{| bcontext := m'; bbody := br'|}]) brs2' π' _
+              hx hp (eq_brs_contexts_tail hc)
+              _ (expand aux) := {
         | Success h3 := yes ;
         | Error e h'' := no e
         } ;
@@ -2052,11 +2221,11 @@ Qed.
 
     isconv_branches Γ ci
       p c brs1 [] π h
-      p' c' brs1' [] π' h' hx hp h1 aux := yes ;
+      p' c' brs1' [] π' h' hx hp hc h1 aux := yes ;
 
     isconv_branches Γ ci
       p c brs1 brs2 π h
-      p' c' brs1' brs2' π' h' hx hp h1 aux := False_rect _ _.
+      p' c' brs1' brs2' π' h' hx hp hc h1 aux := False_rect _ _.
   Next Obligation.
     constructor. constructor.
   Qed.
@@ -2105,10 +2274,11 @@ Qed.
     - unfold app_context; rewrite <-app_assoc.
       inv_on_free_vars.
       eapply inst_case_ws_cumul_ctx_pb; tea.
-      * fvs.
+      * now eapply decli.
       * fvs.
       * eapply hp.
-      * eapply hp.
+      * match goal with h : eq_brs_contexts _ _ _ _ _ |- _ =>
+          depelim h; assumption end.
     - unfold app_context. rewrite <- app_assoc. eapply ws_cumul_ctx_pb_app_same; auto.
       rewrite on_free_vars_ctx_app.
       apply andb_true_iff. split; auto. 1:now apply ws_cumul_ctx_pb_closed_left in hx.
@@ -2175,13 +2345,18 @@ Qed.
     (p' : predicate term) (c' : term) (brs' : list (branch term))
     (π' : stack) (h' : wtp Γ (tCase ci' p' c' brs') π')
     (hx : conv_stack_ctx Γ π π')
-    (hp : forall Σ (wfΣ : abstract_env_ext_rel X Σ), ∥ ws_cumul_pb_predicate Σ (Γ ,,, stack_context π) p p' ∥)
+    (hp : forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+      ∥ ws_cumul_pb_predicate Σ (Γ ,,, stack_context π) ci p p' ∥)
+    (hc : forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+      ∥ eq_brs_contexts Σ p p' brs brs' ∥)
     (ei : ci = ci')
     (aux : Aux Term Γ (tCase ci p c brs) π (tCase ci' p' c' brs') π' h')
     : ConversionResult (forall Σ (wfΣ : abstract_env_ext_rel X Σ), ∥ ws_cumul_pb_brs Σ (Γ ,,, stack_context π) p brs brs' ∥) :=
 
-    isconv_branches' Γ ci p c brs π h ci' p' c' brs' π' h' hx hp eci aux :=
-      isconv_branches Γ ci p c [] brs π _ p' c' [] brs' π' _ _ _ _ (expand aux).
+    isconv_branches' Γ ci p c brs π h ci' p' c' brs' π' h'
+      hx hp hc eci aux :=
+      isconv_branches Γ ci p c [] brs π _ p' c' [] brs' π' _ _ _ hc _
+        (expand aux).
   Next Obligation.
     constructor. constructor.
   Qed.
@@ -2790,9 +2965,10 @@ Qed.
       (zipp (tCase ci p c brs) π)
       (zipp (tCase ci' p' c' brs') π') ->
     ∥[× ci = ci',
-     ws_cumul_pb_predicate Σ (Γ,,, stack_context π) p p',
+     ws_cumul_pb_predicate Σ (Γ,,, stack_context π) ci p p',
      Σ;;; Γ,,, stack_context π ⊢ c = c',
-     ws_cumul_pb_brs Σ (Γ,,, stack_context π) p brs brs' &
+     ws_cumul_pb_brs Σ (Γ,,, stack_context π) p brs brs',
+     eq_case_contexts (compare_term Σ Σ Conv) p p' brs brs' &
      ws_cumul_pb_terms Σ (Γ,,, stack_context π) (decompose_stack π).1 (decompose_stack π').1]∥.
   Proof using Type.
     eintros [] c_is_red%eq_sym c'_is_red%eq_sym wtc wtc' isr1 isr2 cc; eauto.
@@ -2809,7 +2985,7 @@ Qed.
     destruct wtc. eapply inversion_Case in X1 as [mdecl [idecl [isdecl [indices [[] ?]]]]]; tea.
     destruct wtc'. eapply inversion_Case in X1 as [mdecl' [idecl' [isdecl' [indices' [[] ?]]]]] ; tea; eauto.
     eapply conv_cum_tCase_inv in ws_cumul_pb_Case; eauto.
-    destruct ws_cumul_pb_Case as [[<- ? ? ?]].
+    destruct ws_cumul_pb_Case as [[<- ? ? ? ?]].
     split; split; auto.
   Qed.
 
@@ -3160,17 +3336,23 @@ Qed.
             (π2 : stack) (h2 : wtp Γ (tCase ci2 p2 c2 brs2) π2)
             (hx : conv_stack_ctx Γ π1 π2)
             (eqci : ci1 = ci2)
+            (hc : forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+              ∥ eq_context_gen (fun _ => compare_term Σ Σ Conv) Conv
+                  (pcontext p1)@[puinst p1] (pcontext p2)@[puinst p2] ∥)
             (aux : Aux Term Γ (tCase ci1 p1 c1 brs1) π1 (tCase ci2 p2 c2 brs2) π2 h2)
-    : ConversionResult (forall Σ (wfΣ : abstract_env_ext_rel X Σ), ∥ws_cumul_pb_predicate Σ (Γ,,, stack_context π1) p1 p2∥) :=
+    : ConversionResult (forall Σ (wfΣ : abstract_env_ext_rel X Σ),
+        ∥ws_cumul_pb_predicate Σ (Γ,,, stack_context π1) ci1 p1 p2∥) :=
 
-    isconv_predicate Γ ci1 p1 c1 brs1 π1 h1 ci2 p2 c2 brs2 π2 h2 hx eqci aux
+    isconv_predicate Γ ci1 p1 c1 brs1 π1 h1 ci2 p2 c2 brs2 π2 h2
+      hx eqci hc aux
       with isconv_predicate_params
            Γ ci1 p1 c1 brs1 π1 h1 ci2 p2 c2 brs2 π2 h2 hx aux := {
 
       | Error ce not_conv_params => no ce;
 
       | Success conv_params
-        with inspect (eqb_ulvl_instance p1.(puinst) p2.(puinst)) := {
+        with inspect (abstract_env_compare_case_instance ci1
+          p1.(puinst) p2.(puinst)) := {
 
         | exist false not_eq_insts => no (CasePredUnequalUniverseInstances
                                             (Γ,,, stack_context π1) ci1 p1 c1 brs1
@@ -3209,37 +3391,35 @@ Qed.
   Next Obligation.
     rename H into wfΣ.
     destruct (hΣ _ wfΣ).
-    eapply eq_sym, eqb_ulvl_instance_spec in eq_insts; eauto.
-    - destruct (case_conv_preds_inv _ wfΣ h1 _ _ _ h2 hx (conv_params _ wfΣ)) as []; tea.
-      specialize_Σ wfΣ.    destruct hx as [hx].
-    destruct conv_params as [conv_params].
+    destruct (case_conv_preds_inv _ wfΣ h1 _ _ _ h2 hx (conv_params _ wfΣ))
+      as [[mdecl [idecl []]]].
+    eapply eq_sym, (compare_case_instance_correct wfΣ) in eq_insts.
+    2,3: now apply wf_instance_iff; rewrite -wf_ulvlb_instance_forall.
+    specialize_Σ wfΣ. destruct hx as [hx].
+    destruct conv_params as [conv_params]. destruct hc as [hc].
     constructor.
     unfold app_context; rewrite <- !app_assoc.
-    destruct X1 as [mdecl [idecl []]].
     etransitivity.
-    * inv_on_free_vars. eapply (inst_case_ws_cumul_ctx_pb d e e0 i1 i2); tea. fvs.
+    * inv_on_free_vars. eapply (inst_case_ws_cumul_ctx_pb d e e0 i1 i2); tea.
+      fvs.
     * eapply ws_cumul_ctx_pb_app_same. 2:eapply hx.
       rewrite on_free_vars_ctx_app.
       apply andb_true_iff. split; auto.
       1:now eapply ws_cumul_ctx_pb_closed_left in hx.
       eapply on_free_vars_ctx_inst_case_context; trea.
       fvs.
-     - destruct (case_conv_preds_inv _ wfΣ h1 _ _ _ h2 hx (conv_params Σ wfΣ)) as []; tea.
-       destruct X1 as [mdecl [idecl []]]. eauto.
-     - destruct (case_conv_preds_inv _ wfΣ h1 _ _ _ h2 hx (conv_params Σ wfΣ)) as []; tea.
-       destruct X1 as [mdecl [idecl []]]. eauto.
   Qed.
   Next Obligation.
     unfold zipp in conv_ret; simpl in conv_ret.
-    destruct (case_conv_preds_inv _ wfΣ h1 _ _ _ h2 hx (conv_params Σ wfΣ)) as []; tea.
-    eapply eq_sym, eqb_ulvl_instance_spec in eq_insts; eauto.
-    - specialize_Σ wfΣ. destruct hx as [hx]. destruct conv_params as [conv_params].
+    destruct (case_conv_preds_inv _ wfΣ h1 _ _ _ h2 hx (conv_params Σ wfΣ))
+      as [[mdecl [idecl []]]].
+    eapply eq_sym, (compare_case_instance_correct wfΣ) in eq_insts.
+    2,3: now apply wf_instance_iff; rewrite -wf_ulvlb_instance_forall.
+    specialize_Σ wfΣ. destruct hx as [hx].
+    destruct conv_params as [conv_params].
     destruct conv_ret as [h].
     split. split; auto.
-    2:rewrite app_context_assoc in h; auto.
-    now destruct X0 as [mdecl [idecl []]].
-    - now destruct X0 as [mdecl [idecl []]].
-    - now destruct X0 as [mdecl [idecl []]].
+    rewrite app_context_assoc in h; auto.
   Qed.
   Next Obligation.
     unfold zipp in not_conv_ret; simpl in not_conv_ret.
@@ -3260,7 +3440,7 @@ Qed.
     apply consistent_instance_ext_wf in cons.
     apply consistent_instance_ext_wf in cons0.
     specialize_Σ wfΣ; destruct H as [[]].
-    apply eqb_ulvl_instance_complete in c; eauto.
+    apply (compare_case_instance_correct wfΣ) in c; eauto.
     congruence.
   Qed.
   Next Obligation.
@@ -3476,20 +3656,36 @@ Equations (noeqns) isconv_array_values_aux
           | @exist cred' eq3 with inspect (eqb_term cred' c') := {
             | @exist true eq4 with inspect (eqb ci ci') := {
               | @exist true eq5
-                  with isconv_predicate Γ ci p c brs π1 _ ci' p' c' brs' π2 _ _ _ aux := {
-                | Success convp with isconv_red_raw Conv
-                                  c (Case_discr ci p brs :: π1)
-                                  c' (Case_discr ci' p' brs' :: π2) aux := {
-                  | Success convdiscr with isconv_branches' Γ ci p c brs π1 _ ci' p' c' brs' π2 _ _ _ _ aux := {
-                    | Success convbrs with isconv_args_raw leq (tCase ci p c brs) π1 (tCase ci' p' c' brs') π2 aux := {
-                      | Success convargs := yes ;
+                  with inspect (eqb_case_contexts p p' brs brs') := {
+                | @exist true eq6
+                  with isconv_predicate Γ ci p c brs π1 _
+                    ci' p' c' brs' π2 _ _ _
+                    (wtp_case_pcontexts h1 h2 eq6) aux := {
+                  | Success convp with isconv_red_raw Conv
+                                    c (Case_discr ci p brs :: π1)
+                                    c' (Case_discr ci' p' brs' :: π2) aux := {
+                    | Success convdiscr
+                      with isconv_branches' Γ ci p c brs π1 _
+                        ci' p' c' brs' π2 _ _ _
+                        (wtp_case_bcontexts h1 h2 eq6) _ aux := {
+                      | Success convbrs
+                        with isconv_args_raw leq (tCase ci p c brs) π1
+                          (tCase ci' p' c' brs') π2 aux := {
+                        | Success convargs := yes ;
+                        | Error e h := no e
+                        } ;
                       | Error e h := no e
                       } ;
                     | Error e h := no e
                     } ;
                   | Error e h := no e
                   } ;
-                | Error e h := no e
+                | @exist false eq6 :=
+                  no (
+                    CaseUnequalContexts
+                      (Γ ,,, stack_context π1) ci p c brs
+                      (Γ ,,, stack_context π2) ci' p' c' brs'
+                  )
                 } ;
               | @exist false eq5 :=
                 no (
@@ -3933,7 +4129,9 @@ Qed.
   Qed.
   Next Obligation.
     pose proof hx as hx'.
-    rename H into wfΣ; specialize_Σ wfΣ.
+    rename H into wfΣ.
+    pose proof (wtp_case_contexts h1 h2 eq6 _ wfΣ) as [hctxs].
+    specialize_Σ wfΣ.
     pose proof (heΣ _ wfΣ) as [].
     apply conv_cum_zipp; auto.
     destruct convp as [h1'], convbrs as [h2'], convargs as [h3].
@@ -3972,6 +4170,14 @@ Qed.
   Next Obligation.
     apply h; cbn; clear h. intros.
     eapply inv_reduced_discriminees_case in H as [[<-]]; eauto.
+  Qed.
+  Next Obligation.
+    (* The instantiated stored contexts differ *)
+    destruct (abstract_env_ext_exists X) as [[Σ wfΣ]].
+    pose proof (not_eq_case_contexts h1 h2 eq6 _ wfΣ) as hne.
+    specialize_Σ wfΣ.
+    eapply inv_reduced_discriminees_case in H as [[<- _ _ _ hctxs _]];
+      eauto using sq.
   Qed.
   Next Obligation.
     destruct (abstract_env_ext_exists X) as [[Σ wfΣ]];

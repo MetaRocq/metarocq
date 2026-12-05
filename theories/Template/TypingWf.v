@@ -1077,6 +1077,47 @@ Section TypingWf.
     now eapply wf_ind_ctor_args.
   Qed.
 
+  (** The predicate and branch contexts of a declared inductive. *)
+  Lemma declared_inductive_wf_ind_predicate_context
+    {Σ : global_env} {wfΣ : wf Σ} {ind mdecl idecl} :
+    declared_inductive Σ ind mdecl idecl ->
+    All (wf_decl Σ) (ind_predicate_context ind mdecl idecl).
+  Proof using Type.
+    intros decli.
+    destruct (declared_minductive_wf (proj1 decli)) as [wfp wfb].
+    destruct decli as [declm hi].
+    eapply nth_error_all in wfb; tea.
+    rewrite /ind_predicate_context.
+    constructor.
+    - split; try constructor. simpl.
+      eapply wf_mkApps. now econstructor.
+      apply wf_reln. constructor.
+    - eapply wf_subst_context.
+      + apply wf_lift_context, wfb.
+      + now apply wf_extended_subst.
+  Qed.
+
+  Lemma declared_inductive_wf_cstr_branch_contexts
+    {Σ : global_env} {wfΣ : wf Σ} {ind mdecl idecl} :
+    declared_inductive Σ ind mdecl idecl ->
+    All (fun cdecl => All (wf_decl Σ) (cstr_branch_context ind mdecl cdecl))
+      (ind_ctors idecl).
+  Proof using Type.
+    intros decli.
+    destruct (declared_minductive_wf (proj1 decli)) as [wfp wfb].
+    pose proof decli as [declm hi].
+    eapply nth_error_all in wfb; tea.
+    eapply All_impl; [exact (wf_ind_ctor_args _ _ wfb)|].
+    intros cdecl hargs.
+    rewrite /cstr_branch_context.
+    unfold expand_lets_ctx, expand_lets_k_ctx.
+    eapply wf_subst_context.
+    eapply wf_lift_context.
+    eapply wf_subst_context => //.
+    eapply wf_inds.
+    now apply wf_extended_subst.
+  Qed.
+
   Lemma mkApp_ex_wf Σ t u : WfAst.wf Σ (mkApp t u) ->
     exists f args, mkApp t u = tApp f args /\ ~~ isApp f.
   Proof using Type.

@@ -301,14 +301,20 @@ Section CheckerFlags.
       | tApp t u
       | tProd _ t u
       | tLambda _ t u => on_ulvls fu fc t && on_ulvls fu fc u
+      (* The stored contexts are compared once instantiated at the instance
+         of the match: their levels must satisfy [fu] once instantiated. *)
       | tCase _ p c brs =>
         [&&
         forallb fu p.(puinst) ,
         forallb (on_ulvls fu fc) p.(pparams) ,
-        test_context (fc #|p.(puinst)|) p.(pcontext) ,
+        test_context (fun t => fc #|p.(puinst)| t &&
+          on_ulvls (fun l => fu (subst_instance p.(puinst) l)) fc t)
+          p.(pcontext) ,
         on_ulvls fu fc p.(preturn) ,
         on_ulvls fu fc c &
-        forallb (test_branch (fc #|p.(puinst)|) (on_ulvls fu fc)) brs ]
+        forallb (test_branch (fun t => fc #|p.(puinst)| t &&
+          on_ulvls (fun l => fu (subst_instance p.(puinst) l)) fc t)
+          (on_ulvls fu fc)) brs ]
       | tLetIn _ t t' u =>
         [&& on_ulvls fu fc t , on_ulvls fu fc t' & on_ulvls fu fc u]
       | tProj _ t => on_ulvls fu fc t
@@ -421,6 +427,108 @@ Section CheckerFlags.
       by apply on_ulvls_subst.
     Qed.
 
+    Lemma on_ulvls_ext fu fu' fc t :
+      (forall l, fu l = fu' l) -> on_ulvls fu fc t = on_ulvls fu' fc t.
+    Proof using Type.
+      induction t in fu, fu' |- * using term_forall_list_ind; cbn;
+        intros h; auto.
+      all: try solve [rewrite (IHt1 _ _ h) (IHt2 _ _ h) (IHt3 _ _ h) //].
+      all: try solve [rewrite (IHt1 _ _ h) (IHt2 _ _ h) //].
+      all: try solve [rewrite (IHt _ _ h) //].
+      all: try solve [eapply forallb_ext; intros ?; auto].
+      all: try solve [eapply All_forallb_eq_forallb; tea; intros; eauto].
+      all: try solve [eapply All_forallb_eq_forallb; tea; cbn;
+        intros ? []; f_equal; eauto].
+      2: { eapply test_primu_primProp; tea; eauto. }
+      have hc : forall Γ, onctx (fun t => forall fu fu' : UnivLvl.t -> bool,
+          (forall l, fu l = fu' l) -> on_ulvls fu fc t = on_ulvls fu' fc t)
+          Γ ->
+        forall g, test_context (fun t0 => g t0 &&
+            on_ulvls (fun l => fu l@[puinst p]) fc t0) Γ =
+          test_context (fun t0 => g t0 &&
+            on_ulvls (fun l => fu' l@[puinst p]) fc t0) Γ.
+      { intros Γ onΓ g. induction onΓ as [|d Γ [hb ht] onΓ IH]; cbn; auto.
+        have hf : forall l, fu l@[puinst p] = fu' l@[puinst p]
+          by intros; apply h.
+        rewrite IH /test_decl. f_equal. f_equal.
+        - destruct (decl_body d) => //=. cbn in hb. now rewrite (hb _ _ hf).
+        - now rewrite (ht _ _ hf). }
+      destruct X as [IHpars [IHctx IHret]].
+      rewrite (forallb_ext _ _ h) (IHret _ _ h) (IHt _ _ h) hc //.
+      f_equal. f_equal.
+      1: eapply All_forallb_eq_forallb; tea; intros; eauto.
+      f_equal. f_equal. f_equal. eapply All_forallb_eq_forallb; tea.
+      intros br [hctx hbod]. rewrite /test_branch hc // (hbod _ _ h) //.
+    Qed.
+
+    Lemma on_ulvls_impl (fu fu' : UnivLvl.t -> bool) fc t :
+      (forall l, fu l -> fu' l) -> on_ulvls fu fc t -> on_ulvls fu' fc t.
+    Proof using Type.
+      induction t in fu, fu' |- * using term_forall_list_ind; cbn;
+        intros h; auto; intros H; rtoProp.
+      all: try solve [repeat split; eauto].
+      all: try solve [solve_all].
+      2: { destruct p as [? []]; cbn in * => //.
+        destruct a; destruct X; cbn in *. rtoProp. intuition eauto.
+        solve_all. }
+      have hc : forall i Γ, onctx (fun t => forall fu fu' : UnivLvl.t -> bool,
+          (forall l, fu l -> fu' l) -> on_ulvls fu fc t -> on_ulvls fu' fc t)
+          Γ ->
+        forall g, test_context (fun t0 => g t0 &&
+            on_ulvls (fun l => fu l@[i]) fc t0) Γ ->
+          test_context (fun t0 => g t0 &&
+            on_ulvls (fun l => fu' l@[i]) fc t0) Γ.
+      { intros i Γ onΓ g.
+        have hf : forall l, fu l@[i] -> fu' l@[i] by intros; apply h.
+        induction onΓ as [|d Γ [hb ht] onΓ IH]; cbn; auto.
+        move/andP=> [] /IH -> /=. rewrite /test_decl.
+        move/andP=> [] hb' /andP[] -> /= ht'.
+        rewrite (ht _ _ hf ht') andb_true_r.
+        destruct (decl_body d) => //=. cbn in hb, hb'.
+        move/andP: hb' => [] -> /= hb'. now apply (hb _ _ hf). }
+      destruct X as [IHpars [IHctx IHret]].
+      repeat split; eauto. 1-2: solve_all.
+      solve_all. move: b; rewrite /test_branch.
+      move/andP=> [] hctx' hb'. apply/andP; split; eauto.
+    Qed.
+
+    Lemma on_ulvls_subst_instance fu fc u t :
+      on_ulvls fu fc t@[u] = on_ulvls (fun l => fu l@[u]) fc t.
+    Proof using Type.
+      induction t in fu |- * using term_forall_list_ind; cbn; auto.
+      all: try solve [rewrite IHt1 IHt2 IHt3 //].
+      all: try solve [rewrite IHt1 IHt2 //].
+      all: try solve [rewrite IHt //].
+      all: try solve [rewrite forallb_map //].
+      all: try solve [rewrite forallb_map; eapply All_forallb_eq_forallb;
+        tea; intros; eauto].
+      all: try solve [rewrite forallb_map; eapply All_forallb_eq_forallb;
+        tea; cbn; intros ? []; f_equal; eauto].
+      2: { rewrite test_primu_mapu. eapply test_primu_primProp; tea; eauto. }
+      destruct X as [IHpars [IHctx IHret]].
+      rewrite /id forallb_map IHret IHt length_map.
+      have hc : forall g Γ, test_context (fun t0 => g t0 &&
+          on_ulvls (fun l => fu l@[subst_instance_instance u (puinst p)])
+            fc t0) Γ =
+        test_context (fun t0 => g t0 &&
+          on_ulvls (fun l => fu (l@[puinst p])@[u]) fc t0) Γ.
+      { intros g Γ.
+        have hx : forall t,
+          on_ulvls (fun l => fu l@[subst_instance_instance u (puinst p)])
+            fc t =
+          on_ulvls (fun l => fu (l@[puinst p])@[u]) fc t.
+        { intros; apply on_ulvls_ext; intros.
+          now rewrite PCUICUnivSubstitutionConv.subst_instance_ulvl0_two. }
+        induction Γ as [|d Γ IH]; cbn; auto. rewrite IH /test_decl /foroptb.
+        destruct decl_body; cbn; rewrite !hx //. }
+      rewrite hc. unfold subst_instance_instance. rewrite forallb_map.
+      f_equal. f_equal.
+      1: eapply All_forallb_eq_forallb; tea; intros; eauto.
+      f_equal. f_equal. f_equal. rewrite forallb_map.
+      eapply All_forallb_eq_forallb; tea.
+      intros br [hctx hbod]. rewrite /test_branch /= hc hbod //.
+    Qed.
+
   End WfUlvls.
   Arguments wf_ulvlP {Σ u}.
 
@@ -446,55 +554,11 @@ Section CheckerFlags.
     wf_ulvls Σ (subst_instance u t).
   Proof using Type.
     intros wfΣ onudecl cu wft.
-    induction t using term_forall_list_ind; simpl in *; auto; try to_prop;
-      try apply /andP; intuition eauto 4.
-
-    all:cbn -[UnivLvl.of_level] in * ; to_wfu; autorewrite with map; repeat (f_equal; solve_all).
-
-    - destruct Σ as [Σ univs']. simpl in *.
-      eapply (wf_univ_subst_instance_univ (Σ, univs)); auto.
-
-    - apply forallb_All.
-      rewrite wf_ulvlb_instance_forall.
-      apply All_forallb in wft.
-      rewrite wf_ulvlb_instance_forall in wft.
-      apply/wf_instanceP.
-      eapply wf_instance_subst_instance; eauto.
-      destruct Σ; simpl in *.
-      now move/wf_instanceP: wft.
-    - apply forallb_All.
-      rewrite wf_ulvlb_instance_forall.
-      apply All_forallb in wft.
-      rewrite wf_ulvlb_instance_forall in wft.
-      apply/wf_instanceP.
-      eapply wf_instance_subst_instance; eauto.
-      destruct Σ; simpl in *.
-      now move/wf_instanceP: wft.
-    - apply forallb_All.
-      rewrite wf_ulvlb_instance_forall.
-      apply All_forallb in wft.
-      rewrite wf_ulvlb_instance_forall in wft.
-      apply/wf_instanceP.
-      eapply wf_instance_subst_instance; eauto.
-      destruct Σ; simpl in *.
-      now move/wf_instanceP: wft.
-
-    - apply forallb_All.
-      rewrite wf_ulvlb_instance_forall.
-      apply All_forallb in H.
-      rewrite wf_ulvlb_instance_forall in H.
-      apply/wf_instanceP.
-      eapply wf_instance_subst_instance; eauto.
-      destruct Σ ; simpl in *.
-      now move/wf_instanceP: H.
-
-    - now len.
-    - rewrite /test_branch. rtoProp.
-      move/andP: a => [] tctx wfu.
-      split; auto. simpl.
-      solve_all. now len.
-    - to_wfu.
-      eapply (wf_ulvl_subst_instance_univ_lvl (Σ.1, univs)) => //.
+    rewrite /wf_ulvls on_ulvls_subst_instance.
+    eapply on_ulvls_impl; [|exact wft]. intros l.
+    move/wf_ulvlP => hl; apply/wf_ulvlP.
+    destruct Σ as [Σ univs']; cbn in *.
+    now eapply (wf_ulvl_subst_instance_univ_lvl (Σ, univs)).
   Qed.
 
   Lemma weaken_wf_ulvl Σ Σ' t : wf Σ' -> extends Σ.1 Σ' ->
@@ -553,29 +617,8 @@ Section CheckerFlags.
     wf_ulvls (Σ', Σ.2) t.
   Proof using Type.
     intros wfΣ wfΣ' ext.
-    induction t using term_forall_list_ind; cbn in *; auto; intros; to_prop;
-    try apply /andP; to_wfu; intuition eauto 4.
-
-  - solve_all.
-  - move: H. destruct s => //=.
-    now apply weaken_wf_ulvl.
-  - eapply forallb_impl ; tea.
-    now move => ? _ /wf_ulvlP /weaken_wf_ulvl /wf_ulvlP.
-  - eapply forallb_impl ; tea.
-    now move => ? _ /wf_ulvlP /weaken_wf_ulvl /wf_ulvlP.
-  - eapply forallb_impl ; tea.
-    now move => ? _ /wf_ulvlP /weaken_wf_ulvl /wf_ulvlP.
-  - eapply forallb_impl ; tea.
-    now move => ? _ /wf_ulvlP /weaken_wf_ulvl /wf_ulvlP.
-  - red in X.
-    solve_all.
-    rewrite /test_branch in b |- *.
-    rtoProp.
-    intuition.
-  - red in X; solve_all.
-  - red in X. solve_all.
-  - eapply test_primu_test_primu_tPrimProp; tea; cbn; eauto.
-    intros; to_wfu; now eapply weaken_wf_ulvl.
+    eapply on_ulvls_impl.
+    now move => ? /wf_ulvlP /weaken_wf_ulvl /wf_ulvlP.
   Qed.
 
   Lemma wf_ulvls_weaken_full :
@@ -1057,6 +1100,80 @@ Section CheckerFlags.
     eapply closedu_abstract_instance.
   Qed.
 
+  Lemma test_context_compare_decls (f : term -> bool) Γ Δ :
+    PCUICEquality.eq_context_upto_names Γ Δ ->
+    test_context f Γ = test_context f Δ.
+  Proof using Type.
+    induction 1; cbn; auto.
+    f_equal; auto. destruct r; subst; auto.
+  Qed.
+
+  Lemma test_context_andb (f g : term -> bool) Γ :
+    test_context (fun t => f t && g t) Γ =
+    test_context f Γ && test_context g Γ.
+  Proof using Type.
+    induction Γ as [|[na [b|] ty] Γ IH]; cbn; auto;
+      rewrite IH /test_decl /=.
+    all: destruct (f ty), (g ty), (test_context f Γ), (test_context g Γ);
+      cbn; rewrite ?andb_true_r ?andb_false_r //.
+    all: destruct (f b), (g b) => //.
+  Qed.
+
+  Lemma wf_ctx_ulvls_test Σ Γ :
+    wf_ctx_ulvls Σ Γ = test_context (wf_ulvls Σ) Γ.
+  Proof using Type.
+    induction Γ as [|d Γ IH]; cbn; auto.
+    rewrite /wf_ctx_ulvls in IH. now rewrite IH andbC.
+  Qed.
+
+  Lemma wf_ctx_ulvls_subst Σ s k Γ :
+    All (wf_ulvls Σ) s ->
+    wf_ctx_ulvls Σ (subst_context s k Γ) = wf_ctx_ulvls Σ Γ.
+  Proof using Type.
+    intros hs. rewrite !wf_ctx_ulvls_test.
+    induction Γ as [|[na [b|] ty] Γ IH]; cbn; auto;
+      rewrite subst_context_snoc /= IH /test_decl /=;
+      rewrite !wf_ulvls_subst //.
+  Qed.
+
+  Lemma wf_ctx_ulvls_set_binder_name Σ nas Γ :
+    #|nas| = #|Γ| ->
+    wf_ctx_ulvls Σ (map2 set_binder_name nas Γ) = wf_ctx_ulvls Σ Γ.
+  Proof using Type.
+    induction Γ in nas |- *; destruct nas; cbn; auto; try discriminate.
+    intros [=]. rewrite /wf_ctx_ulvls in IHΓ. now rewrite IHΓ.
+  Qed.
+
+  Lemma wf_ctx_ulvls_subst_instance Σ u Γ :
+    wf_ctx_ulvls Σ Γ@[u] =
+    test_context (on_ulvls (fun l => wf_ulvlb Σ l@[u]) closedu) Γ.
+  Proof using Type.
+    rewrite wf_ctx_ulvls_test.
+    induction Γ as [|[na [b|] ty] Γ IH]; cbn; auto;
+      rewrite IH /test_decl /= /wf_ulvls !on_ulvls_subst_instance //.
+  Qed.
+
+  (** The stored contexts of a match are well-formed once instantiated,
+      as they are the instantiated contexts of the inductive up to names. *)
+  Lemma wf_inst_case_context_test Σ params u nas Δ Γ n :
+    All (wf_ulvls Σ) params ->
+    #|nas| = #|Γ| ->
+    PCUICEquality.eq_context_upto_names Δ Γ ->
+    closedu_ctx n Γ ->
+    wf_ctx_ulvls Σ
+      (map2 set_binder_name nas (inst_case_context params u Γ)) ->
+    test_context (fun t => closedu n t &&
+      on_ulvls (fun l => wf_ulvlb Σ l@[u]) closedu t) Δ.
+  Proof using Type.
+    intros hp hl he hc hw.
+    rewrite wf_ctx_ulvls_set_binder_name in hw; [now len|].
+    rewrite /inst_case_context wf_ctx_ulvls_subst in hw;
+      [now eapply All_rev|].
+    rewrite wf_ctx_ulvls_subst_instance in hw.
+    now rewrite test_context_andb !(test_context_compare_decls _ _ _ he)
+      hc hw.
+  Qed.
+
   Theorem wf_types :
     env_prop (fun Σ Γ t T => wf_ulvls Σ t && wf_ulvls Σ T)
       (fun Σ _ j => lift_wfbu_term (wf_ulvls Σ) (wf_univb Σ) j)
@@ -1135,11 +1252,14 @@ Section CheckerFlags.
       }
       eapply wf_ctx_ulvls_closed in wfp => //.
       eapply wf_ctx_ulvls_closed in wfindis => //.
-      rewrite (consistent_instance_length H2).
-      erewrite closedu_compare_decls; tea.
-      rewrite closed_ind_predicate_context // /=.
-      unfold test_branch.
-      apply/andP; split.
+      have hpars : All (wf_ulvls Σ) (pparams p) by solve_all.
+      apply/andP; split; [apply/andP; split|].
+      * move: H4; rewrite /wf_ctx_ulvls forallb_app => /andP[h _].
+        eapply wf_inst_case_context_test;
+          [exact hpars| |exact X0| |exact h].
+        { rewrite /forget_types length_map. now eapply All2_length. }
+        { rewrite (consistent_instance_length H2).
+          now eapply closed_ind_predicate_context. }
       * have wfbrctx : All (fun cdecl =>
           closedu_ctx #|polymorphic_instance (ind_ulvls mdecl)| (cstr_args cdecl))
           (ind_ctors idecl).
@@ -1151,9 +1271,15 @@ Section CheckerFlags.
           rewrite !wf_ulvls_it_mkProd_or_LetIn in wfty.
           move/and3P: wfty => [] _ clargs _.
           apply wf_ctx_ulvls_closed in clargs => //. }
+        unfold test_branch.
         solve_all.
-        erewrite closedu_compare_decls; [|tea].
-        rewrite /cstr_branch_context.
+        move: a1; rewrite /wf_ctx_ulvls forallb_app => /andP[h _].
+        eapply (wf_inst_case_context_test _ _ _ _ _
+          (cstr_branch_context ci mdecl x)).
+        5: exact h. 3: exact a0.
+        { solve_all. }
+        { rewrite /forget_types length_map. now eapply All2_length. }
+        rewrite (consistent_instance_length H2) /cstr_branch_context.
         eapply closedu_expand_lets_ctx.
         rewrite wfp. eapply closedu_subst_context.
         rewrite a.

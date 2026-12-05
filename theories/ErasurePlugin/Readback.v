@@ -317,21 +317,35 @@ Qed.
 
 (** ** Let expansion *)
 
+(** The translation rebuilds the arities with smashed indices: they have
+    the same sort as the source ones, by the arity equation of well-formed
+    inductive declarations. *)
+Lemma isPropositional_trans_eq_wf (Σ : global_env) i :
+  PCUICTyping.wf Σ ->
+  PCUICFirstorder.isPropositional (PCUICExpandLets.trans_global_env Σ) i =
+  PCUICFirstorder.isPropositional Σ i.
+Proof.
+  intros wfΣ.
+  rewrite /PCUICFirstorder.isPropositional.
+  rewrite /lookup_inductive /lookup_inductive_gen /lookup_minductive_gen
+    PCUICExpandLetsCorrectness.trans_lookup.
+  destruct lookup_env as [[|m]|] eqn:hl => //. cbn. rewrite nth_error_mapi.
+  destruct nth_error as [o|] eqn:hnth => //=.
+  have decl : declared_inductive Σ i m o.
+  { now apply PCUICTyping.declared_inductive_from_gen. }
+  have eq := (PCUICWeakeningEnvTyp.on_declared_inductive (wfΣ := wfΣ)
+    decl).2.(ind_arity_eq).
+  rewrite /PCUICFirstorder.isPropositionalArity eq.
+  now rewrite -!it_mkProd_or_LetIn_app !destArity_it_mkProd_or_LetIn /=.
+Qed.
+
 Lemma isPropositional_trans (Σ : global_env) i :
+  PCUICTyping.wf Σ ->
   ~~ PCUICFirstorder.isPropositional Σ i ->
   ~~ PCUICFirstorder.isPropositional
     (PCUICExpandLets.trans_global_env Σ) i.
 Proof.
-  move/negbTE.
-  rewrite /PCUICFirstorder.isPropositional.
-  rewrite /lookup_inductive /lookup_inductive_gen /lookup_minductive_gen
-    PCUICExpandLetsCorrectness.trans_lookup.
-  destruct lookup_env => //. destruct g => //. cbn. rewrite nth_error_mapi.
-  destruct nth_error => //=.
-  rewrite /PCUICFirstorder.isPropositionalArity.
-  rewrite (PCUICExpandLetsCorrectness.trans_destArity []).
-  destruct destArity => //.
-  destruct p => //. now intros ->.
+  intros wfΣ. now rewrite isPropositional_trans_eq_wf.
 Qed.
 
 Lemma fo_value_pars_trans (Σ : global_env_ext) v :

@@ -72,6 +72,7 @@ Proof using P Pcmp cf.
     eapply extends_lookup in look; eauto. rewrite look //.
     destruct g => //=; destruct nth_error => //=; destruct nth_error => //=.
     destruct Nat.leb => //=.
+    destruct ind_variance => //=.
 Qed.
 
 (** The definition of [cmp_global_instance] is defined so that it is weakenable. *)
@@ -93,6 +94,19 @@ Proof using P Pcmp cf.
     eapply cmp_ulvl_instance_variance_impl; eassumption.
 Qed.
 
+(** The variance of a match can only be relaxed by extending the
+    environment. *)
+Lemma cmp_case_instance_weaken_env Σ Σ' cmp_universe cmp_universe' ci :
+  wf Σ' -> extends Σ Σ' ->
+  RelationClasses.subrelation (cmp_universe Conv) (cmp_universe' Conv) ->
+  subrelation (cmp_case_instance Σ cmp_universe ci)
+    (cmp_case_instance Σ' cmp_universe' ci).
+Proof using P Pcmp cf.
+  intros wfΣ ext sub.
+  apply cmp_case_instance_mon => //.
+  intros kn d. now eapply extends_lookup.
+Qed.
+
 #[global]
 Instance eq_term_upto_univ_weaken_env Σ Σ' cmp_universe cmp_universe' cmp_sort cmp_sort' pb pb' napp :
   wf Σ' -> extends Σ Σ' ->
@@ -104,7 +118,8 @@ Instance eq_term_upto_univ_weaken_env Σ Σ' cmp_universe cmp_universe' cmp_sort
     (eq_term_upto_univ_napp Σ' cmp_universe' cmp_sort' pb' napp).
 Proof using P Pcmp cf.
   intros wfΣ ext univ_sub_conv univ_sub_pb sort_sub_conv sort_sub_pb t t'.
-  induction t in napp, t', pb, pb', univ_sub_pb, sort_sub_pb, t' |- * using PCUICInduction.term_forall_list_ind;
+  induction t in napp, t', pb, pb', univ_sub_pb, sort_sub_pb, t' |- *
+    using PCUICInduction.term_forall_list_ind_inst;
     try (inversion 1; subst; constructor; auto;
       repeat (progress (match goal with
                        | H : context [ RelationClasses.subrelation _ _ -> RelationClasses.subrelation _ _ -> _ ] |- _ =>
@@ -116,12 +131,14 @@ Proof using P Pcmp cf.
   - eapply cmp_global_instance_weaken_env. 5:eauto. all:eauto.
   - eapply cmp_global_instance_weaken_env. 5:eauto. all:eauto.
   - destruct X as [? [? ?]]; eauto.
-    destruct X2 as [? [? ?]].
+    destruct X4 as [? [? ?]].
     constructor; intuition auto; solve_all.
-    eauto using cmp_ulvl_instance_impl'.
-  - eapply All2_impl'; tea.
-    eapply All_impl; eauto.
+    + eapply cmp_case_instance_weaken_env; tea.
+  - eapply All2_impl'; [exact X6|].
+    eapply All_impl; [exact X0|].
     cbn. intros x [? ?] y [? ?]. split; eauto.
+  - eapply eq_case_contexts_impl_onctx; [exact X1|exact X2|..|eassumption].
+    intros; eauto.
   - eapply All2_impl'; tea.
     eapply All_impl; eauto.
     cbn. intros x [? ?] y (?&?&?&?). repeat split; eauto.
@@ -188,12 +205,18 @@ Proof.
        end.
   - eapply cumul_Evar. solve_all.
   - eapply cumul_Case.
-    * cbv [cumul_predicate] in *; destruct_head'_prod. clear c0. repeat split; tas.
+    * cbv [cumul_predicate] in *; destruct_head'_prod. repeat split; tas.
       + solve_all.
-      + eapply cmp_ulvl_instance_impl'; tea. tc.
+      + eapply (cmp_case_instance_weaken_env Σ Σ'); tea.
+        now eapply subrel_extends_cmp_ulvl.
       + eauto.
     * eauto.
     * unfold cumul_branches, cumul_branch in *. solve_all.
+    * eapply eq_case_contexts_impl; [|eassumption].
+      intros ?? h. eapply compare_term_subset.
+      + eapply global_ext_constraints_app. apply Hextends.
+      + simpl in *. eapply eq_term_upto_univ_weaken_env in h; simpl; eauto.
+        all: typeclasses eauto.
   - eapply cumul_Fix; unfold cumul_mfixpoint in *; solve_all.
   - eapply cumul_CoFix; unfold cumul_mfixpoint in *; solve_all.
   - eapply cumul_Prim; solve_all.
