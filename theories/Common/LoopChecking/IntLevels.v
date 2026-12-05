@@ -652,8 +652,13 @@ Module IntLevelSet <: LevelSet_fun IntLevel.
     fold (fun x b => b && f x) s true.
   Definition exists_ (f : elt -> bool) (s : t) : bool :=
     fold (fun x b => b || f x) s false.
-  Definition subset (s s' : t) : bool := for_all (fun x => mem x s') s.
-  Definition equal (s s' : t) : bool := subset s s' && subset s' s.
+  (** Inclusion and equality walk the trees of small ids along their
+      common prefixes, and stop at the first difference. *)
+  Definition subset (s s' : t) : bool :=
+    if M.P.subset (M.small s) (M.small s') then
+      M.ZM.fold (fun z _ b => b && M.ZM.mem z (M.large s')) (M.large s) true
+    else false.
+  Definition equal (s s' : t) : bool := M.equal (fun _ _ => true) s s'.
   Definition filter (f : elt -> bool) (s : t) : t :=
     fold (fun x acc => if f x then add x acc else acc) s empty.
   Definition partition (f : elt -> bool) (s : t) : t * t :=
@@ -932,14 +937,34 @@ Module IntLevelSet <: LevelSet_fun IntLevel.
   Variable f : elt -> bool.
   Notation compatb := (Proper (E.eq ==> Logic.eq)) (only parsing).
 
+  Lemma subset_large (L L' : M.ZM.t unit) :
+    M.ZM.fold (fun z _ b => b && M.ZM.mem z L') L true = true <->
+    forall z, M.ZM.In z L -> M.ZM.In z L'.
+  Proof.
+    rewrite M.ZM.fold_1.
+    have -> : forall l b, fold_left (fun a (p : Z * unit) =>
+        a && M.ZM.mem (fst p) L') l b =
+      b && forallb (fun p => M.ZM.mem (fst p) L') l.
+    { elim=> [|y l ih] b /=; first by rewrite andbT.
+      by rewrite ih andbA. }
+    rewrite /= forallb_forall. split.
+    - move=> h z [e he]. apply M.ZM.mem_2, (h (z, e)).
+      exact (proj1 (M.InA_eqke_iff _ _) (M.ZM.elements_1 he)).
+    - move=> h [z e] hin /=. apply M.ZM.mem_1, h. exists e.
+      apply M.ZM.elements_2. exact (proj2 (M.InA_eqke_iff _ _) hin).
+  Qed.
+
   Lemma subset_spec : subset s s' = true <-> Subset s s'.
   Proof.
-    have hc : Proper (E.eq ==> Logic.eq) (fun x => mem x s')
-      by move=> ? ? ->.
-    rewrite /subset (for_all_spec _ _ hc).
-    split.
-    - move=> h a ha. rewrite -mem_spec. exact: h.
-    - move=> h a ha. rewrite mem_spec. exact: h.
+    rewrite /subset.
+    have -> : forall b b', (if b then b' else false) = b && b'
+      by case.
+    rewrite andb_true_iff M.P.subset_spec subset_large. split.
+    - move=> [hs hl] [i|z]; rewrite ?In_Small ?In_Large;
+        [exact: hs|exact: hl].
+    - move=> h. split => [i hi|z hz].
+      + exact (proj1 (In_Small i s') (h _ (proj2 (In_Small i s) hi))).
+      + exact (proj1 (In_Large z s') (h _ (proj2 (In_Large z s) hz))).
   Qed.
 
   End Spec2b.
@@ -951,9 +976,10 @@ Module IntLevelSet <: LevelSet_fun IntLevel.
 
   Lemma equal_spec : equal s s' = true <-> Equal s s'.
   Proof.
-    rewrite /equal andb_true_iff !subset_spec. split.
-    - move=> [h h'] a. split; [exact: h|exact: h'].
-    - move=> h. split => a; by move/h.
+    split.
+    - move/M.equal_2 => [h _] a. exact: h.
+    - move=> h. apply M.equal_1. split; first exact: h.
+      by move=> a e e' _ _.
   Qed.
 
   Lemma partition_spec1 : compatb f ->

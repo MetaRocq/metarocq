@@ -1022,6 +1022,344 @@ Section Map.
   Qed.
 End Map.
 
+
+(** ** Inclusion and equality
+
+    Both walk the two trees along their common prefixes, and stop at the
+    first difference. *)
+
+(** The facts that a branch gives on the keys of its subtrees. *)
+Lemma mem_keys {C} (P : int -> Prop) (t : tree C) k : wf t -> keys_ok P t ->
+  mem k t = true -> P k.
+Proof. move=> w h /(mem_spec _ _ w) [v hv]. exact: h hv. Qed.
+
+Lemma mem_some {C} (t : tree C) : wf t -> t <> Empty ->
+  exists k, mem k t = true.
+Proof.
+  move=> w ne. have [k [v h]] := wf_not_empty _ w ne. exists k.
+  apply/mem_spec => //. by exists v.
+Qed.
+
+Lemma branch_keys {C} p m n (l r : tree C) : 0 <= n < 63 ->
+  to_Z m = 2 ^ n -> wf l -> wf r ->
+  keys_ok (fun k => agree n k p /\ Z.testbit (to_Z k) n = false) l ->
+  keys_ok (fun k => agree n k p /\ Z.testbit (to_Z k) n = true) r ->
+  (forall k, mem k l = true ->
+    agree n k p /\ Z.testbit (to_Z k) n = false /\ zero_bit k m = true) /\
+  (forall k, mem k r = true ->
+    agree n k p /\ Z.testbit (to_Z k) n = true /\ zero_bit k m = false).
+Proof.
+  move=> hn hm wl wr kl kr. split => k /mem_keys h.
+  - have [ag b] := h _ wl kl. rewrite (zero_bit_spec k m n) // ?b //. lia.
+  - have [ag b] := h _ wr kr. rewrite (zero_bit_spec k m n) // ?b //. lia.
+Qed.
+
+(** Keys that agree with [p] above [n] and differ at [n'] force
+    [n' <= n]. *)
+Lemma agree_split n n' p k0 k1 : agree n k0 p -> agree n k1 p ->
+  Z.testbit (to_Z k0) n' = false -> Z.testbit (to_Z k1) n' = true ->
+  n' <= n.
+Proof.
+  move=> a0 a1 b0 b1. destruct (Z.le_gt_cases n' n) as [le|gt] => //.
+  have := a0 n' gt. have := a1 n' gt. congruence.
+Qed.
+
+Lemma low_agree_eq n p q k : low n p -> low n q ->
+  agree n k p -> agree n k q -> p = q.
+Proof.
+  move=> lp lq ap aq. apply to_Z_inj, Z.bits_inj' => i hi.
+  destruct (Z.le_gt_cases i n) as [le|gt].
+  - by rewrite lp // lq.
+  - by rewrite -ap // aq.
+Qed.
+
+Section Compare.
+  Context {A B : Type}.
+
+  (** [subset s t]: the keys of [s] are keys of [t]. *)
+  Fixpoint subset (s : tree A) (t : tree B) {struct s} : bool :=
+    match s with
+    | Empty => true
+    | Leaf k _ => mem k t
+    | Branch p m s0 s1 =>
+      let fix subset_s (t : tree B) : bool :=
+        match t with
+        | Empty | Leaf _ _ => false
+        | Branch q n t0 t1 =>
+          if PrimInt63.ltb m n then
+            (* [t] branches on a higher bit: the keys of [s] can only be
+               on one side. A prefix that differs is found below. *)
+            if zero_bit p n then subset_s t0 else subset_s t1
+          else if PrimInt63.eqb m n then
+            if PrimInt63.eqb p q then
+              if subset s0 t0 then subset s1 t1 else false
+            else false
+          else false
+        end in
+      subset_s t
+    end.
+
+  Lemma subset_Branch_Branch p m s0 s1 q n t0 t1 :
+    let s := Branch p m s0 s1 in
+    let t := Branch q n t0 t1 in
+    subset s t =
+    if PrimInt63.ltb m n then
+      if zero_bit p n then subset s t0 else subset s t1
+    else if PrimInt63.eqb m n then
+      if PrimInt63.eqb p q then
+        if subset s0 t0 then subset s1 t1 else false
+      else false
+    else false.
+  Proof. reflexivity. Qed.
+
+  Definition incl (s : tree A) (t : tree B) : Prop :=
+    forall k, mem k s = true -> mem k t = true.
+
+  Lemma subset_spec s t : wf s -> wf t -> subset s t = true <-> incl s t.
+  Proof.
+    move=> ws. revert t.
+    induction ws as [|j w|p m nm s0 s1 hnm hm hp ws0 ih0 ws1 ih1 ns0 ns1
+      ks0 ks1] => t wt.
+    - by split.
+    - cbn [subset]. split.
+      + move=> h k /=. by move/Uint63.eqb_spec => ->.
+      + move=> h. apply h => /=. exact: Uint63.eqb_refl.
+    - set s := Branch p m s0 s1.
+      have [ks0' ks1'] := branch_keys _ _ _ _ _ hnm hm ws0 ws1 ks0 ks1.
+      have ms : forall k, mem k s =
+        if zero_bit k m then mem k s0 else mem k s1 by [].
+      have ks : forall k, mem k s = true -> agree nm k p.
+      { move=> k. rewrite ms. case: zero_bit => [/ks0'|/ks1'] []//. }
+      have [k0 h0] := mem_some _ ws0 ns0.
+      have [k1 h1] := mem_some _ ws1 ns1.
+      have [a0 [b0 z0]] := ks0' _ h0.
+      have [a1 [b1 z1]] := ks1' _ h1.
+      have m0 : mem k0 s = true by rewrite ms z0.
+      have m1 : mem k1 s = true by rewrite ms z1.
+      induction wt as [|j w|q n nn t0 t1 hnn hn hq wt0 iht0 wt1 iht1 nt0
+        nt1 kt0 kt1].
+      + split => // h. by have := h _ m0.
+      + split => // h. move: (h _ m0) (h _ m1) => /=.
+        move=> /Uint63.eqb_spec e0 /Uint63.eqb_spec e1. subst. congruence.
+      + set t := Branch q n t0 t1.
+        have [kt0' kt1'] := branch_keys _ _ _ _ _ hnn hn wt0 wt1 kt0 kt1.
+        have mt : forall k, mem k t =
+          if zero_bit k n then mem k t0 else mem k t1 by [].
+        have kt : forall k, mem k t = true -> agree nn k q.
+        { move=> k. rewrite mt. case: zero_bit => [/kt0'|/kt1'] []//. }
+        rewrite subset_Branch_Branch -/s -/t.
+        destruct (PrimInt63.ltb m n) eqn:lmn.
+        * (* [t] branches on a higher bit *)
+          move/Uint63.ltb_spec: lmn. rewrite hm hn => lmn.
+          have lt : nm < nn by apply pow2_lt_inj; lia.
+          have zs : forall k, mem k s = true ->
+            zero_bit k n = zero_bit p n.
+          { move=> k /ks hk.
+            exact: (zero_bit_agree k p n nn nm ltac:(lia) hn lt hk). }
+          destruct (zero_bit p n) eqn:zp.
+          -- rewrite iht0. split => h k hk.
+             ++ rewrite mt zs //. exact: h.
+             ++ have := h k hk. by rewrite mt zs.
+          -- rewrite iht1. split => h k hk.
+             ++ rewrite mt zs //. exact: h.
+             ++ have := h k hk. by rewrite mt zs.
+        * have nlt : ~ nm < nn.
+          { move=> l. enough (PrimInt63.ltb m n = true) by congruence.
+            apply/Uint63.ltb_spec. rewrite hm hn.
+            apply Z.pow_lt_mono_r; lia. }
+          destruct (PrimInt63.eqb m n) eqn:emn.
+          -- apply Uint63.eqb_spec in emn. subst n.
+             have enn : nm = nn by apply pow2_eq_inj; lia.
+             subst nn.
+             destruct (PrimInt63.eqb p q) eqn:epq.
+             ++ apply Uint63.eqb_spec in epq. subst q.
+                have -> : (if subset s0 t0 then subset s1 t1 else false) =
+                  subset s0 t0 && subset s1 t1 by case: subset.
+                rewrite andb_true_iff (ih0 _ wt0) (ih1 _ wt1). split.
+                ** move=> [i0 i1] k. rewrite ms mt.
+                   case: zero_bit; [exact: i0|exact: i1].
+                ** move=> h. split => k hk.
+                   --- have [_ [_ zk]] := ks0' _ hk.
+                       have := h k. by rewrite ms mt zk; apply.
+                   --- have [_ [_ zk]] := ks1' _ hk.
+                       have := h k. by rewrite ms mt zk; apply.
+             ++ split => // h.
+                have e := low_agree_eq nm p q k0 hp hq a0 (kt _ (h _ m0)).
+                by rewrite e Uint63.eqb_refl in epq.
+          -- (* [s] branches on a higher bit: two of its keys differ there,
+                but not the keys of [t] *)
+             have nmn : nm <> nn.
+             { move=> e. subst nn. enough (PrimInt63.eqb m n = true)
+                 by congruence.
+               apply/Uint63.eqb_spec. apply to_Z_inj. by rewrite hm hn. }
+             split => // h.
+             have := agree_split _ _ _ _ _ (kt _ (h _ m0))
+               (kt _ (h _ m1)) b0 b1.
+             lia.
+  Qed.
+
+  (** [equal cmp s t]: the same keys, with values related by [cmp]. The
+      shape of a tree only depends on its keys. *)
+  Fixpoint equal (cmp : A -> B -> bool) (s : tree A) (t : tree B) : bool :=
+    match s, t with
+    | Empty, Empty => true
+    | Leaf k v, Leaf k' v' => if PrimInt63.eqb k k' then cmp v v' else false
+    | Branch p m s0 s1, Branch q n t0 t1 =>
+      if PrimInt63.eqb m n then
+        if PrimInt63.eqb p q then
+          if equal cmp s0 t0 then equal cmp s1 t1 else false
+        else false
+      else false
+    | _, _ => false
+    end.
+
+  Definition equiv (cmp : A -> B -> bool) (s : tree A) (t : tree B) :=
+    (forall k, mem k s = mem k t) /\
+    (forall k v v', mapsto k v s -> mapsto k v' t -> cmp v v' = true).
+
+  (** Two distinct keys of a branch. *)
+  Lemma branch_two_keys {C} p m n (l r : tree C) : 0 <= n < 63 ->
+    to_Z m = 2 ^ n -> wf l -> wf r -> l <> Empty -> r <> Empty ->
+    keys_ok (fun k => agree n k p /\ Z.testbit (to_Z k) n = false) l ->
+    keys_ok (fun k => agree n k p /\ Z.testbit (to_Z k) n = true) r ->
+    exists k0 k1, mem k0 (Branch p m l r) = true /\
+      mem k1 (Branch p m l r) = true /\
+      agree n k0 p /\ agree n k1 p /\
+      Z.testbit (to_Z k0) n = false /\ Z.testbit (to_Z k1) n = true.
+  Proof.
+    move=> hn hm wl wr nl nr kl kr.
+    have [kl' kr'] := branch_keys _ _ _ _ _ hn hm wl wr kl kr.
+    have [k0 h0] := mem_some _ wl nl. have [k1 h1] := mem_some _ wr nr.
+    have [a0 [b0 z0]] := kl' _ h0. have [a1 [b1 z1]] := kr' _ h1.
+    exists k0, k1. cbn [mem]. by rewrite z0 z1.
+  Qed.
+
+  Lemma equal_spec cmp s t : wf s -> wf t ->
+    equal cmp s t = true <-> equiv cmp s t.
+  Proof.
+    move=> ws. revert t.
+    induction ws as [|j w|p m nm s0 s1 hnm hm hp ws0 ih0 ws1 ih1 ns0 ns1
+      ks0 ks1] => t wt;
+    destruct wt as [|j' w'|q n nn t0 t1 hnn hn hq wt0 wt1 nt0 nt1 kt0 kt1].
+    (* Empty *)
+    - split => // _.
+    - split => // -[h _]. have := h j'. by rewrite /= Uint63.eqb_refl.
+    - split => // -[h _].
+      have [k0 [_ [h0 _]]] :=
+        branch_two_keys _ _ _ _ _ hnn hn wt0 wt1 nt0 nt1 kt0 kt1.
+      by rewrite -h in h0.
+    (* Leaf *)
+    - split => // -[h _]. have := h j. by rewrite /= Uint63.eqb_refl.
+    - cbn [equal]. destruct (PrimInt63.eqb j j') eqn:e.
+      + apply Uint63.eqb_spec in e. subst j'. split.
+        * move=> hc. split => // k v v' [-> ->] [_ ->]. done.
+        * move=> [_ h]. exact: h.
+      + split => // -[h _]. have := h j. rewrite /= Uint63.eqb_refl e.
+        discriminate.
+    - split => // -[h _].
+      have [k0 [k1 [h0 [h1 [_ [_ [b0 b1]]]]]]] :=
+        branch_two_keys _ _ _ _ _ hnn hn wt0 wt1 nt0 nt1 kt0 kt1.
+      rewrite -h /= in h0. rewrite -h /= in h1.
+      move/Uint63.eqb_spec: h0 => e0. move/Uint63.eqb_spec: h1 => e1.
+      subst. congruence.
+    (* Branch *)
+    - split => // -[h _].
+      have [k0 [_ [h0 _]]] :=
+        branch_two_keys _ _ _ _ _ hnm hm ws0 ws1 ns0 ns1 ks0 ks1.
+      by rewrite h in h0.
+    - split => // -[h _].
+      have [k0 [k1 [h0 [h1 [_ [_ [b0 b1]]]]]]] :=
+        branch_two_keys _ _ _ _ _ hnm hm ws0 ws1 ns0 ns1 ks0 ks1.
+      rewrite h /= in h0. rewrite h /= in h1.
+      move/Uint63.eqb_spec: h0 => e0. move/Uint63.eqb_spec: h1 => e1.
+      subst. congruence.
+    - set s := Branch p m s0 s1. set t := Branch q n t0 t1.
+      have [ks0' ks1'] := branch_keys _ _ _ _ _ hnm hm ws0 ws1 ks0 ks1.
+      have [kt0' kt1'] := branch_keys _ _ _ _ _ hnn hn wt0 wt1 kt0 kt1.
+      have ms : forall k, mem k s =
+        if zero_bit k m then mem k s0 else mem k s1 by [].
+      have mt : forall k, mem k t =
+        if zero_bit k n then mem k t0 else mem k t1 by [].
+      have ks : forall k, mem k s = true -> agree nm k p.
+      { move=> k. rewrite ms. case: zero_bit => [/ks0'|/ks1'] []//. }
+      have kt : forall k, mem k t = true -> agree nn k q.
+      { move=> k. rewrite mt. case: zero_bit => [/kt0'|/kt1'] []//. }
+      have [k0 [k1 [h0 [h1 [_ [_ [b0 b1]]]]]]] :=
+        branch_two_keys _ _ _ _ _ hnm hm ws0 ws1 ns0 ns1 ks0 ks1.
+      have [k0' [k1' [h0' [h1' [_ [_ [b0' b1']]]]]]] :=
+        branch_two_keys _ _ _ _ _ hnn hn wt0 wt1 nt0 nt1 kt0 kt1.
+      (* Equivalent trees branch on the same bit, with the same prefix. *)
+      have same : forall (h : forall k, mem k s = mem k t), m = n /\ p = q.
+      { move=> h.
+        have l1 := agree_split _ _ _ _ _ (ks _ (eq_trans (h k0') h0'))
+          (ks _ (eq_trans (h k1') h1')) b0' b1'.
+        have l2 := agree_split _ _ _ _ _ (kt _ (eq_trans (eq_sym (h k0)) h0))
+          (kt _ (eq_trans (eq_sym (h k1)) h1)) b0 b1.
+        have e : nm = nn by lia. subst nn.
+        split; [apply to_Z_inj; by rewrite hm hn|].
+        exact: (low_agree_eq nm p q k0 hp hq (ks _ h0)
+          (kt _ (eq_trans (eq_sym (h k0)) h0))). }
+      change (equal cmp s t) with
+        (if PrimInt63.eqb m n then
+          if PrimInt63.eqb p q then
+            if equal cmp s0 t0 then equal cmp s1 t1 else false
+          else false
+        else false).
+      destruct (PrimInt63.eqb m n) eqn:emn; last first.
+      { split => // -[h _]. have [e _] := same h. subst n.
+        by rewrite Uint63.eqb_refl in emn. }
+      destruct (PrimInt63.eqb p q) eqn:epq; last first.
+      { split => // -[h _]. have [_ e] := same h. subst q.
+        by rewrite Uint63.eqb_refl in epq. }
+      apply Uint63.eqb_spec in emn. apply Uint63.eqb_spec in epq.
+      subst n q.
+      have -> : (if equal cmp s0 t0 then equal cmp s1 t1 else false) =
+        equal cmp s0 t0 && equal cmp s1 t1 by case: equal.
+      rewrite andb_true_iff (ih0 _ wt0) (ih1 _ wt1).
+      (* Keys on the wrong side of the bit [m] are in neither subtree. *)
+      have n0 : forall (C : Type) (u : tree C), wf u ->
+        (forall k, mem k u = true -> zero_bit k m = true) ->
+        forall k, zero_bit k m = false -> mem k u = false.
+      { move=> C u _ hu k zk. case e: (mem k u) => //.
+        by rewrite (hu _ e) in zk. }
+      have n1 : forall (C : Type) (u : tree C), wf u ->
+        (forall k, mem k u = true -> zero_bit k m = false) ->
+        forall k, zero_bit k m = true -> mem k u = false.
+      { move=> C u _ hu k zk. case e: (mem k u) => //.
+        by rewrite (hu _ e) in zk. }
+      have zs0 : forall k, mem k s0 = true -> zero_bit k m = true.
+      { by move=> k /ks0' [_ []]. }
+      have zs1 : forall k, mem k s1 = true -> zero_bit k m = false.
+      { by move=> k /ks1' [_ []]. }
+      have zt0 : forall k, mem k t0 = true -> zero_bit k m = true.
+      { by move=> k /kt0' [_ []]. }
+      have zt1 : forall k, mem k t1 = true -> zero_bit k m = false.
+      { by move=> k /kt1' [_ []]. }
+      have mapsto_mem : forall (C : Type) (u : tree C) k v, wf u ->
+        mapsto k v u -> mem k u = true.
+      { move=> C u k v wu hu. apply/mem_spec => //. by exists v. }
+      split.
+      + move=> [[h0m h0c] [h1m h1c]]. split.
+        * move=> k. rewrite ms mt. by case: zero_bit.
+        * move=> k v v' [hs|hs] [ht|ht].
+          -- exact: h0c hs ht.
+          -- have := zs0 _ (mapsto_mem _ _ _ _ ws0 hs).
+             by rewrite (zt1 _ (mapsto_mem _ _ _ _ wt1 ht)).
+          -- have := zs1 _ (mapsto_mem _ _ _ _ ws1 hs).
+             by rewrite (zt0 _ (mapsto_mem _ _ _ _ wt0 ht)).
+          -- exact: h1c hs ht.
+      + move=> [hm' hc]. split; split.
+        * move=> k. case zk: (zero_bit k m).
+          -- have := hm' k. by rewrite ms mt zk.
+          -- by rewrite (n0 _ _ ws0 zs0 _ zk) (n0 _ _ wt0 zt0 _ zk).
+        * move=> k v v' hs ht. apply: (hc k); by left.
+        * move=> k. case zk: (zero_bit k m).
+          -- by rewrite (n1 _ _ ws1 zs1 _ zk) (n1 _ _ wt1 zt1 _ zk).
+          -- have := hm' k. by rewrite ms mt zk.
+        * move=> k v v' hs ht. apply: (hc k); by right.
+  Qed.
+End Compare.
+
 End Raw.
 
 (** ** Keys: primitive integers in unsigned order *)
@@ -1154,7 +1492,7 @@ Module Make <: FMapInterface.Sfun IntOT.
   Definition fold (A : Type) (f : key -> elt -> A -> A) m (i : A) : A :=
     Raw.fold f (this m) i.
   Definition equal (cmp : elt -> elt -> bool) m m' : bool :=
-    L.equal cmp (elements m) (elements m').
+    Raw.equal cmp (this m) (this m').
 
   Lemma map2_wf f m (m' : t elt') :
     let l := L.map2 f (Raw.elements (this m)) (Raw.elements (this m')) in
@@ -1262,23 +1600,22 @@ Module Make <: FMapInterface.Sfun IntOT.
     (forall k e e', MapsTo k e m -> MapsTo k e' m' -> eq_elt e e').
   Definition Equivb (cmp : elt -> elt -> bool) := Equiv (Cmp cmp).
 
-  Lemma Equivb_L cmp m m' :
-    Equivb cmp m m' <-> L.Equivb cmp (elements m) (elements m').
+  Lemma Equivb_raw cmp m m' :
+    Equivb cmp m m' <-> Raw.equiv cmp (this m) (this m').
   Proof.
-    rewrite /Equivb /Equiv /L.Equivb /In /Cmp.
-    split; move=> [h1 h2]; split.
-    - move=> k. rewrite !elements_In. exact: h1.
-    - move=> k e e' /elements_MapsTo he /elements_MapsTo he'.
-      exact: h2 he he'.
-    - move=> k. rewrite -!elements_In. exact: h1.
-    - move=> k e e' he he'. apply (h2 k); by apply elements_MapsTo.
+    rewrite /Equivb /Equiv /Raw.equiv /Cmp /In /MapsTo.
+    have hm := Raw.mem_spec _ _ (is_wf m).
+    have hm' := Raw.mem_spec _ _ (is_wf m').
+    split; move=> [h1 h2]; split => //.
+    - move=> k. apply eq_true_iff_eq. by rewrite hm hm'.
+    - move=> k. by rewrite -hm -hm' h1.
   Qed.
 
   Lemma equal_1 m m' cmp : Equivb cmp m m' -> equal cmp m m' = true.
-  Proof. move/Equivb_L. apply L.equal_1; apply elements_3. Qed.
+  Proof. move/Equivb_raw. apply Raw.equal_spec; apply is_wf. Qed.
   Lemma equal_2 m m' cmp : equal cmp m m' = true -> Equivb cmp m m'.
   Proof.
-    move=> h. apply/Equivb_L. move: h. apply L.equal_2; apply elements_3.
+    move=> h. apply/Equivb_raw. move: h. apply Raw.equal_spec; apply is_wf.
   Qed.
   End Elt.
 
@@ -1343,6 +1680,19 @@ Module Make <: FMapInterface.Sfun IntOT.
     rewrite /find /union /=.
     rewrite (proj2 (Raw.union_spec _ _ (is_wf m) (is_wf m')) x) /Raw.orelse.
     by destruct Raw.find.
+  Qed.
+
+  (** Inclusion of the keys, besides [Sfun]. *)
+  Definition subset (elt elt' : Type) (m : t elt) (m' : t elt') : bool :=
+    Raw.subset (this m) (this m').
+
+  Lemma subset_spec (elt elt' : Type) (m : t elt) (m' : t elt') :
+    subset m m' = true <-> forall x, In x m -> In x m'.
+  Proof.
+    rewrite /subset (Raw.subset_spec _ _ (is_wf m) (is_wf m')) /Raw.incl.
+    have hm := Raw.mem_spec _ _ (is_wf m).
+    have hm' := Raw.mem_spec _ _ (is_wf m').
+    split => h x; [rewrite /In /MapsTo -hm -hm'|rewrite hm hm']; exact: h.
   Qed.
 
   Lemma union_In (elt : Type) (m m' : t elt) x :
