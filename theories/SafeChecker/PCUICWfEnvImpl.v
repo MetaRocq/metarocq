@@ -167,13 +167,60 @@ Definition make_wf_env_ext {cf:checker_flags} {guard : abstract_guard_impl}
 (prf : forall Σ0 : global_env, Σ0 = Σ -> ∥ wf_ext (Σ0, univs) ∥) : reference_impl_ext :=
   make_reference_impl_ext Σ univs (prf _ eq_refl).
 
+(** Membership in [global_ext_levels Σ], decided without building that set.
+    [global_ext_levels Σ] is the union of the levels of the universe
+    declaration, of the global levels and of [Set]: computing it and testing
+    membership in the result takes time linear in the number of global
+    levels, at each universe level check. Here the test is a comparison with
+    [Set], a bound on the index of a level variable of a polymorphic
+    declaration, and a membership test in the global levels, logarithmic. *)
+Definition udecl_level_mem (u : ulvls_decl) (l : Level.t) : bool :=
+  match u, l with
+  | Polymorphic_ctx (inst, _), Level.lvar n => n <? #|inst|
+  | _, _ => false
+  end.
+
+Lemma udecl_level_mem_spec u l :
+  LevelSet.In l (levels_of_udecl u) <-> udecl_level_mem u l.
+Proof.
+  destruct u as [|[inst cstrs]] => /=.
+  - rewrite LevelSetFact.empty_iff. now destruct l.
+  - rewrite /AUContext.levels /= /mapi.
+    enough (h : forall n, LevelSet.In l (LevelSetProp.of_list
+                  (mapi_rec (fun i _ => Level.lvar i) inst n)) <->
+      match l with Level.lvar m => n <= m < n + #|inst| | _ => False end).
+    { rewrite h. destruct l => //=. rewrite [is_true _]Nat.ltb_lt. lia. }
+    induction inst as [|a inst IH] => n /=.
+    + rewrite LevelSetFact.empty_iff. destruct l => //=. lia.
+    + rewrite LevelSet.add_spec IH.
+      destruct l => //=; try (split; [intros []; congruence|done]).
+      split.
+      * intros [[= ->]|]; lia.
+      * intros h. destruct (Nat.eq_dec n0 n); [now left; subst|right; lia].
+Qed.
+
+Definition global_ext_levels_mem (Σ : global_env_ext) (l : Level.t) : bool :=
+  Level.is_set l || udecl_level_mem Σ.2 l ||
+  LevelSet.mem l (ContextSet.levels Σ.1.(ulvls)).
+
+Lemma global_ext_levels_mem_spec Σ l :
+  LevelSet.In l (global_ext_levels Σ) <-> global_ext_levels_mem Σ l.
+Proof.
+  rewrite /global_ext_levels /global_levels /global_ext_levels_mem.
+  rewrite LevelSet.union_spec LevelSet.union_spec LevelSet.singleton_spec.
+  rewrite udecl_level_mem_spec -LevelSet.mem_spec. split.
+  - move=> [h|[h|->]]; apply/orP;
+      [left; apply/orP; right|right|left; apply/orP; left] => //.
+  - move/orP => [/orP [h|h]|h]; [right; right; now destruct l|left|right; left] => //.
+Qed.
+
 Program Global Instance canonical_abstract_env_struct {cf:checker_flags} {guard : abstract_guard_impl} :
   abstract_env_struct reference_impl reference_impl_ext :=
   {|
   abstract_env_lookup := fun Σ => lookup_env (reference_impl_env_ext Σ) ;
   abstract_env_check :=
     fun Σ => check_univ_cstr (reference_impl_ext_graph Σ) ;
-  abstract_env_level_mem := fun Σ l => LevelSet.mem l (global_ext_levels (reference_impl_env_ext Σ));
+  abstract_env_level_mem := fun Σ l => global_ext_levels_mem (reference_impl_env_ext Σ) l;
   abstract_env_guard := fun Σ fix_cofix => guard_impl fix_cofix (reference_impl_env_ext Σ);
   abstract_env_ext_rel := fun X Σ => Σ = reference_impl_env_ext X;
   abstract_env_init := fun cs retro H =>
@@ -443,7 +490,7 @@ Next Obligation.
   + rewrite /clean_uctx. destruct c as [[l d] r]; cbn; rewrite levelset_add_remove. exact H.
   + reflexivity.
 Qed.
-Next Obligation. pose (reference_impl_ext_wf X). sq. symmetry; apply LevelSet.Raw.mem_spec. typeclasses eauto. Defined.
+Next Obligation. apply global_ext_levels_mem_spec. Qed.
 Next Obligation.
   pose (reference_impl_wf X). sq.
   rename H0 into Hudecl.
