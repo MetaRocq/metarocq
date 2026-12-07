@@ -13,6 +13,22 @@ let cast_prop = ref (false)
 (* whether Set Template Cast Propositions is on, as needed for erasure in Certicoq *)
 let is_cast_prop () = !cast_prop
 
+(* Whether [quote_term_remember] caches the quoted values of subterms.
+   The template plugin and the extractable plugin each compile a copy of this
+   file. The copy that loads first declares the option and the other copy
+   reads the same option, so one Set or Unset applies to both copies. *)
+let quote_sharing =
+  let open Goptions in
+  let key = ["MetaRocq"; "Quotation"; "Sharing"] in
+  match get_option_value key with
+  | Some get -> fun () ->
+      begin match get () with
+      | BoolValue b -> b
+      | _ -> assert false
+      end
+  | None ->
+    match declare_bool_option_and_ref ~key ~value:false () with { get } -> get
+
 let metarocq_cat = match CWarnings.get_category "metarocq" with
   | There c -> c
   | OtherType -> assert false
@@ -346,15 +362,130 @@ struct
       Context.Rel.nhyps ctx
     in Array.map cofix_arity ts
 
+  (* A hash of the top of a kernel term: at most [depth] levels deep, and at
+     most the first two and last two elements of each array of children
+     (application arguments, case parameters, fixpoint types and bodies, array
+     elements). The binder names of products, abstractions and lets, universe
+     instances and sorts are hashed in full. So the cost
+     does not depend on the size of the term below [depth]. [Constr.hash]
+     traverses the whole term, which is exponential in the depth of sharing on
+     large proofs. *)
+  let rec bounded_constr_hash depth trm =
+    let open Hashset.Combine in
+    let sub trm = if depth <= 1 then 0 else bounded_constr_hash (depth - 1) trm in
+    let sub_array terms =
+      let n = Array.length terms in
+      let hash_at acc i = combine acc (sub (Array.unsafe_get terms i)) in
+      if n <= 4 then CArray.fold_left_i (fun i acc _ -> hash_at acc i) n terms
+      else hash_at (hash_at (hash_at (hash_at n 0) 1) (n - 2)) (n - 1)
+    in
+    match Constr.kind trm with
+    | Constr.Rel i -> combinesmall 1 i
+    | Constr.Var id -> combinesmall 2 (Id.hash id)
+    | Constr.Sort s -> combinesmall 3 (Sorts.hash s)
+    | Constr.Cast (c, _, t) -> combinesmall 4 (combine (sub c) (sub t))
+    | Constr.Prod (n, t, b) -> combinesmall 5 (combine3 (Names.Name.hash (Context.binder_name n)) (sub t) (sub b))
+    | Constr.Lambda (n, t, b) -> combinesmall 6 (combine3 (Names.Name.hash (Context.binder_name n)) (sub t) (sub b))
+    | Constr.LetIn (n, v, t, b) -> combinesmall 7 (combine4 (Names.Name.hash (Context.binder_name n)) (sub v) (sub t) (sub b))
+    | Constr.App (f, args) -> combinesmall 8 (combine (sub f) (sub_array args))
+    | Constr.Const (c, u) -> combinesmall 9 (combine (Constant.CanOrd.hash c) (UVars.Instance.hash u))
+    | Constr.Ind (ind, u) -> combinesmall 10 (combine (Ind.CanOrd.hash ind) (UVars.Instance.hash u))
+    | Constr.Construct (c, u) -> combinesmall 11 (combine (Construct.CanOrd.hash c) (UVars.Instance.hash u))
+    | Constr.Case (ci, _, pars, _, _, c, brs) ->
+      combinesmall 12 (combine4 (Ind.CanOrd.hash ci.Constr.ci_ind) (sub_array pars) (Array.length brs) (sub c))
+    | Constr.Fix ((_, i), (_, tys, bodies)) -> combinesmall 13 (combine3 i (sub_array tys) (sub_array bodies))
+    | Constr.CoFix (i, (_, tys, bodies)) -> combinesmall 14 (combine3 i (sub_array tys) (sub_array bodies))
+    | Constr.Proj (p, _, c) -> combinesmall 15 (combine (Projection.CanOrd.hash p) (sub c))
+    | Constr.Evar (e, _) -> combinesmall 16 (Evar.hash e)
+    | Constr.Meta n -> combinesmall 17 n
+    | Constr.Int i -> combinesmall 18 (Uint63.hash i)
+    | Constr.Float f -> combinesmall 19 (Float64.hash f)
+    | Constr.String s -> combinesmall 20 (Pstring.hash s)
+    | Constr.Array (_, elems, def, ty) -> combinesmall 21 (combine3 (sub_array elems) (sub def) (sub ty))
+
+  (* A cache of the quoted values ['v] of kernel terms, by physical
+     equality of the terms; see [quote_term_remember] for its use.
+
+     The cache is direct-mapped: a slot holds one term and a collision
+     evicts it, so a lookup is one probe whatever the hash quality. (In one
+     short profile of an earlier version with a chained table, most samples
+     were in bucket scans.) A miss computes the hash once, before it quotes
+     the term, and the slot is taken from the hash when the entry is
+     stored, because quoting the term can resize the table. The arrays
+     start filled with the first entry, which is a valid entry in every
+     slot, and double up to [max_size] as entries are added. *)
+  module QuoteCache = struct
+    type 'v t = {
+      mutable keys : Constr.t array;
+      mutable values : 'v array;
+      mutable adds : int; (* Entries added since the last resize. *)
+    }
+
+    let initial_size = 1 lsl 10
+    let max_size = 1 lsl 22
+
+    let create () = { keys = [||]; values = [||]; adds = 0 }
+
+    let hash trm = bounded_constr_hash 4 trm
+
+    let slot keys hash = hash land (Array.length keys - 1)
+
+    let find cache hash trm =
+      let keys = cache.keys in
+      if Array.length keys = 0 then None
+      else
+        let slot = slot keys hash in
+        if Array.unsafe_get keys slot == trm
+        then Some (Array.unsafe_get cache.values slot)
+        else None
+
+    let store keys values hash trm quoted =
+      let slot = slot keys hash in
+      Array.unsafe_set keys slot trm;
+      Array.unsafe_set values slot quoted
+
+    let resize cache trm quoted =
+      let size = Array.length cache.keys in
+      let keys = Array.make (2 * size) trm
+      and values = Array.make (2 * size) quoted in
+      Array.iteri (fun slot key ->
+          store keys values (hash key) key (Array.unsafe_get cache.values slot))
+        cache.keys;
+      cache.keys <- keys;
+      cache.values <- values;
+      cache.adds <- 0
+
+    let add cache hash trm quoted =
+      let size = Array.length cache.keys in
+      if size = 0 then begin
+        cache.keys <- Array.make initial_size trm;
+        cache.values <- Array.make initial_size quoted
+      end else begin
+        if cache.adds >= 2 * size && size < max_size then
+          resize cache trm quoted;
+        cache.adds <- cache.adds + 1;
+        store cache.keys cache.values hash trm quoted
+      end
+  end
+
   let quote_term_remember
       (add_constant : KerName.t -> 'a -> 'a)
       (add_inductive : Names.inductive -> Declarations.mutual_inductive_body -> 'a -> 'a) =
+    (* Incremented each time the quoted value of a subterm may depend on
+       [env] (see the cache below): when the types of open arguments of
+       a template polymorphic inductive type or constructor are inferred, and
+       when the types of fixpoints are reduced. *)
+    let env_dependent = ref 0 in
+    let mark_env_dependent_if_open args =
+      if not (List.for_all Vars.closed0 args) then incr env_dependent
+    in
     (* The universe instance of an inductive type or constructor of [mib]
        applied to [args]. *)
     let quote_ind_instance env sigma mib pu args =
       match mib.Declarations.mind_template with
       | None -> Q.quote_univ_instance pu
       | Some templ ->
+        mark_env_dependent_if_open args;
         Q.quote_universe_instance (template_instance (snd env) sigma templ mib args)
     in
     let quote_ind acc env sigma mind pu args =
@@ -405,7 +536,9 @@ struct
         | Some ntempl ->
         if Array.length args < ntempl || missing <= 0
         then None
-        else try
+        else
+        let () = mark_env_dependent_if_open (Array.to_list args) in
+        try
           let app = Constr.mkApp (f, args) in
           let ty = Retyping.get_type_of ~lax:true (snd env) sigma (EConstr.of_constr app) in
           let ctx, _ =
@@ -417,7 +550,53 @@ struct
           Some (Term.it_mkLambda_or_LetIn body ctx)
         with e when CErrors.noncritical e -> None
     in
+    (* With the option [MetaRocq Quotation Sharing] on, [quote_term] caches
+       the quoted value of each kernel subterm by physical equality (see
+       [QuoteCache]). Kernel terms are hash-consed DAGs, and quoting them as
+       trees duplicates every shared subterm: with the cache, a shared
+       subterm that is still in the cache when it is met again is not quoted
+       again, and its quoted value is shared. OCaml values are immutable, so
+       sharing changes no value.
+
+       A subterm is cached only if its quoted value depends only on the
+       subterm and on [sigma]. [env] mostly only gives de Bruijn indices their
+       meaning (the quoted syntax keeps the indices), and the global lookups
+       do not depend on the local context. The exceptions increment
+       [env_dependent]: the universe instance and eta-expansion of a template
+       polymorphic inductive type or constructor applied to open arguments,
+       which depend on the types of their free variables, and fixpoint types
+       reduced with [MetaRocq Quote Reduce Fix Types], which can unfold
+       let-bound variables. A subterm during whose quotation [env_dependent]
+       changes is not cached, nor are the subterms around it. A hit does not
+       change it, since only subterms that did not change it are cached.
+
+       [sigma] only matters for [Evar] nodes. Quoting an [Evar] under an
+       empty evar map raises, so every value computed under an empty evar map
+       is evar-free and holds under any empty evar map; under a non-empty one
+       the cache is bypassed.
+
+       A hit skips the [add_constant]/[add_inductive] calls of the subterm,
+       which its miss made on this same closure; so a caller whose callbacks
+       count occurrences sees fewer calls than without the cache.
+
+       [quote_term_remember] reads the option [MetaRocq Quotation Sharing]
+       once, when it makes its closures, so the option has one value for all
+       the quotations through these closures. *)
+    let cache = QuoteCache.create () in
+    let use_cache = quote_sharing () in
     let rec quote_term (acc : 'a) env sigma trm =
+      if not use_cache || not (Evd.is_empty sigma) then
+        quote_term_uncached acc env sigma trm
+      else
+        let hash = QuoteCache.hash trm in
+        match QuoteCache.find cache hash trm with
+        | Some quoted -> quoted, acc
+        | None ->
+          let before = !env_dependent in
+          let quoted, acc = quote_term_uncached acc env sigma trm in
+          if !env_dependent = before then QuoteCache.add cache hash trm quoted;
+          quoted, acc
+    and quote_term_uncached (acc : 'a) env sigma trm =
       let aux acc env trm =
       match Constr.kind trm with
       | Constr.Rel i -> (Q.mkRel (Q.quote_int (i - 1)), acc)
@@ -528,17 +707,19 @@ struct
       ((b',(ns',ts',ds')), acc)
     and quote_fixpoint acc env sigma ((a,b),(ns,ts,ds)) =
       let ts =
-        if reduce_fix_types_opt () then
+        if reduce_fix_types_opt () then begin
+          incr env_dependent;
           Array.map2 (reduce_fix_type (snd env) sigma) a ts
-        else ts in
+        end else ts in
       let a' = Array.map Q.quote_int a in
       let (b',decl'),acc = quote_recdecl acc env sigma b (ns,ts,ds) in
       (Q.mkFix ((a',b'),decl'), acc)
     and quote_cofixpoint acc env sigma (a,(ns, ts, ds)) =
       let ts =
-        if reduce_fix_types_opt () then
+        if reduce_fix_types_opt () then begin
+          incr env_dependent;
           Array.map (reduce_cofix_type (snd env) sigma) ts
-        else ts in
+        end else ts in
       let arities = cofixpoint_arities ts in
       let qarities = Array.map Q.quote_int arities in
       let (a',decl'),acc = quote_recdecl acc env sigma a (ns,ts,ds) in
