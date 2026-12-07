@@ -60,7 +60,13 @@ struct
   type quoted_global_env = global_env
   type quoted_program = program
 
-  let quote_string = bytestring_of_caml_string
+  (* With the option [MetaRocq Quotation Sharing Strings] on (the default),
+     names are quoted once and shared (see [Quoter.NameTable]): strings and
+     identifiers, names and binder annotations, directory and module paths,
+     kernel names and universe levels. *)
+  let string_table = Quoter.StringTable.create ()
+  let quote_string s =
+    Quoter.StringTable.share string_table bytestring_of_caml_string s
   let quote_ident id = quote_string (Id.to_string id)
 
   let quote_relevance = function
@@ -68,13 +74,19 @@ struct
     | Sorts.Irrelevant -> BasicAst.Irrelevant
     | Sorts.RelevanceVar x -> BasicAst.Irrelevant
 
-  let quote_name : Names.Name.t -> BasicAst.name = function
-    | Anonymous -> Coq_nAnon
-    | Name i -> Coq_nNamed (quote_ident i)
+  let name_table = Quoter.NameTbl.create ()
+  let quote_name : Names.Name.t -> BasicAst.name =
+    Quoter.NameTbl.share name_table (function
+      | Anonymous -> Coq_nAnon
+      | Name i -> Coq_nNamed (quote_ident i))
 
+  let aname_table = Quoter.AnameTable.create ()
   let quote_aname ann_n =
-    let {Context.binder_name = n; Context.binder_relevance = relevance} = ann_n in
-    { BasicAst.binder_name = quote_name n; BasicAst.binder_relevance = quote_relevance relevance }
+    Quoter.AnameTable.share aname_table (fun ann_n ->
+      let {Context.binder_name = n; Context.binder_relevance = relevance} = ann_n in
+      { BasicAst.binder_name = quote_name n;
+        BasicAst.binder_relevance = quote_relevance relevance })
+      ann_n
 
   let quote_int = Caml_nat.nat_of_caml_int
   let quote_bool x = x
@@ -97,14 +109,17 @@ struct
       Levels.UGlobal.process = quote_string process;
       Levels.UGlobal.uid = Uint63.of_int uid }
 
+  let level_table = Quoter.LevelTable.create ()
   let quote_level (l : Univ.Level.t) : Levels.Level.t =
-    if Univ.Level.is_set l then Levels.Level.Coq_lzero
-    else match Univ.Level.var_index l with
-         | Some x -> Levels.Level.Coq_lvar (quote_int x)
-         | None ->
-           match Univ.Level.name l with
-           | Some g -> Levels.Level.Coq_level (quote_uglobal g)
-           | None -> CErrors.anomaly (Pp.str "Unexpected universe level.")
+    Quoter.LevelTable.share level_table (fun l ->
+      if Univ.Level.is_set l then Levels.Level.Coq_lzero
+      else match Univ.Level.var_index l with
+        | Some x -> Levels.Level.Coq_lvar (quote_int x)
+        | None ->
+          match Univ.Level.name l with
+          | Some g -> Levels.Level.Coq_level (quote_uglobal g)
+          | None -> CErrors.anomaly (Pp.str "Unexpected universe level."))
+      l
 
   let quote_level_expr (lvl, shft) : Levels.LevelExpr.t = quote_level lvl, quote_int shft
 
@@ -136,20 +151,27 @@ struct
     | Constr.VMcast -> VmCast
     | _ -> Cast
 
+  let dirpath_table = Quoter.DirPathTable.create ()
   let quote_dirpath (dp : DirPath.t) : Kernames.dirpath =
-    let l = DirPath.repr dp in
-    List.map quote_ident l
+    Quoter.DirPathTable.share dirpath_table
+      (fun dp -> List.map quote_ident (DirPath.repr dp)) dp
 
+  let modpath_table = Quoter.ModPathTable.create ()
   let rec quote_modpath (mp : ModPath.t) : Kernames.modpath =
+    Quoter.ModPathTable.share modpath_table quote_modpath_unshared mp
+  and quote_modpath_unshared (mp : ModPath.t) : Kernames.modpath =
     match mp with
     | MPfile dp -> MPfile (quote_dirpath dp)
     | MPbound mbid -> let (i, id, dp) = MBId.repr mbid in
       MPbound (quote_dirpath dp, quote_ident id, quote_int i)
     | MPdot (mp, id) -> MPdot (quote_modpath mp, quote_ident (Label.to_id id))
 
+  let kername_table = Quoter.KerNameTable.create ()
   let quote_kn (kn : KerName.t) : Kernames.kername =
-    (quote_modpath (KerName.modpath kn),
-     quote_ident (Label.to_id (KerName.label kn)))
+    Quoter.KerNameTable.share kername_table (fun kn ->
+      (quote_modpath (KerName.modpath kn),
+       quote_ident (Label.to_id (KerName.label kn))))
+      kn
 
   let quote_inductive (kn, i) = { inductive_mind = kn ; inductive_ind = i }
   let quote_proj ind p a = { proj_ind = ind; proj_npars = p; proj_arg = a }
