@@ -403,8 +403,70 @@ struct
     | Constr.String s -> combinesmall 20 (Pstring.hash s)
     | Constr.Array (_, elems, def, ty) -> combinesmall 21 (combine3 (sub_array elems) (sub def) (sub ty))
 
-  let initial_quote_cache_size = 1 lsl 10
-  let max_quote_cache_size = 1 lsl 22
+  (* A cache of the quoted values ['v] of kernel terms, by physical
+     equality of the terms; see [quote_term_remember] for its use.
+
+     The cache is direct-mapped: a slot holds one term and a collision
+     evicts it, so a lookup is one probe whatever the hash quality. (In one
+     short profile of an earlier version with a chained table, most samples
+     were in bucket scans.) A miss computes the hash once, before it quotes
+     the term, and the slot is taken from the hash when the entry is
+     stored, because quoting the term can resize the table. The arrays
+     start filled with the first entry, which is a valid entry in every
+     slot, and double up to [max_size] as entries are added. *)
+  module QuoteCache = struct
+    type 'v t = {
+      mutable keys : Constr.t array;
+      mutable values : 'v array;
+      mutable adds : int; (* Entries added since the last resize. *)
+    }
+
+    let initial_size = 1 lsl 10
+    let max_size = 1 lsl 22
+
+    let create () = { keys = [||]; values = [||]; adds = 0 }
+
+    let hash trm = bounded_constr_hash 4 trm
+
+    let slot keys hash = hash land (Array.length keys - 1)
+
+    let find cache hash trm =
+      let keys = cache.keys in
+      if Array.length keys = 0 then None
+      else
+        let slot = slot keys hash in
+        if Array.unsafe_get keys slot == trm
+        then Some (Array.unsafe_get cache.values slot)
+        else None
+
+    let store keys values hash trm quoted =
+      let slot = slot keys hash in
+      Array.unsafe_set keys slot trm;
+      Array.unsafe_set values slot quoted
+
+    let resize cache trm quoted =
+      let size = Array.length cache.keys in
+      let keys = Array.make (2 * size) trm
+      and values = Array.make (2 * size) quoted in
+      Array.iteri (fun slot key ->
+          store keys values (hash key) key (Array.unsafe_get cache.values slot))
+        cache.keys;
+      cache.keys <- keys;
+      cache.values <- values;
+      cache.adds <- 0
+
+    let add cache hash trm quoted =
+      let size = Array.length cache.keys in
+      if size = 0 then begin
+        cache.keys <- Array.make initial_size trm;
+        cache.values <- Array.make initial_size quoted
+      end else begin
+        if cache.adds >= 2 * size && size < max_size then
+          resize cache trm quoted;
+        cache.adds <- cache.adds + 1;
+        store cache.keys cache.values hash trm quoted
+      end
+  end
 
   let quote_term_remember
       (add_constant : KerName.t -> 'a -> 'a)
@@ -488,91 +550,51 @@ struct
           Some (Term.it_mkLambda_or_LetIn body ctx)
         with e when CErrors.noncritical e -> None
     in
-    (* Kernel terms are hash-consed DAGs; quoting them as trees duplicates every
-       shared subterm. With the option [MetaRocq Quotation Sharing] on,
-       [quote_term] caches the quoted value of each kernel
-       subterm by physical equality, so a shared subterm that is still in the
-       cache when it is met again is not quoted again, and its quoted value is
-       shared. OCaml values are immutable, so sharing changes
-       no value. The cache is sound because a subterm is cached only if its
-       quoted value depends only on the subterm and, for [Evar] nodes, on
-       [sigma]: [env] mostly only gives de Bruijn
-       indices their meaning (the quoted syntax keeps the indices) and the
-       global lookups below do not depend on the local context. The exceptions
-       increment [env_dependent]: the universe instance and eta-expansion of a
-       template polymorphic inductive type or constructor applied to open
-       arguments, which depend on the types of their free variables, and
-       fixpoint types reduced with [MetaRocq Quote Reduce Fix Types], which
-       can unfold let-bound variables. A subterm during whose quotation
-       [env_dependent] changed is not cached, and neither are the subterms
-       around it; a hit never changes it, since only subterms that did not
-       change it are cached. Quoting an
-       [Evar] under an empty evar map raises, so every value computed under an
-       empty evar map is evar-free and holds under any empty evar map; under a
-       non-empty one the cache is bypassed. A hit skips the
-       [add_constant]/[add_inductive] calls of the subterm, which its miss made
-       on this same closure; so a caller whose callbacks count occurrences
-       sees fewer calls than without the cache.
+    (* With the option [MetaRocq Quotation Sharing] on, [quote_term] caches
+       the quoted value of each kernel subterm by physical equality (see
+       [QuoteCache]). Kernel terms are hash-consed DAGs, and quoting them as
+       trees duplicates every shared subterm: with the cache, a shared
+       subterm that is still in the cache when it is met again is not quoted
+       again, and its quoted value is shared. OCaml values are immutable, so
+       sharing changes no value.
 
-       [quote_term_remember] reads the option [MetaRocq Quotation Sharing] once,
-       when it makes its closures, so the option has one value for all the
-       quotations through these closures.
+       A subterm is cached only if its quoted value depends only on the
+       subterm and on [sigma]. [env] mostly only gives de Bruijn indices their
+       meaning (the quoted syntax keeps the indices), and the global lookups
+       do not depend on the local context. The exceptions increment
+       [env_dependent]: the universe instance and eta-expansion of a template
+       polymorphic inductive type or constructor applied to open arguments,
+       which depend on the types of their free variables, and fixpoint types
+       reduced with [MetaRocq Quote Reduce Fix Types], which can unfold
+       let-bound variables. A subterm during whose quotation [env_dependent]
+       changes is not cached, nor are the subterms around it. A hit does not
+       change it, since only subterms that did not change it are cached.
 
-       The cache is direct-mapped: a slot holds one subterm and a collision
-       evicts it, so a lookup is one probe whatever the hash quality. (In one
-       short profile of an earlier version with a chained table, most samples
-       were in bucket scans.) A miss computes the hash once, before it quotes
-       the subterm, and the slot is taken from the hash when the entry is
-       stored, because quoting the subterm can resize the table. The arrays
-       start filled with the first entry, which is a valid entry in every
-       slot, and double up to [max_quote_cache_size] as entries are added. *)
-    let cache_keys = ref [||] and cache_values = ref [||] and cache_adds = ref 0 in
-    let cache_slot keys hash = hash land (Array.length keys - 1) in
-    let cache_find hash trm =
-      let keys = !cache_keys in
-      if Array.length keys = 0 then None
-      else
-        let slot = cache_slot keys hash in
-        if Array.unsafe_get keys slot == trm then Some (Array.unsafe_get !cache_values slot)
-        else None
-    in
-    let cache_store keys values hash trm quoted =
-      let slot = cache_slot keys hash in
-      Array.unsafe_set keys slot trm;
-      Array.unsafe_set values slot quoted
-    in
-    let cache_add hash trm quoted =
-      let size = Array.length !cache_keys in
-      if size = 0 then begin
-        cache_keys := Array.make initial_quote_cache_size trm;
-        cache_values := Array.make initial_quote_cache_size quoted
-      end else begin
-        if !cache_adds >= 2 * size && size < max_quote_cache_size then begin
-          let keys = Array.make (2 * size) trm and values = Array.make (2 * size) quoted in
-          let old_values = !cache_values in
-          Array.iteri (fun slot key ->
-              cache_store keys values (bounded_constr_hash 4 key) key (Array.unsafe_get old_values slot))
-            !cache_keys;
-          cache_keys := keys;
-          cache_values := values;
-          cache_adds := 0
-        end;
-        incr cache_adds;
-        cache_store !cache_keys !cache_values hash trm quoted
-      end
-    in
+       [sigma] only matters for [Evar] nodes. Quoting an [Evar] under an
+       empty evar map raises, so every value computed under an empty evar map
+       is evar-free and holds under any empty evar map; under a non-empty one
+       the cache is bypassed.
+
+       A hit skips the [add_constant]/[add_inductive] calls of the subterm,
+       which its miss made on this same closure; so a caller whose callbacks
+       count occurrences sees fewer calls than without the cache.
+
+       [quote_term_remember] reads the option [MetaRocq Quotation Sharing]
+       once, when it makes its closures, so the option has one value for all
+       the quotations through these closures. *)
+    let cache = QuoteCache.create () in
     let use_cache = quote_sharing () in
     let rec quote_term (acc : 'a) env sigma trm =
       if not use_cache || not (Evd.is_empty sigma) then
         quote_term_uncached acc env sigma trm
       else
-        let hash = bounded_constr_hash 4 trm in
-        match cache_find hash trm with
+        let hash = QuoteCache.hash trm in
+        match QuoteCache.find cache hash trm with
         | Some quoted -> quoted, acc
         | None ->
           let before = !env_dependent in
           let quoted, acc = quote_term_uncached acc env sigma trm in
-          if !env_dependent = before then cache_add hash trm quoted;
+          if !env_dependent = before then QuoteCache.add cache hash trm quoted;
           quoted, acc
     and quote_term_uncached (acc : 'a) env sigma trm =
       let aux acc env trm =
