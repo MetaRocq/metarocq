@@ -322,22 +322,26 @@ Section CheckEnv.
 
   Definition abstract_env_ext_empty := @abstract_env_empty_ext _ X_impl abstract_env_empty.
 
-  Program Fixpoint check_fresh id env :
-    EnvCheck X_env_ext_type (∥ fresh_global id env ∥) :=
-    match env with
-    | [] => ret (sq (Forall_nil _))
-    | g :: env =>
-      p <- check_fresh id env;;
-      match eq_constant id g.1 with
-      | true => EnvError X_env_ext_type abstract_env_ext_empty (AlreadyDeclared (string_of_kername id))
-      | false => ret _
-      end
+  (** Freshness of [id] in [decls], decided by a lookup in an environment
+      [X_ext] whose declarations are [decls]: for the optimized environments
+      (of [PCUICWfEnvImpl]), a lookup in a map of the declarations, logarithmic
+      in their number, rather than a comparison of [id] with each of them.
+      [check_wf_decls] checks the freshness of each declaration, so this makes
+      the check of an environment of [n] declarations take [O(n log n)]
+      kername comparisons rather than [O(n²)]. *)
+  Program Definition check_fresh id decls X_ext
+    (HX : forall Σ : global_env_ext, Σ ∼_ext X_ext -> Σ.(declarations) = decls) :
+    EnvCheck X_env_ext_type (∥ fresh_global id decls ∥) :=
+    match abstract_env_lookup X_ext id with
+    | None => ret _
+    | Some _ => EnvError X_env_ext_type abstract_env_ext_empty (AlreadyDeclared (string_of_kername id))
     end.
   Next Obligation.
-    sq. constructor; tas. simpl.
-    change (false = eqb id k) in Heq_anonymous.
-    destruct (eqb_spec id k); [discriminate|].
-    easy.
+    destruct (abstract_env_ext_exists X_ext) as [[Σ hΣ]]. sq.
+    rewrite -(HX _ hΣ). apply fresh_global_iff_not_In.
+    move/in_map_iff => [[kn d] [/= eq hin]]. subst kn.
+    move/(abstract_env_lookup_correct X_ext id d hΣ): hin.
+    now rewrite -Heq_anonymous.
   Qed.
 
   Section UniverseChecks.
@@ -2307,9 +2311,12 @@ End monad_Alli_nth_forall.
       ret (exist (proj1_sig X) _)
     | d :: decls => fun normalization_in =>
       '(exist X wf_) <- @check_wf_decls univs retro decls _ ;;
-      isfresh <- check_fresh d.1 decls ;;
       let udecl := ulvls_decl_of_decl d.2 in
       X' <- make_abstract_env_ext X d.1 udecl ;;
+      (* The freshness check looks [d.1] up in [X'], whose declarations are
+         [decls]: building another extension of [X] only for it would cost
+         an extension of its universe graph. *)
+      isfresh <- check_fresh d.1 decls (proj1_sig X') _ ;;
       @check_wf_decl X (proj1_sig X') _ d.1 d.2 (proj2_sig X') ;;
       ret (exist (abstract_env_add_decl X d.1 d.2 _) _)
     end.
@@ -2322,6 +2329,11 @@ End monad_Alli_nth_forall.
     eassumption.
   Qed.
   Obligation Tactic := Tactics.program_simpl.
+
+  Next Obligation.
+    destruct H0 as [_ hX']. change (declarations Σ.1 = decls).
+    now rewrite (wf_ _ (hX' _ H)).
+  Qed.
 
   Next Obligation.
     unshelve eapply normalization_in; try ((idtac + unshelve econstructor); eassumption).
