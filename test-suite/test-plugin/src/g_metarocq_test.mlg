@@ -192,6 +192,42 @@ let test_quote_telescopes () =
     "MetaRocq Test Quotation Telescopes: of the %d levels of each telescope, hits: %s."
     telescope_depth summary))
 
+(* The quoted universe instance of a template polymorphic inductive type
+   depends on the types of the free variables of its arguments, so the cache
+   must not share it between local contexts. [list (Rel 1)] is one physical
+   subterm of [fun A : Set => list A] and [fun B : Type@{Set+1} => list B],
+   whose instances are [Set] and [Set+1]. Quoting both through one cache must
+   give their fresh quotations. *)
+let test_quote_template () =
+  let env, sigma = empty_evar_map () in
+  let list_ind = match Rocqlib.lib_ref "core.list.type" with
+    | Names.GlobRef.IndRef ind -> Constr.UnsafeMonomorphic.mkInd ind
+    | _ -> fail "MetaRocq Test Quotation Template: core.list.type is not an inductive type."
+  in
+  let body = Constr.mkApp (list_ind, [| Constr.mkRel 1 |]) in
+  let lam name dom =
+    Constr.mkLambda (Context.annotR (Names.Name.mk_name (Names.Id.of_string name)), dom, body)
+  in
+  let in_set = lam "A" Constr.mkSet in
+  let in_type = lam "B" (Constr.mkType Univ.Universe.type1) in
+  let new_cache () = fst (Q.quote_term_remember (fun _ () -> ()) (fun _ _ () -> ())) in
+  let quote cache trm = fst (cache () env sigma trm) in
+  let quoted_body q = match Constr.kind q with
+    | Constr.App (_, args) -> args.(Array.length args - 1)
+    | _ -> fail "MetaRocq Test Quotation Template: expected a quoted abstraction."
+  in
+  let fresh_set = quote (new_cache ()) in_set in
+  let fresh_type = quote (new_cache ()) in_type in
+  if Constr.equal (quoted_body fresh_set) (quoted_body fresh_type) then
+    fail "MetaRocq Test Quotation Template: the fresh quotations of [list A] under [A : Set] and [A : Type@{Set+1}] are equal, so this test checks nothing.";
+  let shared = new_cache () in
+  let cached_set = quote shared in_set in
+  let cached_type = quote shared in_type in
+  if not (Constr.equal cached_set fresh_set && Constr.equal cached_type fresh_type) then
+    fail "MetaRocq Test Quotation Template: a quotation through the cache differs from a fresh quotation; the universe instance of a template polymorphic inductive type was shared between local contexts.";
+  Feedback.msg_notice (Pp.str
+    "MetaRocq Test Quotation Template: the instances of [list A] under [A : Set] and [A : Type@{Set+1}] are not shared.")
+
 }
 
 VERNAC COMMAND EXTEND MetaRocq_Test_Quotation_Sharing CLASSIFIED AS QUERY
@@ -204,4 +240,8 @@ END
 
 VERNAC COMMAND EXTEND MetaRocq_Test_Quotation_Telescopes CLASSIFIED AS QUERY
 | [ "MetaRocq" "Test" "Quotation" "Telescopes" ] -> { test_quote_telescopes () }
+END
+
+VERNAC COMMAND EXTEND MetaRocq_Test_Quotation_Template CLASSIFIED AS QUERY
+| [ "MetaRocq" "Test" "Quotation" "Template" ] -> { test_quote_template () }
 END

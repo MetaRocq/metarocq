@@ -409,12 +409,21 @@ struct
   let quote_term_remember
       (add_constant : KerName.t -> 'a -> 'a)
       (add_inductive : Names.inductive -> Declarations.mutual_inductive_body -> 'a -> 'a) =
+    (* Incremented each time the quoted value of a subterm may depend on
+       [env] (see the cache below): when the types of open arguments of
+       a template polymorphic inductive type or constructor are inferred, and
+       when the types of fixpoints are reduced. *)
+    let env_dependent = ref 0 in
+    let mark_env_dependent_if_open args =
+      if not (List.for_all Vars.closed0 args) then incr env_dependent
+    in
     (* The universe instance of an inductive type or constructor of [mib]
        applied to [args]. *)
     let quote_ind_instance env sigma mib pu args =
       match mib.Declarations.mind_template with
       | None -> Q.quote_univ_instance pu
       | Some templ ->
+        mark_env_dependent_if_open args;
         Q.quote_universe_instance (template_instance (snd env) sigma templ mib args)
     in
     let quote_ind acc env sigma mind pu args =
@@ -465,7 +474,9 @@ struct
         | Some ntempl ->
         if Array.length args < ntempl || missing <= 0
         then None
-        else try
+        else
+        let () = mark_env_dependent_if_open (Array.to_list args) in
+        try
           let app = Constr.mkApp (f, args) in
           let ty = Retyping.get_type_of ~lax:true (snd env) sigma (EConstr.of_constr app) in
           let ctx, _ =
@@ -483,10 +494,19 @@ struct
        subterm by physical equality, so a shared subterm that is still in the
        cache when it is met again is not quoted again, and its quoted value is
        shared. OCaml values are immutable, so sharing changes
-       no value. The cache is sound because the quoted value depends only on
-       the subterm and, for [Evar] nodes, on [sigma]: [env] only gives de Bruijn
+       no value. The cache is sound because a subterm is cached only if its
+       quoted value depends only on the subterm and, for [Evar] nodes, on
+       [sigma]: [env] mostly only gives de Bruijn
        indices their meaning (the quoted syntax keeps the indices) and the
-       global lookups below do not depend on the local context. Quoting an
+       global lookups below do not depend on the local context. The exceptions
+       increment [env_dependent]: the universe instance and eta-expansion of a
+       template polymorphic inductive type or constructor applied to open
+       arguments, which depend on the types of their free variables, and
+       fixpoint types reduced with [MetaRocq Quote Reduce Fix Types], which
+       can unfold let-bound variables. A subterm during whose quotation
+       [env_dependent] changed is not cached, and neither are the subterms
+       around it; a hit never changes it, since only subterms that did not
+       change it are cached. Quoting an
        [Evar] under an empty evar map raises, so every value computed under an
        empty evar map is evar-free and holds under any empty evar map; under a
        non-empty one the cache is bypassed. A hit skips the
@@ -550,8 +570,9 @@ struct
         match cache_find hash trm with
         | Some quoted -> quoted, acc
         | None ->
+          let before = !env_dependent in
           let quoted, acc = quote_term_uncached acc env sigma trm in
-          cache_add hash trm quoted;
+          if !env_dependent = before then cache_add hash trm quoted;
           quoted, acc
     and quote_term_uncached (acc : 'a) env sigma trm =
       let aux acc env trm =
@@ -664,17 +685,19 @@ struct
       ((b',(ns',ts',ds')), acc)
     and quote_fixpoint acc env sigma ((a,b),(ns,ts,ds)) =
       let ts =
-        if reduce_fix_types_opt () then
+        if reduce_fix_types_opt () then begin
+          incr env_dependent;
           Array.map2 (reduce_fix_type (snd env) sigma) a ts
-        else ts in
+        end else ts in
       let a' = Array.map Q.quote_int a in
       let (b',decl'),acc = quote_recdecl acc env sigma b (ns,ts,ds) in
       (Q.mkFix ((a',b'),decl'), acc)
     and quote_cofixpoint acc env sigma (a,(ns, ts, ds)) =
       let ts =
-        if reduce_fix_types_opt () then
+        if reduce_fix_types_opt () then begin
+          incr env_dependent;
           Array.map (reduce_cofix_type (snd env) sigma) ts
-        else ts in
+        end else ts in
       let arities = cofixpoint_arities ts in
       let qarities = Array.map Q.quote_int arities in
       let (a',decl'),acc = quote_recdecl acc env sigma a (ns,ts,ds) in

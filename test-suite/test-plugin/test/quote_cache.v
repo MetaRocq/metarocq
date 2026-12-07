@@ -21,6 +21,10 @@ MetaRocq Test Quotation Cache.
    share one cache slot. *)
 MetaRocq Test Quotation Telescopes.
 
+(* The universe instance of a template polymorphic inductive type depends on
+   the local context, so it is not shared between contexts. *)
+MetaRocq Test Quotation Template.
+
 (* With the option off, the quoter keeps no cache, so
    [MetaRocq Test Quotation Sharing] quotes its repeated leaf twice. The
    command fails at the second quotation of the leaf, before the unshared
