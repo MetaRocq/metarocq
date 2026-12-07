@@ -1,4 +1,5 @@
 From Stdlib Require Import Strings.Byte NArith Eqdep_dec.
+From Stdlib Require List.
 From MetaRocq.Utils Require Import ReflectEq ByteCompare.
 From Equations Require Import Equations.
 
@@ -44,14 +45,40 @@ From MetaRocq Require Import MRCompare.
 
 Definition lt x y := compare x y = Lt.
 
+(* [compare] (a table, ByteCompare.v) agrees with the comparison of the numbers of the
+   bytes on the 65536 pairs of bytes, which the VM checks in one computation, where a proof
+   by cases on [x] and [y] would have 65536 cases. *)
+Definition all_bytes : list byte :=
+  List.map (fun n => match Byte.of_N (N.of_nat n) with Some b => b | None => x00 end)
+    (List.seq 0 256).
+
+Lemma all_bytes_complete b : List.In b all_bytes.
+Proof.
+  assert (H : List.existsb (Byte.eqb b) all_bytes = true)
+    by (destruct b; vm_compute; reflexivity).
+  apply List.existsb_exists in H as [b' [Hin Heq]].
+  apply byte_dec_bl in Heq. now subst.
+Qed.
+
+Local Definition comparison_eqb (c c' : comparison) :=
+  match c, c' with Eq, Eq | Lt, Lt | Gt, Gt => true | _, _ => false end.
+
+Local Lemma comparison_eqb_eq c c' : comparison_eqb c c' = true -> c = c'.
+Proof. destruct c, c'; easy. Qed.
+
+Local Lemma compare_table :
+  List.forallb (fun x => List.forallb (fun y =>
+    comparison_eqb (compare x y) (N.compare (Byte.to_N x) (Byte.to_N y))) all_bytes)
+    all_bytes = true.
+Proof. vm_compute. reflexivity. Qed.
+
 Lemma compare_equiv x y : compare x y = N.compare (Byte.to_N x) (Byte.to_N y).
 Proof.
-  reflexivity.
+  pose proof compare_table as H.
+  rewrite List.forallb_forall in H. specialize (H x (all_bytes_complete x)).
+  rewrite List.forallb_forall in H. specialize (H y (all_bytes_complete y)).
+  now apply comparison_eqb_eq.
 Qed.
-(*
-Proof.
-  destruct x; abstract (destruct y; exact eq_refl).
-Qed. *)
 
 Lemma compare_opp x y : compare x y = CompOpp (compare y x).
 Proof.
@@ -99,11 +126,7 @@ Proof.
 Qed.
 
 Definition eqb_compare x y : eqb x y = match compare x y with Eq => true | _ => false end.
-Proof.
-  unfold eqb.
-  apply N.eqb_compare.
-  (* destruct x; cbn; abstract (destruct y; cbn; exact eq_refl). *)
-Qed.
+Proof. reflexivity. Qed.
 
 Global Program Instance byte_reflect_eq : ReflectEq byte :=
   {| ReflectEq.eqb := eqb |}.
