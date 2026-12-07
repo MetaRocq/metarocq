@@ -209,7 +209,10 @@ Record LoopClauses {cls loop_cls m loop} := mkLoopClauses
 Arguments LoopClauses : clear implicits.
 
 Inductive result (V U : LevelSet.t) (cls : clauses) (m : model) :=
-  | Loop (v : premises) (hincl : LevelSet.Subset (levels v) (clauses_levels cls)) (islooping : loop_on_univ cls v)
+  (* The looping premises are computed on demand: deciders that only need to know that
+     there is a loop, such as [check_entailsb], do not build them. *)
+  | Loop (v : unit -> premises) (hincl : LevelSet.Subset (levels (v tt)) (clauses_levels cls))
+    (islooping : loop_on_univ cls (v tt))
   | Model (w : LevelSet.t) (m : valid_model V w m cls) (prf : U ⊂_lset w).
 Arguments Loop {V U cls m}.
 Arguments Model {V U cls m}.
@@ -904,7 +907,7 @@ Equations? loop (V : LevelSet.t) (U : LevelSet.t) (A : Type)
     with inspect (check_models (cands U) (U, m)) :=
     | exist None eqm => Model U {| model_model := m |} _
     | exist (Some (W, m')) eqm with inspect (LevelSet.equal W V) := {
-      | exist true eq := Loop (of_level_map minit
+      | exist true eq := Loop (fun _ => of_level_map minit
         (check_model_defined_init_map_cands hc prf eqm)) _ _
       (* Loop, with |W| < |V|, on the clauses with conclusion in W and a
          premise in W: the other clauses with conclusion in W are valid, as
@@ -920,7 +923,7 @@ Equations? loop (V : LevelSet.t) (U : LevelSet.t) (A : Type)
             with inspect (check_models cW (W, mwc.(model_model))) :=
           { | exist None eqm' => Model (LevelSet.union W Wc) {| model_model := mwc.(model_model) |} _
             | exist (Some (Wcls, mcls)) eqm' with inspect (LevelSet.equal Wcls V) := {
-              | exist true _ := Loop (of_level_map minit
+              | exist true _ := Loop (fun _ => of_level_map minit
                 (check_model_defined_init_map_cands hc prf eqm)) _ _
               | exist false neq'
                 with loop V (LevelSet.union W Wcls) A abs a cands minit mcls hc _

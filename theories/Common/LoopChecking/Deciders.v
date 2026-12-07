@@ -80,7 +80,7 @@ Definition valuation := LevelMap.t nat.
 
 Equations? infer_model (cls : clauses) : model + premises :=
 infer_model cls with loop_from (clauses_levels cls) cls (init_model cls) _ :=
-  | Loop v _ _ => inr v
+  | Loop v _ _ => inr (v tt)
   | Model w vm heq => inl vm.(model_model).
 Proof. exact (conj (fun l h => h) (init_model_only_model_of cls)). Qed.
 
@@ -269,7 +269,9 @@ Next Obligation.
 Qed.
 
 Variant check_result {cls} :=
-  | IsLooping (v : premises) (hincl : NES.levels v ⊂_lset clauses_levels cls) (islooping : loop_on_univ cls v)
+  (* The looping premises are computed on demand, see [PartialLoopChecking.result] *)
+  | IsLooping (v : unit -> premises) (hincl : NES.levels (v tt) ⊂_lset clauses_levels cls)
+    (islooping : loop_on_univ cls (v tt))
   | Invalid (m : model)
   | Valid.
 Arguments check_result : clear implicits.
@@ -327,14 +329,14 @@ Qed.
 
 
 Lemma check_entails_entails_looping {cls cl v vcls isl} :
-  check_entails cls cl = IsLooping v vcls isl -> cls ⊢a v → succ_prems v.
+  check_entails cls cl = IsLooping v vcls isl -> cls ⊢a v tt → succ_prems (v tt).
 Proof.
   funelim (check_entails cls cl) => //.
 Qed.
 
 Lemma check_looping {cls cl v vcls isl} :
   check_entails cls cl = IsLooping v vcls isl ->
-  ~ (exists m, defined_model_of (levels v) m /\ is_model m cls).
+  ~ (exists m, defined_model_of (levels (v tt)) m /\ is_model m cls).
 Proof.
   move/check_entails_entails_looping.
   intros loop [m' [en clssem]].
@@ -348,7 +350,7 @@ Qed.
 Lemma check_valid_looping {cls cl m v vcls isl} :
   is_model m cls ->
   check_entails cls cl = IsLooping v vcls isl ->
-  defined_model_of (levels v) m -> False.
+  defined_model_of (levels (v tt)) m -> False.
 Proof.
   move=> ism.
   move/check_looping => ex hdef. apply ex.
@@ -1149,7 +1151,7 @@ Module CorrectModel.
     : result V (Clauses.union cls cls') :=
   infer_extension_correct m enabled hincl hs cls' hs' hdeclz hdecla hdeclp
     cands hc with infer_extension m hincl hs cls' hs' cands hc :=
-    | Loop u vcls isl => inr {| loop_univ := u; loop_on_univ := isl |}
+    | Loop u vcls isl => inr {| loop_univ := u tt; loop_on_univ := isl |}
     | Model w m' _ =>
       inl {|
         initial_model := m.(model_model);
