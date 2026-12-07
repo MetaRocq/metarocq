@@ -83,6 +83,15 @@ When this option is off, quoting builds a new quoted node for each kernel node
 it visits.
 It is off by default.
 
+`Set / Unset MetaRocq Quotation Sharing Strings`. When this option is on,
+names are quoted once and shared: strings and identifiers, names and binder
+annotations, directory and module paths, kernel names and universe levels are
+quoted through tables that keep all their entries, so equal names give one
+shared quoted value, in all quotations, whatever the option
+`MetaRocq Quotation Sharing`. When it is off, each occurrence of a name is
+quoted again.
+It is on by default.
+
 
 
 ## Contribution guidelines

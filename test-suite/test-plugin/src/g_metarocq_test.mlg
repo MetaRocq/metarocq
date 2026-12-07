@@ -228,6 +228,92 @@ let test_quote_template () =
   Feedback.msg_notice (Pp.str
     "MetaRocq Test Quotation Template: the instances of [list A] under [A : Set] and [A : Type@{Set+1}] are not shared.")
 
+(* Names are quoted through tables that keep all their entries (see
+   [Quoter.NameTable]): with the option [MetaRocq Quotation Sharing Strings]
+   on (the default), quoting two equal names gives physically equal values,
+   in both quoters. Each name is built twice from fresh strings, so the two
+   copies are equal but not physically equal. With the option off, the two
+   quotations are different values. *)
+module A = Metarocq_template_plugin.Ast_quoter
+
+let fresh s = Names.Id.of_string (Printf.sprintf "%s" s)
+let make_dirpath () = Names.DirPath.make [fresh "Names"; fresh "QuoteSharing"]
+let make_modpath () =
+  Names.ModPath.MPdot (Names.ModPath.MPfile (make_dirpath ()), Names.Label.of_id (fresh "M"))
+let make_kn () = Names.KerName.make (make_modpath ()) (Names.Label.of_id (fresh "c"))
+let make_name () = Names.Name.mk_name (fresh "x")
+let make_aname () = Context.make_annot (make_name ()) Sorts.Relevant
+let make_var_level () = Univ.Level.var 3
+let make_global_level () =
+  Univ.Level.make (Univ.UGlobal.make (make_dirpath ()) (Printf.sprintf "%s" "") 7)
+
+(* [check sharing what quote make] quotes two copies of a name made by
+   [make], and checks that the quotations are physically equal iff
+   [sharing]. *)
+let check_name sharing quoter what quote make =
+  let q1 = quote (make ()) and q2 = quote (make ()) in
+  if sharing && not (q1 == q2) then
+    fail (Printf.sprintf "MetaRocq Test Quotation Names: with sharing on, the %s quoter quoted two equal %s to values that are not physically equal." quoter what);
+  if not sharing && q1 == q2 then
+    fail (Printf.sprintf "MetaRocq Test Quotation Names: with sharing off, the %s quoter quoted two equal %s to the same value." quoter what)
+
+(* [forall x : c, forall x : c, Set], whose two occurrences of the constant
+   [c] and two binder annotations are distinct kernel values, so the cache of
+   subterms does not share them. *)
+let names_term () =
+  let c () = Constr.UnsafeMonomorphic.mkConst (Names.Constant.make1 (make_kn ())) in
+  Constr.mkProd (make_aname (), c (), Constr.mkProd (make_aname (), c (), Constr.mkSet))
+
+let test_quote_names () =
+  let sharing = Template_rocq.Quoter.quote_sharing_strings () in
+  let env, sigma = empty_evar_map () in
+  let check_constr what quote make = check_name sharing "constr" what quote make in
+  check_constr "identifiers" Q.quote_ident (fun () -> fresh "x");
+  check_constr "directory paths" Q.quote_dirpath make_dirpath;
+  check_constr "module paths" Q.quote_modpath make_modpath;
+  check_constr "kernel names" Q.quote_kn make_kn;
+  check_constr "names" Q.quote_name make_name;
+  check_constr "binder annotations" Q.quote_aname make_aname;
+  check_constr "universe variables" Q.quote_level make_var_level;
+  check_constr "global universe levels" Q.quote_level make_global_level;
+  let check_ast what quote make = check_name sharing "extractable" what quote make in
+  check_ast "identifiers" A.quote_ident (fun () -> fresh "x");
+  check_ast "directory paths" A.quote_dirpath make_dirpath;
+  check_ast "module paths" A.quote_modpath make_modpath;
+  check_ast "kernel names" A.quote_kn make_kn;
+  check_ast "names" A.quote_name make_name;
+  check_ast "binder annotations" A.quote_aname make_aname;
+  check_ast "universe variables" A.quote_level make_var_level;
+  check_ast "global universe levels" A.quote_level make_global_level;
+  (* Through the quotation of terms *)
+  let quote_constr = fst (Q.quote_term_remember (fun _ () -> ()) (fun _ _ () -> ())) in
+  let quote_ast = fst (A.quote_term_remember (fun _ () -> ()) (fun _ _ () -> ())) in
+  let same what x y =
+    if sharing && not (x == y) then
+      fail (Printf.sprintf "MetaRocq Test Quotation Names: with sharing on, the quotation of a term did not share its %s." what)
+  in
+  let quoted_args q = match Constr.kind q with
+    | Constr.App (_, args) -> args
+    | _ -> fail "MetaRocq Test Quotation Names: expected an application in a quoted term."
+  in
+  let q = fst (quote_constr () env sigma (names_term ())) in
+  let outer = quoted_args q in
+  let inner = quoted_args outer.(2) in
+  same "binder names (constr quoter)" outer.(0) inner.(0);
+  same "kernel names (constr quoter)"
+    (quoted_args outer.(1)).(0) (quoted_args inner.(1)).(0);
+  let open Metarocq_template_plugin.Ast0 in
+  begin match fst (quote_ast () env sigma (names_term ())) with
+  | Coq_tProd (na1, Coq_tConst (kn1, _), Coq_tProd (na2, Coq_tConst (kn2, _), _)) ->
+    same "binder names (extractable quoter)" na1 na2;
+    same "kernel names (extractable quoter)" kn1 kn2
+  | _ -> fail "MetaRocq Test Quotation Names: unexpected quotation by the extractable quoter."
+  end;
+  Feedback.msg_notice (Pp.str (Printf.sprintf
+    "MetaRocq Test Quotation Names: with sharing %s, equal names are quoted to %s values by both quoters."
+    (if sharing then "on" else "off")
+    (if sharing then "physically equal" else "distinct")))
+
 }
 
 VERNAC COMMAND EXTEND MetaRocq_Test_Quotation_Sharing CLASSIFIED AS QUERY
@@ -244,4 +330,8 @@ END
 
 VERNAC COMMAND EXTEND MetaRocq_Test_Quotation_Template CLASSIFIED AS QUERY
 | [ "MetaRocq" "Test" "Quotation" "Template" ] -> { test_quote_template () }
+END
+
+VERNAC COMMAND EXTEND MetaRocq_Test_Quotation_Names CLASSIFIED AS QUERY
+| [ "MetaRocq" "Test" "Quotation" "Names" ] -> { test_quote_names () }
 END

@@ -13,13 +13,12 @@ let cast_prop = ref (false)
 (* whether Set Template Cast Propositions is on, as needed for erasure in Certicoq *)
 let is_cast_prop () = !cast_prop
 
-(* Whether [quote_term_remember] caches the quoted values of subterms.
-   The template plugin and the extractable plugin each compile a copy of this
-   file. The copy that loads first declares the option and the other copy
-   reads the same option, so one Set or Unset applies to both copies. *)
-let quote_sharing =
+(* The boolean option [key], with default [value]. The template plugin and
+   the extractable plugin each compile a copy of this file. The copy that
+   loads first declares the option and the other copy reads the same option,
+   so one Set or Unset applies to both copies. *)
+let bool_option key value =
   let open Goptions in
-  let key = ["MetaRocq"; "Quotation"; "Sharing"] in
   match get_option_value key with
   | Some get -> fun () ->
       begin match get () with
@@ -27,7 +26,54 @@ let quote_sharing =
       | _ -> assert false
       end
   | None ->
-    match declare_bool_option_and_ref ~key ~value:false () with { get } -> get
+    match declare_bool_option_and_ref ~key ~value () with { get } -> get
+
+(* Whether [quote_term_remember] caches the quoted values of subterms. *)
+let quote_sharing = bool_option ["MetaRocq"; "Quotation"; "Sharing"] false
+
+(* Whether the quoters share the quoted values of names ([NameTable]). *)
+let quote_sharing_strings =
+  bool_option ["MetaRocq"; "Quotation"; "Sharing"; "Strings"] true
+
+(* Tables of quoted names, for the quoters: with the option
+   [MetaRocq Quotation Sharing Strings] on (the default),
+   [share table quote x] quotes each name [x] once and returns the same
+   quoted value for all the names equal to [x], so equal names are quoted to
+   physically equal values. Unlike the cache of subterms ([QuoteCache]
+   below), a table keeps all its entries: while the option is on, a name is
+   never quoted twice. The tables are global, so they also share the names
+   of different quotations. With the option off, they are neither read nor
+   filled. *)
+module NameTable (H : Hashtbl.HashedType) : sig
+  type 'v t
+  val create : unit -> 'v t
+  val share : 'v t -> (H.t -> 'v) -> H.t -> 'v
+end = struct
+  module T = Hashtbl.Make (H)
+  type 'v t = 'v T.t
+  let create () = T.create 1024
+  let share table quote x =
+    if not (quote_sharing_strings ()) then quote x
+    else match T.find_opt table x with
+      | Some v -> v
+      | None -> let v = quote x in T.add table x v; v
+end
+
+module StringTable = NameTable (struct
+    type t = string
+    let equal = String.equal
+    let hash = Hashtbl.hash
+  end)
+module NameTbl = NameTable (Names.Name)
+module AnameTable = NameTable (struct
+    type t = Names.Name.t Constr.binder_annot
+    let equal = Context.eq_annot Names.Name.equal Sorts.relevance_equal
+    let hash = Context.hash_annot Names.Name.hash
+  end)
+module DirPathTable = NameTable (Names.DirPath)
+module ModPathTable = NameTable (Names.ModPath)
+module KerNameTable = NameTable (Names.KerName)
+module LevelTable = NameTable (Univ.Level)
 
 let metarocq_cat = match CWarnings.get_category "metarocq" with
   | There c -> c

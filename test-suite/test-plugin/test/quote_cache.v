@@ -31,3 +31,17 @@ MetaRocq Test Quotation Template.
    quotation can allocate much. *)
 Unset MetaRocq Quotation Sharing.
 Fail MetaRocq Test Quotation Sharing.
+
+(* With the option [MetaRocq Quotation Sharing Strings] on, which is its
+   default, equal names are quoted once and shared, by the constr quoter and
+   by the extractable one, also when the kernel terms around them are not
+   shared, and whatever the option [MetaRocq Quotation Sharing]. *)
+MetaRocq Test Quotation Names.
+Set MetaRocq Quotation Sharing.
+MetaRocq Test Quotation Names.
+
+(* With the option off, names are quoted again at each occurrence. *)
+Unset MetaRocq Quotation Sharing Strings.
+MetaRocq Test Quotation Names.
+Set MetaRocq Quotation Sharing Strings.
+Unset MetaRocq Quotation Sharing.

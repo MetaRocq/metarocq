@@ -149,8 +149,6 @@ struct
 
   let quote_char c = (Lazy.force chars).(int_of_char c)
 
-  let string_hash = Hashtbl.create 420
-
   let to_string s =
     let len = String.length s in
     let rec go from acc =
@@ -161,11 +159,12 @@ struct
     in
     go (len - 1) (Lazy.force tBsEmptyString)
 
-  let quote_string s =
-    try Hashtbl.find string_hash s
-    with Not_found ->
-      let term = to_string s in
-      Hashtbl.add string_hash s term; term
+  (* With the option [MetaRocq Quotation Sharing Strings] on (the default),
+     names are quoted once and shared (see [Quoter.NameTable]): strings and
+     identifiers, names and binder annotations, directory and module paths,
+     kernel names and universe levels. *)
+  let string_table = StringTable.create ()
+  let quote_string s = StringTable.share string_table to_string s
 
   let quote_ident i =
     let s = Id.to_string i in
@@ -177,18 +176,21 @@ struct
     | Sorts.Irrelevant -> Lazy.force tIrrelevant
     | Sorts.RelevanceVar _ -> Lazy.force tRelevant (* TODO *)
 
+  let name_table = NameTbl.create ()
   let quote_name n =
-    match n with
-      Names.Name id -> constr_mkApp (nNamed, [| quote_ident id |])
-    | Names.Anonymous -> Lazy.force nAnon
+    NameTbl.share name_table (fun n ->
+      match n with
+        Names.Name id -> constr_mkApp (nNamed, [| quote_ident id |])
+      | Names.Anonymous -> Lazy.force nAnon)
+      n
 
+  let aname_table = AnameTable.create ()
   let quote_aname ann_n =
-    let { Context.binder_name = n; Context.binder_relevance = relevance} = ann_n in
-    let r = quote_relevance relevance in
-    match n with
-    | Names.Anonymous -> Constr.mkApp (Lazy.force tmkBindAnn, [|Lazy.force tname; Lazy.force nAnon; r|])
-    | Names.Name id -> let nm = Constr.mkApp (Lazy.force nNamed, [| quote_ident id |]) in
-                       Constr.mkApp (Lazy.force tmkBindAnn, [| Lazy.force tname; nm; r|])
+    AnameTable.share aname_table (fun ann_n ->
+      let { Context.binder_name = n; Context.binder_relevance = relevance} = ann_n in
+      let r = quote_relevance relevance in
+      Constr.mkApp (Lazy.force tmkBindAnn, [| Lazy.force tname; quote_name n; r |]))
+      ann_n
 
   let quote_cast_kind k =
     match k with
@@ -211,14 +213,17 @@ struct
     constr_mkApp (tUGlobal_make,
       [| dp; quote_string process; Constr.mkInt (Uint63.of_int uid) |])
 
+  let level_table = LevelTable.create ()
   let quote_level l =
-    if Level.is_set l then Lazy.force lzero
-    else match Level.var_index l with
-         | Some x -> constr_mkApp (tLevelVar, [| quote_int x |])
-         | None ->
-           match Level.name l with
-           | Some g -> constr_mkApp (tLevel, [| quote_uglobal g |])
-           | None -> CErrors.anomaly (str "Unexpected universe level.")
+    LevelTable.share level_table (fun l ->
+      if Level.is_set l then Lazy.force lzero
+      else match Level.var_index l with
+        | Some x -> constr_mkApp (tLevelVar, [| quote_int x |])
+        | None ->
+          match Level.name l with
+          | Some g -> constr_mkApp (tLevel, [| quote_uglobal g |])
+          | None -> CErrors.anomaly (str "Unexpected universe level."))
+      l
 
   let ulvl_of_level l = constr_mkApp (tof_level, [| l |])
 
@@ -399,20 +404,28 @@ struct
       constr_mkApp (tBuild_projection_body, [| a ; b ; c |])) ps in
     to_coq_listl tprojection_body projs
 
+  let dirpath_table = DirPathTable.create ()
   let quote_dirpath dp =
-    let l = DirPath.repr dp in
-    to_coq_listl tident (List.map quote_ident l)
+    DirPathTable.share dirpath_table (fun dp ->
+      to_coq_listl tident (List.map quote_ident (DirPath.repr dp)))
+      dp
 
+  let modpath_table = ModPathTable.create ()
   let rec quote_modpath mp =
+    ModPathTable.share modpath_table quote_modpath_unshared mp
+  and quote_modpath_unshared mp =
     match mp with
     | MPfile dp -> constr_mkApp (tMPfile, [|quote_dirpath dp|])
     | MPbound mbid -> let (i, id, dp) = MBId.repr mbid in
       constr_mkApp (tMPbound, [|quote_dirpath dp ; quote_ident id; quote_int i|])
     | MPdot (mp, id) -> constr_mkApp (tMPdot, [|quote_modpath mp; quote_ident (Label.to_id id)|])
 
+  let kername_table = KerNameTable.create ()
   let quote_kn kn =
-    pairl tmodpath tident (quote_modpath (KerName.modpath kn))
-      (quote_ident (Label.to_id (KerName.label kn)))
+    KerNameTable.share kername_table (fun kn ->
+      pairl tmodpath tident (quote_modpath (KerName.modpath kn))
+        (quote_ident (Label.to_id (KerName.label kn))))
+      kn
 
   let quote_proj ind pars args =
     constr_mkApp (tmkProjection, [| ind; pars; args |])
