@@ -80,7 +80,7 @@ Definition valuation := LevelMap.t nat.
 
 Equations? infer_model (cls : clauses) : model + premises :=
 infer_model cls with loop_from (clauses_levels cls) cls (init_model cls) _ :=
-  | Loop v _ _ => inr v
+  | Loop v _ _ => inr (v tt)
   | Model w vm heq => inl vm.(model_model).
 Proof. exact (conj (fun l h => h) (init_model_only_model_of cls)). Qed.
 
@@ -269,7 +269,9 @@ Next Obligation.
 Qed.
 
 Variant check_result {cls} :=
-  | IsLooping (v : premises) (hincl : NES.levels v ⊂_lset clauses_levels cls) (islooping : loop_on_univ cls v)
+  (* The looping premises are computed on demand, see [PartialLoopChecking.result] *)
+  | IsLooping (v : unit -> premises) (hincl : NES.levels (v tt) ⊂_lset clauses_levels cls)
+    (islooping : loop_on_univ cls (v tt))
   | Invalid (m : model)
   | Valid.
 Arguments check_result : clear implicits.
@@ -327,14 +329,14 @@ Qed.
 
 
 Lemma check_entails_entails_looping {cls cl v vcls isl} :
-  check_entails cls cl = IsLooping v vcls isl -> cls ⊢a v → succ_prems v.
+  check_entails cls cl = IsLooping v vcls isl -> cls ⊢a v tt → succ_prems (v tt).
 Proof.
   funelim (check_entails cls cl) => //.
 Qed.
 
 Lemma check_looping {cls cl v vcls isl} :
   check_entails cls cl = IsLooping v vcls isl ->
-  ~ (exists m, defined_model_of (levels v) m /\ is_model m cls).
+  ~ (exists m, defined_model_of (levels (v tt)) m /\ is_model m cls).
 Proof.
   move/check_entails_entails_looping.
   intros loop [m' [en clssem]].
@@ -348,7 +350,7 @@ Qed.
 Lemma check_valid_looping {cls cl m v vcls isl} :
   is_model m cls ->
   check_entails cls cl = IsLooping v vcls isl ->
-  defined_model_of (levels v) m -> False.
+  defined_model_of (levels (v tt)) m -> False.
 Proof.
   move=> ism.
   move/check_looping => ex hdef. apply ex.
@@ -1124,13 +1126,18 @@ Module CorrectModel.
     - cbn in H. lsets.
   Qed.
 
+  (* The premises of the loop are computed on demand: deciders such as
+     [check_clause], for which a loop means that the clause is valid, never
+     use them. *)
   #[projections(primitive)]
   Record loop {cls} :=
-    { loop_univ : premises;
-      loop_incl : NES.levels loop_univ ⊂_lset clauses_levels cls;
-      loop_on_univ : cls ⊢a loop_univ → succ_prems loop_univ;
+    { loop_univ_thunk : unit -> premises;
+      loop_incl : NES.levels (loop_univ_thunk tt) ⊂_lset clauses_levels cls;
+      loop_on_univ : cls ⊢a loop_univ_thunk tt → succ_prems (loop_univ_thunk tt);
     }.
   Arguments loop : clear implicits.
+
+  Definition loop_univ {cls} (l : loop cls) : premises := loop_univ_thunk l tt.
 
   Definition result V cls := (t V cls + loop cls)%type.
 
@@ -1149,7 +1156,7 @@ Module CorrectModel.
     : result V (Clauses.union cls cls') :=
   infer_extension_correct m enabled hincl hs cls' hs' hdeclz hdecla hdeclp
     cands hc with infer_extension m hincl hs cls' hs' cands hc :=
-    | Loop u vcls isl => inr {| loop_univ := u; loop_on_univ := isl |}
+    | Loop u vcls isl => inr {| loop_univ_thunk := u; loop_on_univ := isl |}
     | Model w m' _ =>
       inl {|
         initial_model := m.(model_model);
@@ -1870,9 +1877,9 @@ Module Abstract.
   Proof.
     funelim (enforce_clauses m cls) => //=.
     intros [= <-]. clear -u.
-    destruct u as [u incl loop]. cbn [loop_univ].
+    destruct u as [u incl loop]. rewrite /loop_univ /=.
     eapply to_entails_all in loop.
-    now exists u; split.
+    now exists (u tt); split.
   Qed.
 
   Lemma enforce_clauses_loop m cls u :
@@ -1881,7 +1888,7 @@ Module Abstract.
   Proof.
     funelim (enforce_clauses m cls) => //=.
     intros [= <-]. clear -u.
-    destruct u as [u incl loop]. cbn [loop_univ].
+    destruct u as [u incl loop]. rewrite /loop_univ /=.
     eapply to_entails_all in loop.
     apply entails_L_clauses_eq; split; revgoals.
     - now eapply entails_ℋ_entails_L.
