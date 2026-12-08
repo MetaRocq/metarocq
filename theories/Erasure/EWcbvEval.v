@@ -1516,10 +1516,11 @@ Section WcbvEnv.
     forall v t, eval Σ v t -> eval Σ' v t.
   Proof.
     intros wf ex t v ev.
-    induction ev; try solve [econstructor;
-      eauto using (extends_lookup_constructor wf ex),
-      (extends_constructor_isprop_pars_decl wf ex),
-      (extends_is_propositional wf ex), (extends_is_coind wf ex)].
+    pose proof (extends_lookup_constructor wf ex) as elc.
+    pose proof (extends_constructor_isprop_pars_decl wf ex) as ecp.
+    pose proof (extends_is_propositional wf ex) as eip.
+    pose proof (extends_is_coind wf ex) as eic.
+    induction ev; try solve [econstructor; eauto].
     - econstructor; eauto.
       red in isdecl |- *. eauto using extends_lookup.
     - econstructor; tea.

@@ -3,6 +3,7 @@ Set Warnings "-notation-overridden".
 
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Template Require Import All Checker.
+#[warnings="-notation-incompatible-prefix"]
 From MetaRocq.Translations Require Import translation_utils MiniHoTT.
 Import MonadNotation.
 

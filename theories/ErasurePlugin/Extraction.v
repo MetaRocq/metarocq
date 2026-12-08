@@ -1,5 +1,6 @@
 (* Distributed under the terms of the MIT license. *)
-From Stdlib Require Import Ascii FSets ExtrOcamlBasic ExtrOCamlFloats ExtrOCamlInt63.
+From Stdlib Require Import Ascii FSets ExtrOcamlBasic ExtrOCamlFloats ExtrOCamlInt63
+  ExtrOCamlPString.
 From MetaRocq.Utils Require Import utils.
 
 (** * Extraction setup for the erasure phase of template-rocq.

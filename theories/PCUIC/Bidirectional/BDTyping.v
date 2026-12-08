@@ -159,6 +159,8 @@ and " Σ ;;; Γ |- t ◃ T " := (@checking _ Σ Γ t T) : type_scope
 and "'wf_local_bd' Σ Γ" := (All_local_env (lift_univing1 (checking Σ) (infering_univ Σ)) Γ)
 and "'wf_local_bd_rel' Σ Γ Γ'" := (All_local_rel (lift_univing1 (checking Σ) (infering_univ Σ)) Γ Γ').
 
+Derive Signature for infering.
+
 
 Definition tybranches {cf} Σ Γ ci mdecl idecl p ptm n ctors brs :=
   All2i

@@ -516,6 +516,8 @@ Section Rel.
   Qed.
 End Rel.
 
+Derive Signature for Rs R Rl.
+
 Fixpoint fix_subst_aux (mfix : mfixpoint term) (n : nat) : list term :=
   match n with
   | 0 => []
