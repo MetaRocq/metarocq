@@ -13,7 +13,6 @@ Definition debug_term msg:= tVar ("debug: " ^ msg).
 (** * ****************** WARNING : WIP ! ****************** * **)
 
 (** Uses unsafe termination for the translation function *)
-Print Typing Flags.
 Unset Guard Checking.
 
 
@@ -104,7 +103,7 @@ Check (totoᵗ : unit -> (forall A, A -> A) -> Type -> Type).
 
 
 Definition FALSE := forall X, X.
-MetaRocq Run (TC <- Translate emptyTC "FALSE" ;; tmPrint "toto" ;;
+MetaRocq Run (TC <- Translate emptyTC "FALSE" ;;
    Implement TC "a" (forall (A : Set) (A0 : A -> Set) (x : A), FALSE -> A0 x)).
 Next Obligation.
   compute in X. apply X.

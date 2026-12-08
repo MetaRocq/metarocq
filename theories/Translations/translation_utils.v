@@ -128,6 +128,19 @@ Definition tmDebug {A} : A -> TemplateMonad unit :=
   fun _ => ret tt.
   (* fun x => tmPrint x ;; ret tt. *)
 
+(** The translations report the declarations they translate only when an
+    instance of [TranslationVerbose] is in scope, e.g. after
+    [#[local] Instance : TranslationVerbose := {}.]: they are quiet by
+    default. *)
+Class TranslationVerbose : Prop := {}.
+
+Definition tmTranslationMsg (msg : string) : TemplateMonad unit :=
+  tmInferInstance None TranslationVerbose >>= fun v =>
+  match v with
+  | my_Some _ => print_nf msg
+  | my_None => ret tt
+  end.
+
 
 Definition add_global_decl d (Σ : global_env_ext) : global_env_ext
   := (add_global_decl Σ.1 d, Σ.2).
@@ -171,7 +184,7 @@ Definition Translate {tsl : Translation} (ΣE : tsl_context) (id : ident)
       let E' := (E ++ snd ΣE) in
       Σ' <- tmEval lazy Σ' ;;
       E' <- tmEval lazy E' ;;
-      tmMsg (string_of_kername kn ^ " has been translated.") ;;
+      tmTranslationMsg (string_of_kername kn ^ " has been translated.") ;;
       ret (Σ', E')
     end
 
@@ -205,7 +218,7 @@ Definition Translate {tsl : Translation} (ΣE : tsl_context) (id : ident)
         let E' := (ConstRef kn, monomorph_globref_term gr') :: (snd ΣE) in
         Σ' <- tmEval lazy Σ' ;;
         E' <- tmEval lazy E' ;;
-        print_nf (id ^ " has been translated as " ^ id') ;;
+        tmTranslationMsg (id ^ " has been translated as " ^ id') ;;
         ret (Σ', E')
       end
     end
@@ -237,7 +250,7 @@ Definition Implement {tsl : Translation} (ΣE : tsl_context)
                      cst_relevance := Relevant |} in
       let Σ' := add_global_decl (kn, ConstantDecl decl) (fst ΣE) in
       let E' := (ConstRef kn, monomorph_globref_term gr') :: (snd ΣE) in
-      print_nf (id ^ " has been translated as " ^ id') ;;
+      tmTranslationMsg (id ^ " has been translated as " ^ id') ;;
       ret (Σ', E'))
   end
   end.
@@ -276,7 +289,7 @@ Definition ImplementExisting {tsl : Translation} (ΣE : tsl_context) (id : ident
                      cst_relevance := e.(cst_relevance) |} in
       let Σ' := add_global_decl (kn, ConstantDecl decl) (fst ΣE) in
       let E' := (ConstRef kn, monomorph_globref_term gr') :: (snd ΣE) in
-      print_nf (id ^ " has been translated as " ^ id') ;;
+      tmTranslationMsg (id ^ " has been translated as " ^ id') ;;
       ret (Σ', E'))
     end
   | IndRef (mkInd kn n) =>
@@ -298,7 +311,7 @@ Definition ImplementExisting {tsl : Translation} (ΣE : tsl_context) (id : ident
         gr' <- tmLocate1 id' ;;
         let Σ' := add_global_decl (kn, InductiveDecl d) (fst ΣE) in
         let E' := (IndRef (mkInd kn n), monomorph_globref_term gr') :: (snd ΣE) in
-        print_nf (id ^ " has been translated as " ^ id') ;;
+        tmTranslationMsg (id ^ " has been translated as " ^ id') ;;
         ret (Σ', E'))
       end
     end
@@ -334,7 +347,7 @@ Definition ImplementExisting {tsl : Translation} (ΣE : tsl_context) (id : ident
           tmLemma id' A' ;;
           gr' <- tmLocate1 id' ;;
           let E' := (ConstructRef (mkInd kn n) k, monomorph_globref_term gr') :: (snd ΣE) in
-          print_nf (id ^ " has been translated as " ^ id') ;;
+          tmTranslationMsg (id ^ " has been translated as " ^ id') ;;
           ret (fst ΣE, E'))
         end
       end
@@ -344,13 +357,15 @@ Definition ImplementExisting {tsl : Translation} (ΣE : tsl_context) (id : ident
 
 Definition TranslateRec {tsl : Translation} (ΣE : tsl_context) {A} (t : A) :=
   p <- tmQuoteRec t ;;
-  tmPrint "~~~~~~~~~~~~~~~~~~" ;;
+  tmTranslationMsg "~~~~~~~~~~~~~~~~~~" ;;
   monad_fold_right (fun ΣE '(kn, decl) =>
-    print_nf ("Translating " ^ string_of_kername kn) ;;
+    tmTranslationMsg ("Translating " ^ string_of_kername kn) ;;
     match decl with
     | ConstantDecl decl =>
       match lookup_tsl_table (snd ΣE) (ConstRef kn) with
-      | Some _ => print_nf (string_of_kername kn ^ " was already translated") ;; ret ΣE
+      | Some _ =>
+        tmTranslationMsg (string_of_kername kn ^ " was already translated") ;;
+        ret ΣE
       | None =>
         match decl with
         | {| cst_body := None |} =>
@@ -378,7 +393,7 @@ Definition TranslateRec {tsl : Translation} (ΣE : tsl_context) {A} (t : A) :=
             let E' := (ConstRef kn, monomorph_globref_term gr') :: (snd ΣE) in
             Σ' <- tmEval lazy Σ' ;;
             E' <- tmEval lazy E' ;;
-            print_nf  (id ^ " has been translated as " ^ id') ;;
+            tmTranslationMsg (id ^ " has been translated as " ^ id') ;;
             ret (Σ', E')
           end
         end
@@ -386,7 +401,9 @@ Definition TranslateRec {tsl : Translation} (ΣE : tsl_context) {A} (t : A) :=
 
     | InductiveDecl d =>
       match lookup_tsl_table (snd ΣE) (IndRef (mkInd kn 0)) with
-      | Some _ => print_nf (string_of_kername kn ^ " was already translated") ;; ret ΣE
+      | Some _ =>
+        tmTranslationMsg (string_of_kername kn ^ " was already translated") ;;
+        ret ΣE
       | None =>
         tmDebug "go'";;
         mp <- tmCurrentModPath tt ;;
@@ -403,7 +420,7 @@ Definition TranslateRec {tsl : Translation} (ΣE : tsl_context) {A} (t : A) :=
            let E' := (E ++ snd ΣE) in
            Σ' <- tmEval lazy Σ' ;;
            E' <- tmEval lazy E' ;;
-           print_nf  (string_of_kername kn ^ " has been translated.") ;;
+           tmTranslationMsg (string_of_kername kn ^ " has been translated.") ;;
            ret (Σ', E')
          end
       end
