@@ -1,6 +1,8 @@
 (* Some tests for the notations of quoting *)
 From MetaRocq.Utils Require Import bytestring.
 From MetaRocq.Template Require Loader.
+(* Quoting the environments turns some primitive operations into axioms. *)
+Set Warnings "-primitive-turned-into-axiom".
 Local Open Scope bs_scope.
 Local Open Scope nat_scope.
 Module template.
@@ -22,6 +24,7 @@ End template.
 From MetaRocq.TemplatePCUIC Require Loader.
 
 Module pcuic.
+  #[warnings="-notation-overridden"]
   Import TemplatePCUIC.Loader.
   Time Definition zero : nat := 0. (* 0. secs (0.u,0.s) *)
   Time Definition qzero : PCUIC.PCUICAst.term := <% zero %>. (* 0.001 secs (0.001u,0.s) *)

@@ -1,3 +1,4 @@
+#[warnings="-stdlib-vector,-deprecated-library-file"]
 From Stdlib Require Strings.Ascii
 Strings.String
 Strings.BinaryString

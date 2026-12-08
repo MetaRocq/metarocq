@@ -104,6 +104,7 @@ Notation "p @ q" := (concat p q) (at level 20).
 Definition inverse {A : Type} {x y : A} (p : x = y) : y = x
     := match p with eq_refl => eq_refl end.
 
+#[warnings="-notation-incompatible-prefix"]
 Notation "p ^" := (inverse p) (at level 3, format "p '^'").
 
 Definition transportD {A : Type} (B : A -> Type) (C : forall a:A, B a -> Type)

@@ -29,10 +29,10 @@
 (*  PRELIMINARIES:  EFFICIENT DATA STRUCTURES FOR REPRESENTING
     SETS OF NODES, and FUNCTIONS THAT MAP NODES TO WHATEVER *)
 
-Require Import List ZArith Coq.micromega.Lia.
-Require Import FSets.    (* Efficient functional sets *)
-Require Import FMaps.  (* Efficient functional maps *)
-Require Import Compare_dec.  (* to get lt_dec on natural numbers *)
+From Stdlib Require Import List ZArith Lia.
+From Stdlib Require Import FSets.    (* Efficient functional sets *)
+From Stdlib Require Import FMaps.  (* Efficient functional maps *)
+From Stdlib Require Import Compare_dec.  (* to get lt_dec on natural numbers *)
 
 (* The nodes in our graph will be taken from some ordered type, so that
   we can use efficient data structures for sets and maps.  FSets are a purely
@@ -113,7 +113,7 @@ Module Import WP := WProperties_fun E M.  (* More useful stuff about maps *)
 Definition Mdomain {A} (m: M.t A) : S.t :=
    M.fold (fun n _ s => S.add n s) m S.empty.
 
-Hint Resolve E.eq_refl E.eq_sym E.eq_trans.
+Hint Resolve E.eq_refl E.eq_sym E.eq_trans : core.
 
 Lemma StrictOrder_lt: StrictOrder E.lt.
 (* This lemma useful when using the lemma SortA_equivlistA_eqlistA *)
@@ -513,7 +513,7 @@ Qed.
 (* /ADMITTED *)
 (** [] *)
 
-Require Recdef.
+From Stdlib Require Recdef.
 
 Function select (K: nat) (g: graph) {measure M.cardinal g}: list node :=
   match S.choose (subset_nodes (low_deg_dec K) g) with

@@ -33,6 +33,7 @@ Definition test {A} (a : A) : TemplateMonad unit :=
 
 CoFixpoint from (n : nat) : Stream nat := Cons n (from (S n)).
 Definition from_alias := from.
+#[warnings="-non-recursive"]
 CoFixpoint from_cofix : nat -> Stream nat := from_alias.
 MetaRocq Run (test from_cofix).
 MetaRocq Run (test (Streams.hd (Streams.tl (from_cofix 3)))).

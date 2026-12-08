@@ -59,6 +59,7 @@ MetaRocq Run (tmEval hnf singlelim >>= erase).
 MetaRocq Run (erase (plus 0 1)).
 
 (** vector addition **)
+#[warnings="-stdlib-vector"]
 Require Stdlib.Vectors.Vector.
 
 Definition vplus {n:nat} :

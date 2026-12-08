@@ -106,7 +106,7 @@ Universe quote_sort_u.
 Inductive quote_sort_K : Type@{quote_sort_u} := quote_sort_ck.
 MetaRocq SafeCheck quote_sort_K.
 
-Set Warnings "-notation-overriden".
+#[warnings="-notation-overridden,-notation-incompatible-prefix"]
 From MetaRocq.TestSuite Require Import hott_example.
 
 MetaRocq SafeCheck @issect'.
