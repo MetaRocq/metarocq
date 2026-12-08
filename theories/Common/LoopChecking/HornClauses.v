@@ -312,8 +312,21 @@ Module Clauses (LS : LevelSets).
       subst. left. now destruct x.
   Qed.
 
+  (** Whether the premises of [cl] are in [W], without building the set of
+      their levels: the test of the partitions of the inner loop. *)
   Definition premise_restricted_to W cl :=
-    LevelSet.subset (levels (premise cl)) W.
+    LevelExprSet.for_all (fun e => LevelSet.mem (level e) W) (premise cl).
+
+  Lemma premise_restricted_to_spec W cl :
+    premise_restricted_to W cl = LevelSet.subset (levels (premise cl)) W.
+  Proof.
+    apply Bool.eq_iff_eq_true.
+    rewrite /premise_restricted_to [_ = true]LevelExprSet.for_all_spec
+      LevelSet.subset_spec.
+    split.
+    - move=> h l /NES.levels_spec [k hk]. exact/LevelSet.mem_spec/(h _ hk).
+    - move=> h [l k] hk. apply/LevelSet.mem_spec/h/NES.levels_spec. by exists k.
+  Qed.
 
   Definition clause_restricted_to W cl :=
     LevelSet.subset (levels (premise cl)) W &&
@@ -689,11 +702,11 @@ Module Clauses (LS : LevelSets).
     split.
     - intros cl. rewrite Clauses.partition_spec1.
       rewrite in_restrict_clauses Clauses.filter_spec.
-      rewrite /premise_restricted_to LevelSet.subset_spec. firstorder eauto.
+      rewrite premise_restricted_to_spec LevelSet.subset_spec. firstorder eauto.
       apply clW, clauses_conclusions_spec. now exists cl.
     - intros cl. rewrite Clauses.partition_spec2.
       rewrite Clauses.filter_spec Clauses.diff_spec.
-      rewrite /premise_restricted_to. intuition auto.
+      rewrite premise_restricted_to_spec. intuition auto.
       move/negbTE: H1. eapply eq_true_false_abs.
       eapply LevelSet.subset_spec.
       now eapply in_restrict_clauses in H as [].
