@@ -3082,11 +3082,30 @@ Module Model (LS : LevelSets).
       end
     else min_atom_value m atom.
 
+  (** The minimum of [acc] and of the values of [atoms], [None] as soon as
+      one of them has no value. A direct loop rather than [fold_ne]: the
+      inner loop of [check_bucket] then builds no closure per clause. *)
+  Fixpoint min_premise_at_aux (m : model) (l : Level.t) (vl : option Z)
+    (acc : Z) (atoms : list LevelExpr.t) : option Z :=
+    match atoms with
+    | [] => Some acc
+    | atom :: atoms =>
+      match min_atom_value_at m l vl atom with
+      | None => None
+      | Some v => min_premise_at_aux m l vl (Z.min v acc) atoms
+      end
+    end.
+
   Definition min_premise_at (m : model) (l : Level.t) (vl : option Z)
     (prems : premises) : option Z :=
-    fold_ne (min_atom_value_at m l vl)
-      (fun min atom => option_map2 Z.min (min_atom_value_at m l vl atom) min)
-      prems.
+    match LevelExprSet.elements prems with
+    | [] => None
+    | atom :: atoms =>
+      match min_atom_value_at m l vl atom with
+      | None => None
+      | Some v => min_premise_at_aux m l vl v atoms
+      end
+    end.
   Arguments min_premise_at : simpl never.
 
   Lemma min_atom_value_at_eq m l atom :
@@ -3099,11 +3118,17 @@ Module Model (LS : LevelSets).
   Lemma min_premise_at_eq m l prems :
     min_premise_at m l (level_value m l) prems = min_premise m prems.
   Proof.
-    rewrite /min_premise_at /min_premise !fold_ne_spec.
-    destruct to_nonempty_list as [hd tl].
+    rewrite /min_premise_at /min_premise fold_ne_spec.
+    have := to_nonempty_list_spec prems.
+    destruct to_nonempty_list as [hd tl] => <-.
+    have hnone : forall tl, fold_left (fun min atom =>
+      option_map2 Z.min (min_atom_value m atom) min) tl None = None.
+    { elim=> [|a tl' ih] //=. by case: (min_atom_value m a). }
     rewrite min_atom_value_at_eq.
-    elim: tl (min_atom_value m hd) => [|a tl ih] acc //=.
-    by rewrite min_atom_value_at_eq ih.
+    case: (min_atom_value m hd) => [v|]; last by rewrite hnone.
+    elim: tl v => [|a tl ih] v //=.
+    rewrite min_atom_value_at_eq.
+    case: (min_atom_value m a) => [w|] /=; [exact: ih|by rewrite hnone].
   Qed.
 
   Definition update_value_at (m : model) (l : Level.t) (vl : option Z)
@@ -3112,8 +3137,9 @@ Module Model (LS : LevelSets).
     | None => None
     | Some k0 =>
       let (l', k) := concl cl in
-      if level_value_above m l' (k + k0) then None
-      else Some (update_model m l' (k + k0))
+      let v := k + k0 in
+      if level_value_above m l' v then None
+      else Some (update_model m l' v)
     end.
 
   Lemma update_value_at_eq m l cl :
@@ -3137,7 +3163,7 @@ Module Model (LS : LevelSets).
     (acc : (list Level.t × model) × option Z) :=
     let '(modified, m, vl) := acc in
     match update_value_at m l vl cl with
-    | None => (modified, m, vl)
+    | None => acc
     | Some m' =>
       (clause_conclusion cl :: modified, m',
         if eqb (clause_conclusion cl) l then level_value m' l else vl)
