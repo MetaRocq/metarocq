@@ -151,6 +151,8 @@ Inductive fo_block_in (P : kername -> Prop) : EAst.term -> Prop :=
 | fo_block_in_C i n args : P (inductive_mind i) ->
   Forall (fo_block_in P) args -> fo_block_in P (EAst.tConstruct i n args).
 
+Derive Signature for fo_block_in.
+
 (** [kn] is a first-order inductive type of [Σ]. *)
 Definition fo_ind_kn (Σ : PCUICAst.PCUICEnvironment.global_env) kn :=
   exists m, PCUICAst.PCUICEnvironment.lookup_env Σ kn =

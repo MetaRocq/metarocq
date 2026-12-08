@@ -2,6 +2,7 @@
 
 From MetaRocq.Template Require Import Loader.
 From MetaRocq.SafeCheckerPlugin Require Import Loader.
+#[warnings="-stdlib-vector"]
 From Stdlib Require Vector.
 
 Inductive I : Set := foo : list I -> I.

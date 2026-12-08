@@ -1,5 +1,6 @@
 (* Distributed under the terms of the MIT license. *)
-From Stdlib Require Import OrdersTac Ascii ExtrOcamlBasic ExtrOCamlInt63 ExtrOCamlFloats.
+From Stdlib Require Import OrdersTac Ascii ExtrOcamlBasic ExtrOCamlInt63 ExtrOCamlFloats
+  ExtrOCamlPString.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.SafeChecker Require Import PCUICWfEnvImpl PCUICSafeChecker PCUICSafeConversion.
 From MetaRocq.Common Require Universes LoopChecking.IntLevels.

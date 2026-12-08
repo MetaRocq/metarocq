@@ -1487,6 +1487,8 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
       npars <= k ->
       sp_arity npars sp k (tUniv s).
 
+    Derive Signature for sp_arity.
+
     (** Nesting in an inductive type with covariant universes is not
         supported: cumulativity of the outer inductive would then require
         the nested occurrences to be convertible at different instances. *)

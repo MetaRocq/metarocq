@@ -75,6 +75,7 @@ MetaRocq Run (test evens).
 (** A body which is not syntactically a function: it is eta-expanded up to
     the arity of the cofixpoint. *)
 Definition from_alias := from.
+#[warnings="-non-recursive"]
 CoFixpoint from'' : nat -> Stream nat := from_alias.
 MetaRocq Run (test from'').
 

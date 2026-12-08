@@ -75,12 +75,10 @@ MetaRocq Quote Definition add'_syntax := Eval compute in add'.
 Check Corelib.Init.Datatypes.nat.
 MetaRocq Unquote Definition zero_from_syntax :=
   (Ast.tConstruct (mkInd (MPfile ["Datatypes"; "Init"; "Corelib"], "nat") 0) 0 []).
-Set Printing All.
 (* the function unquote_kn in reify.ml4 is not yet implemented *)
 
 Print add_syntax.
 Print tCase.
-Print add_syntax.
 Check tCase.
 MetaRocq Unquote Definition add_from_syntax := add_syntax.
 
@@ -190,7 +188,7 @@ Definition one_pt_i : one_inductive_entry :=
 
 Definition mut_pt_i : mutual_inductive_entry :=
 {|
-  mind_entry_record := Some (Some "pp");
+  mind_entry_record := Some None;
   mind_entry_finite := BiFinite;
   mind_entry_params := [{| decl_name := bnamed "A"; decl_body := None;
                          decl_type := (tUniv Universe.type0) |}];
@@ -217,7 +215,9 @@ MetaRocq Run (tmBind (tmQuote (3 + 3)) tmPrint).
 
 MetaRocq Run (tmBind (tmQuoteRec add) tmPrint).
 
-MetaRocq Run (tmBind (tmLocate "add") tmPrint).
+(* [tmLocate] lists every global reference matching a name, [tmLocate1]
+   only the first one. *)
+MetaRocq Run (tmBind (tmLocate1 "add") tmPrint).
 
 Definition printInductive (q : qualid): TemplateMonad unit :=
   kn <- tmLocate1 q ;;
@@ -341,9 +341,9 @@ MetaRocq Run (tmFreshName "foo" >>= tmPrint).
 
 MetaRocq Run (tmBind (tmLocate "foo") tmPrint).
 MetaRocq Run (tmBind (tmLocate "qlsnkqsdlfhkdlfh") tmPrint).
-MetaRocq Run (tmBind (tmLocate "eq") tmPrint).
+MetaRocq Run (tmBind (tmLocate1 "eq") tmPrint).
 MetaRocq Run (tmBind (tmLocate "Logic.eq") tmPrint).
-MetaRocq Run (tmBind (tmLocate "eq_refl") tmPrint).
+MetaRocq Run (tmBind (tmLocate1 "eq_refl") tmPrint).
 
 MetaRocq Run (tmCurrentModPath tt >>= tmPrint).
 

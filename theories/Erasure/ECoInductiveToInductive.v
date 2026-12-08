@@ -1680,7 +1680,8 @@ Section Correctness.
       end.
       assert (hargs : forall targs, All2 (crel Σ Σ') args targs ->
         ∑ vs', All2 (eval Σ') targs vs' × All2 (crel Σ Σ') args' vs').
-      { intros targs h. induction X0 in targs, h, X |- *; depelim h.
+      { intros targs h. clear H0 hr.
+        induction X0 in targs, h, X |- *; depelim h.
         - exists []; split; constructor.
         - depelim X. destruct r as [ih _ _].
           destruct (ih _ c) as [v' [ev hv]].

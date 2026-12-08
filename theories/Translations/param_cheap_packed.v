@@ -246,8 +246,6 @@ Definition to := Type.
 
 MetaRocq Run (Translate emptyTC "nat" >>= tmDebug).
 
-Require Vector.
-
 Unset Universe Checking.
 MetaRocq Run (Translate emptyTC "list" >>= tmDebug).
 Check (listᵗ : forall (A : TYPE), list A.1 -> Type).

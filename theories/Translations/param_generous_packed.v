@@ -2,6 +2,7 @@
 Set Warnings "-notation-overridden".
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Template Require Import Checker All.
+#[warnings="-notation-incompatible-prefix"]
 From MetaRocq.Translations Require Import translation_utils MiniHoTT_paths.
 
 Import MonadNotation.
@@ -184,7 +185,7 @@ Next Obligation.
   - cbn; intros A B x y. exact y.2.
 Defined.
 
-Time MetaRocq Run (TC <- ImplementExisting TC' "sigT_ind" ;;
+MetaRocq Run (TC <- ImplementExisting TC' "sigT_ind" ;;
                           tmDefinition "TC''" TC).
 Next Obligation.
   unshelve econstructor.
