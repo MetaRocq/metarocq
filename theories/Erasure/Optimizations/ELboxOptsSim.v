@@ -307,6 +307,8 @@ Proof.
   - eapply primProp_map. eapply primProp_impl; tea. cbn. intuition auto.
 Qed.
 
+(** The heads of functions *)
+Definition fun_head (w : term) : bool := isLambda w || isFixApp w.
 
 Section Rel.
   Context {wfl : WcbvFlags} (Σ' : global_declarations).
@@ -319,7 +321,11 @@ Section Rel.
     exists mdecl idecl cdecl,
       lookup_constructor Σ' ind c = Some (mdecl, idecl, cdecl) /\ n = cstr_arity mdecl cdecl.
 
+  (** [tarity m w]: [w] is a function, a λ-abstraction or a fixpoint, and so are the values of
+      its applications to up to [m] values. The values of the eta-reduced fixpoints
+      ([R_fix_part]) are thus functions, as the λ-abstractions that they stand for. *)
   Fixpoint tarity (m : nat) (w : term) : Prop :=
+    fun_head w /\
     match m with
     | 0 => True
     | S m => forall a', closed a' -> ∥ value Σ' a' ∥ ->

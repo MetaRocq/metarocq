@@ -48,8 +48,9 @@ Section Sim.
 
   Lemma tarity_lam m : forall w, has_lambdas (S m) w -> tarity Σ' m w.
   Proof.
-    induction m; intros w H; cbn [tarity]; auto. intros a' ca' [va'].
-    destruct (has_lambdas_S_inv _ _ H) as (na & b & -> & Hb).
+    induction m; intros w H; cbn [tarity];
+      destruct (has_lambdas_S_inv _ _ H) as (na & b & -> & Hb); (split; [reflexivity|]); auto.
+    intros a' ca' [va'].
     have Hb' := has_lambdas_csubst a' 0 _ _ Hb.
     destruct (has_lambdas_S_inv _ _ Hb') as (na' & b' & E & _).
     exists (csubst a' 0 b). split; [|now apply IHm].
@@ -60,7 +61,7 @@ Section Sim.
   Lemma tarity_fix m mf idx : fix_arity_ok mf idx (S m) -> tarity Σ' m (tFix mf idx).
   Proof.
     unfold fix_arity_ok. destruct (nth_error mf idx) as [d|] eqn:E; [|discriminate]. intros H.
-    destruct m; cbn [tarity]; auto. intros a' ca' [va'].
+    destruct m; cbn [tarity]; (split; [reflexivity|]); auto. intros a' ca' [va'].
     have Hs := has_lambdas_substl (fix_subst mf) _ _ H.
     destruct (has_lambdas_S_inv _ _ Hs) as (na & b & Eb & Hb).
     have Hb' := has_lambdas_csubst a' 0 _ _ Hb.
@@ -568,7 +569,7 @@ Section Sim.
         have E0 := eval_deterministic ef e0. subst fv.
         exists w3. split; [now sq|exact H3].
       + cbn [mk_lambdas] in ev. apply eval_lambda_inv in ev. subst res.
-        cbn [length tarity] in Har.
+        cbn [length tarity] in Har. destruct Har as [_ Har].
         destruct (Har a' ca' ltac:(now sq)) as (w3 & [e3] & Har3).
         exists w3. split; [now sq|].
         have e3' : eval Σ' (tApp t0 a') w3
