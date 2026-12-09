@@ -12,6 +12,10 @@ From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
 Set Default Proof Using "Type*".
 
+(* See [easy_no_inv] in Tactics.v. *)
+#[local] Ltac easy ::= easy_no_inv ||
+  solve [intuition eauto 3 with core terms].
+
 Definition PostT  : Type := relation (term * environment * nat).
 Definition PostGT : Type := relation (term * environment * nat).
 
@@ -155,7 +159,8 @@ Section Val_rel.
         constructor; simple; try easy.
         apply IHargs; try easy.
         intros. apply X; easy.
-      + revert args0 H1. induction args; intros [|a' args'] H1; simple; try easy.
+      + revert args0 H1. induction args; intros [|a' args'] H1; simple;
+        try solve [inversion H1]; try easy.
         inversion H1; subst; constructor; simple; try easy.
         apply IHargs; try easy.
         intros. apply X; easy.
@@ -168,7 +173,8 @@ Section Val_rel.
         constructor; simple; try easy.
         apply IHargs; try easy.
         intros. apply X; easy.
-      + revert args0 H1. induction args; intros [|a' args'] H1; simple; try easy.
+      + revert args0 H1. induction args; intros [|a' args'] H1; simple;
+        try solve [inversion H1]; try easy.
         inversion H1; subst; constructor; simple; try easy.
         apply IHargs; try easy.
         intros. apply X; easy.
@@ -194,7 +200,8 @@ Section Val_rel.
         constructor; simple; try easy.
         apply IHvals1; try easy.
         intros. apply a; easy.
-      + revert vals2 H0. clear X. induction vals1; intros [|a' args'] H1; simple; try easy.
+      + revert vals2 H0. clear X. induction vals1; intros [|a' args'] H1;
+        simple; try solve [inversion H1]; try easy.
         inversion H1; subst; constructor; simple; try easy.
         apply IHvals1; try easy.
         intros. apply a; easy.
@@ -208,7 +215,8 @@ Section Val_rel.
         constructor; simple; try easy.
         apply IHvals1; try easy.
         intros. apply a; easy.
-      + revert vals2 H0. clear X. induction vals1; intros [|a' args'] H1; simple; try easy.
+      + revert vals2 H0. clear X. induction vals1; intros [|a' args'] H1;
+        simple; try solve [inversion H1]; try easy.
         inversion H1; subst; constructor; simple; try easy.
         apply IHvals1; try easy.
         intros. apply a; easy.

@@ -13,6 +13,37 @@ From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
 
 Set Default Proof Using "Type*".
+
+(* A variant of MetaRocq's [easy] (PCUICLiftSubst.easy0) that does not try
+   to solve the goal by inversion on every hypothesis, which dominates the
+   time of the failing [try easy] calls of the step-index proofs.  The files
+   of this directory override [easy] locally with it:
+     #[local] Ltac easy ::= easy_no_inv ||
+       solve [intuition eauto 3 with core terms]. *)
+Ltac easy_no_inv :=
+  let rec use_hyp H :=
+   (match type of H with
+    | _ /\ _ => exact H || destruct_hyp H
+    | _ * _ => exact H || destruct_hyp H
+    | _ => try (solve [ inversion H ])
+    end)
+  with do_intro := (let H := fresh in
+                    intro H; use_hyp H)
+  with destruct_hyp H := (case H; clear H; do_intro; do_intro)
+  in
+  let rec use_hyps :=
+   (match goal with
+    | H:_ /\ _ |- _ => exact H || (destruct_hyp H; use_hyps)
+    | H:_ * _ |- _ => exact H || (destruct_hyp H; use_hyps)
+    | _ => idtac
+    end)
+  in
+  let do_atom := (solve [ trivial with eq_true | reflexivity
+    | symmetry; trivial | contradiction | congruence]) in
+  let rec do_ccl := (try do_atom; repeat (do_intro; try do_atom);
+    try arith_congr; (solve [ split; do_ccl ])) in
+  (solve [ do_atom | use_hyps; do_ccl ]) || fail "Cannot solve this goal".
+
 Create HintDb rw_hints.
 
 Ltac simple := repeat (

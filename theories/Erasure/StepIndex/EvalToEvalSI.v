@@ -13,6 +13,10 @@ From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
 Set Default Proof Using "Type*".
 
+(* See [easy_no_inv] in Tactics.v. *)
+#[local] Ltac easy ::= easy_no_inv ||
+  solve [intuition eauto 3 with core terms].
+
 
 Section eval_eval_SI_atom.
 
@@ -155,10 +159,10 @@ Proof.
     injection heq as ?; subst.
     unfold map_prim, map_array_model, prim_array in *; simple.
     inversion IH; subst; simple; clear IH; 
-    [ destruct p'' as [? []]; simple; try easy;
+    [ destruct p'' as [? []]; simple; try discriminate H; try easy;
       injection H as ?; subst; repeat econstructor; try easy; reflexivity..
     | ].
-    destruct p'' as [? []]; simple; try easy.
+    destruct p'' as [? []]; simple; try discriminate H; try easy.
     subst a' a. 
     injection H as ? ?; subst.
     apply All2_over_undep in X.
@@ -323,7 +327,7 @@ Proof.
         destruct v'; simple; try my_discr.
         apply (f_equal head) in heq.
         rewrite head_tApp head_mkApps in heq.
-        apply isCoFixApp_eval in H; first easy.
+        apply isCoFixApp_eval in H; first discriminate.
         now rewrite heq. }
     injection heq as ? ?; subst.
     unshelve epose proof s Γ _ _ eq_refl
@@ -339,7 +343,7 @@ Proof.
         destruct v'; simple; try my_discr.
         apply (f_equal head) in heq.
         rewrite head_tApp head_mkApps in heq.
-        apply isCoFixApp_eval in H; first easy.
+        apply isCoFixApp_eval in H; first discriminate.
         now rewrite heq. }
     injection heq as ? ?; subst.
     unshelve epose proof s Γ _ _ eq_refl
@@ -422,7 +426,7 @@ Proof.
         destruct v'; simple; try my_discr.
         apply (f_equal head) in heq.
         rewrite head_tApp head_mkApps in heq.
-        apply isCoFixApp_eval in H0; first easy.
+        apply isCoFixApp_eval in H0; first discriminate.
         now rewrite heq. }
     injection heq as ? ?; subst.
     unshelve epose proof s Γ _ u1 eq_refl _ as (n1 & v1 & heq1 & h_eval1); simple; rewrite ->?hCstrBlocks in *; try easy.
@@ -545,7 +549,7 @@ Proof.
     subst v'1.
     simple.
     destruct (nth_error cargs' (proj_npars p + proj_arg p)) as [v0|] eqn:heqa;
-      last easy.
+      last discriminate.
     injection H4 as ?; subst.
     unshelve epose proof s0 Γ _ (term_of_val v0) _ _
       as (n3 & v'3 & heq3 & heval3); simple; subst; try easy.
@@ -618,7 +622,8 @@ Proof.
     pose proof term_of_val_eq_construct _ _ _ _ heq1 as (args' & heq1'); subst; simple.
     injection heq1 as ?; subst.
     simple.
-    destruct (nth_error args' (proj_npars p + proj_arg p)) eqn:heq; last easy.
+    destruct (nth_error args' (proj_npars p + proj_arg p)) eqn:heq;
+      last discriminate.
     injection H3 as ?; subst.
     unshelve epose proof s0 Γ _ (term_of_val v0) _ _ as (n2 & v'2 & heq2 & h_eval2); simple; subst; try easy.
     { assert (closed (term_of_val v0)) as closed_v0.

@@ -9,6 +9,10 @@ From MetaRocq.Utils Require Import bytestring MRString.
 From Stdlib Require Import ssreflect ssrbool.
 Set Default Proof Using "Type*".
 
+(* See [easy_no_inv] in Tactics.v. *)
+#[local] Ltac easy ::= easy_no_inv ||
+  solve [intuition eauto 3 with core terms].
+
 Print cunfold_fix.
 Definition cunfold_fix (mfix : mfixpoint term) (idx : nat) :=
   match nth_error mfix idx with

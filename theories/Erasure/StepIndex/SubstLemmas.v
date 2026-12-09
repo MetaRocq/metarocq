@@ -15,6 +15,10 @@ From Stdlib Require Import ssreflect ssrbool.
 
 Set Default Proof Using "Type*".
 
+(* See [easy_no_inv] in Tactics.v. *)
+#[local] Ltac easy ::= easy_no_inv ||
+  solve [intuition eauto 3 with core terms].
+
 
 Definition substlg defs k body :=
   fold_left (λ bod term, csubst term k bod) defs body.

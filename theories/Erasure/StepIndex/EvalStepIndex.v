@@ -12,6 +12,10 @@ From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
 Set Default Proof Using "Type*".
 
+(* See [easy_no_inv] in Tactics.v. *)
+#[local] Ltac easy ::= easy_no_inv ||
+  solve [intuition eauto 3 with core terms].
+
 Section Wcbv.
   Context (Σ : global_declarations).
   
@@ -435,7 +439,7 @@ Proof.
   destruct h as [[[[? wf_env] wf_args] [idx_lt_mfix wf_mfix]] harity].
   unfold test_def in wf_mfix.
   unfold cunfold_cofix in heq1.
-  destruct (nth_error mfix idx) as [r |] eqn:heq; last easy.
+  destruct (nth_error mfix idx) as [r |] eqn:heq; last discriminate.
   simple. injection heq1 as ?; subst.
   now apply nth_error_In in heq.
 Qed.
