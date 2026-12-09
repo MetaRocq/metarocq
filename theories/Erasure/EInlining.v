@@ -90,6 +90,39 @@ Definition inline_program inlining (p : program) : inlined_program :=
 From MetaRocq.Erasure Require Import EProgram EWellformed EWcbvEval.
 From MetaRocq.Common Require Import Transform.
 
+(* A cheaper [easy] than MetaRocq's (PCUICLiftSubst.easy0): instead of trying
+   [inversion] on every hypothesis, it only tries [discriminate] on equations.
+   It must come after the last [Require Import], which would reactivate the
+   global [easy]. *)
+#[local] Ltac easy_no_inv :=
+  let rec use_hyp H :=
+   (match type of H with
+    | _ /\ _ => exact H || destruct_hyp H
+    | _ * _ => exact H || destruct_hyp H
+    | _ => try (solve [ inversion H ])
+    end)
+  with do_intro := (let H := fresh in
+                    intro H; use_hyp H)
+  with destruct_hyp H := (case H; clear H; do_intro; do_intro)
+  in
+  let rec use_hyps :=
+   (match goal with
+    | H:_ /\ _ |- _ => exact H || (destruct_hyp H; use_hyps)
+    | H:_ * _ |- _ => exact H || (destruct_hyp H; use_hyps)
+    | H:_ = _ |- _ => solve [ discriminate H ]
+    | H:is_true _ |- _ => solve [ discriminate H ]
+    | _ => idtac
+    end)
+  in
+  let do_atom := (solve [ trivial with eq_true | reflexivity
+    | symmetry; trivial | contradiction | congruence]) in
+  let rec do_ccl := (try do_atom; repeat (do_intro; try do_atom);
+    try arith_congr; (solve [ split; do_ccl ])) in
+  (solve [ do_atom | use_hyps; do_ccl ]) || fail "Cannot solve this goal".
+
+#[local] Ltac easy ::= easy_no_inv ||
+  solve [intuition eauto 3 with core terms].
+
 Definition forget_inlining_info (pr : inlined_program) : eprogram :=
   let '((Σ', inls), p) := pr in
   (Σ', p).
@@ -130,16 +163,13 @@ Ltac simple := repeat (
 
 (* Hint Rewrite @Forall_All : inlining_rw_hints. *)
 Hint Rewrite <-@forallb_Forall : inlining_rw_hints.
-Hint Rewrite <-@forallb_Forall : inlining_rw_hints.
 Hint Rewrite Forall_forall : inlining_rw_hints.
 Hint Rewrite @forallb_map : inlining_rw_hints.
 Hint Rewrite andb_and : inlining_rw_hints.
 Hint Rewrite length_map : inlining_rw_hints.
-Hint Rewrite length_map : inlining_rw_hints.
 Hint Rewrite <- @map_skipn : inlining_rw_hints.
 Hint Rewrite @nth_error_map : inlining_rw_hints.
 Hint Rewrite <-@map_repeat : inlining_rw_hints.
-Hint Rewrite andb_and : inlining_rw_hints.
 Hint Rewrite repeat_length : inlining_rw_hints.
 Hint Rewrite if_same : inlining_rw_hints.
 
