@@ -55,7 +55,9 @@
     ## dependencies are built inside these jobs.
     rocqPackages.CertiRocq.override.version = "rocq-master";
     rocqPackages.compcert.override.version = "master";
-    rocqPackages.wasmcert.override.version = "rocq-master";
+    ## Until WasmCert/WasmCert-Rocq#109 is merged into rocq-master: the fix for
+    ## the parser's level tolerance, removed in Rocq master (rocq#22711).
+    rocqPackages.wasmcert.override.version = "mattam82:fix-level-tolerance";
     rocqPackages.MenhirLib.job = false;
     rocqPackages.MenhirLib.override.version = "master";
     rocqPackages.flocq.job = false;
