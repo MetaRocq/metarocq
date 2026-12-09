@@ -374,9 +374,15 @@ Proof.
       - now eapply wellformed_closed, wellformed_val_wellformed, eval_SI_wellformed_val; simple.
       - intros. now eapply wellformed_closed, wellformed_val_wellformed. }
     exists (n1 + n2), v'2; split; econstructor; easy.
-  - unshelve epose proof tCase_substlg_eq _ _ _ _ _ _ heq as (discr' & brs' & heq'); subst; simple; try easy.
+  - (* Only the induction hypotheses and side conditions are needed below:
+       clearing the rest, and rewriting [heq] directly, makes the [simple]
+       calls much cheaper. *)
+    clear h_eval wf_e e v H H5 i1 i2.
+    unshelve epose proof tCase_substlg_eq _ _ _ _ _ _ heq
+      as (discr' & brs' & heq'); subst.
+    rewrite substlg_tCase in heq.
     injection heq as ? ?; subst.
-    rewrite ->!hCstrBlocks in *.
+    cbn [wellformed] in i0; rewrite hCstrBlocks in i0.
     simple.
     destruct (nth_error brs' c) eqn:heq; simple; last easy.
     unshelve epose proof s Γ _ _ eq_refl
@@ -494,17 +500,20 @@ Proof.
         rewrite heq.
         reflexivity.
       + now rewrite fix_env_map.
-  - pose proof tCase_substlg_eq _ _ _ _ _ _ heq as (discr' & brs' & ?); subst.
-    simple.
+  - (* As in the [eval_iota] case, clear what is not needed below. *)
+    clear h_eval wf_e e v H H6 i1 i2.
+    pose proof tCase_substlg_eq _ _ _ _ _ _ heq as (discr' & brs' & ?); subst.
+    rewrite substlg_tCase in heq.
     injection heq as ? ?; subst.
     unshelve epose proof s _ _ _ eq_refl _ as (n1 & v'1 & heq1 & heval1); simple; try easy.
+    clear s i.
     assert (wellformed_val Σ v'1) as hwf.
     { eapply eval_SI_wellformed_val; last exact heval1; simple; easy. }
     match goal with
     | hf : forceP _ _ _ _ |- _ =>
         destruct
           (forceP_force _ _ _ _ _ hApp hRel hCstrBlocks wf_Σ hf _ heq1 hwf)
-          as (n2 & cargs' & -> & hforce)
+          as (n2 & cargs' & -> & hforce); clear hf
     end.
     assert (wellformed_val Σ (vConstruct cind cidx cargs')) as hwfc.
     { eapply force_SI_wellformed_val; last exact hforce; easy. }
@@ -513,7 +522,7 @@ Proof.
     assert (pars = 0); last subst pars.
     { eapply constructor_isprop_pars_decl_params; try easy.
       now destruct has_cstr_params. }
-    rewrite ->?hCstrBlocks in *. simple.
+    clear heq1 hwf i0. rewrite ->?hCstrBlocks in *. simple.
     destruct (nth_error brs' cidx) as [br'|] eqn:heqbr; simple; last easy.
     injection H2 as ?; subst br.
     unfold iota_red in *. simple.
