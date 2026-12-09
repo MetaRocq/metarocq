@@ -62,6 +62,12 @@ Fixpoint list_eqb {A} (f : A -> A -> bool) (l1 l2 : list A) : bool :=
 Definition eqb_key (k1 k2 : dkey) : bool :=
   eqb (fst k1) (fst k2) && list_eqb (fun a b => eqb a b) (snd k1) (snd k2).
 
+Lemma eqb_key_refl k : eqb_key k k = true.
+Proof.
+  destruct k as [n l]; unfold eqb_key; cbn. rewrite eqb_refl; cbn.
+  induction l; cbn; auto. now rewrite eqb_refl, IHl.
+Qed.
+
 Definition spec_name (nm : kername) (i : nat) : kername :=
   (nm.1, (nm.2 ++ "$spec" ++ string_of_nat i)%bs).
 
@@ -90,23 +96,96 @@ Definition is_record_ind (Σ : global_declarations) (ind : inductive) : bool :=
   | None => false
   end.
 
-Definition dict_value (Σ : global_declarations) (t : term) : option term :=
+(** The body under [n] lambdas, if there are that many. *)
+Fixpoint lam_body (n : nat) (t : term) : option term :=
+  match n, t with
+  | 0, _ => Some t
+  | S n, tLambda _ b => lam_body n b
+  | _, _ => None
+  end.
+
+(** [b] applied to [n] arguments beta-reduces to a record constructor: a cheap test
+    before substituting. *)
+Definition dict_body (Σ : global_declarations) (n : nat) (b : term) : bool :=
+  match lam_body n b with
+  | Some (tConstruct ind _ _) => is_record_ind Σ ind
+  | _ => false
+  end.
+
+(** [mkApps t args] with [n] arguments may be a dictionary: a cheap test on the head
+    that avoids descending into arbitrary applications. *)
+Fixpoint dict_head (Σ : global_declarations) (n : nat) (t : term) : bool :=
   match t with
+  | tApp f _ => dict_head Σ (S n) f
+  | tConstruct ind _ _ => Nat.eqb n 0 && is_record_ind Σ ind
+  | tConst c =>
+      match lookup_constant Σ c with
+      | Some cb => match cst_body cb with Some b => dict_body Σ n b | None => false end
+      | None => false
+      end
+  | _ => false
+  end.
+
+(** The dictionary denoted by [mkApps t args], where [args] are dictionaries or
+    boxes: a closed record constructor, or an instance constant applied to
+    boxes and dictionaries whose body, beta-reduced with them, is a closed
+    record constructor (e.g. [MonadErrorT □ (MonadState □ □)]). *)
+Fixpoint dict_app (Σ : global_declarations) (args : list term) (t : term)
+  {struct t} : option term :=
+  match t with
+  | tApp f a =>
+      match (match a with
+             | tBox => Some tBox
+             | _ => if dict_head Σ 0 a then dict_app Σ [] a else None
+             end) with
+      | Some a' => dict_app Σ (a' :: args) f
+      | None => None
+      end
   | tConstruct ind _ _ =>
-      if is_record_ind Σ ind && closedn 0 t then Some t else None
+      match args with
+      | [] => if is_record_ind Σ ind && closedn 0 t then Some t else None
+      | _ => None
+      end
   | tConst c =>
       match lookup_constant Σ c with
       | Some cb =>
           match cst_body cb with
-          | Some (tConstruct ind n args) =>
-              if is_record_ind Σ ind && closedn 0 (tConstruct ind n args)
-              then Some (tConstruct ind n args) else None
-          | _ => None
+          | Some b =>
+              if dict_body Σ #|args| b then
+                let r := beta_body b args in
+                if closedn 0 r then Some r else None
+              else None
+          | None => None
           end
       | None => None
       end
   | _ => None
   end.
+
+(** The specialization key records the reduced dictionary, not the application. *)
+Definition dict_value (Σ : global_declarations) (t : term) : option term :=
+  if dict_head Σ 0 t then dict_app Σ [] t else None.
+
+Definition dict_arg (Σ : global_declarations) (t : term) : option term :=
+  match t with
+  | tBox => Some tBox
+  | _ => dict_value Σ t
+  end.
+
+Lemma dict_value_app Σ t d : dict_value Σ t = Some d -> dict_app Σ [] t = Some d.
+Proof. unfold dict_value. now destruct dict_head. Qed.
+
+Lemma dict_arg_inv Σ t d : dict_arg Σ t = Some d ->
+  (t = tBox /\ d = tBox) \/ dict_app Σ [] t = Some d.
+Proof.
+  destruct t; cbn [dict_arg]; intros h; try (right; now apply dict_value_app).
+  left. now injection h as <-.
+Qed.
+
+Lemma dict_app_tApp Σ args f a :
+  dict_app Σ args (tApp f a) =
+  match dict_arg Σ a with Some a' => dict_app Σ (a' :: args) f | None => None end.
+Proof. destruct a; reflexivity. Qed.
 
 Definition prefix_elt (Σ : global_declarations) (t : term) : option (bool * term) :=
   match dict_value Σ t with
@@ -146,8 +225,14 @@ Definition mk_key (Σ : global_declarations) (nm : kername) (spine : list term)
   : option (dkey * list term) :=
   match callee_body Σ nm with
   | Some _ =>
-      let '(saw_dict, dicts, rest) := split_dicts Σ spine in
-      if saw_dict then Some ((nm, dicts), rest) else None
+      (* An instance application that is itself a dictionary is left alone: it
+         is reduced where it is passed to a function that gets specialized. *)
+      match dict_value Σ (mkApps (tConst nm) spine) with
+      | Some _ => None
+      | None =>
+          let '(saw_dict, dicts, rest) := split_dicts Σ spine in
+          if saw_dict then Some ((nm, dicts), rest) else None
+      end
   | None => None
   end.
 
@@ -266,6 +351,90 @@ Definition drive_env (Σ : global_declarations) (main : term)
 
 Definition specialize_instances_program (p : program) : program :=
   drive_env p.1 p.2.
+
+(** A call through an applied instance constant is specialized:
+    [bind □ (MonadErrorT □ (MonadState □ □)) x] is keyed on the reduced
+    dictionary, [bind]'s case on it is reduced in the specialized body, which in
+    turn calls [bind] through the inner [MonadState] dictionary.  (The whole
+    program cannot be run by [vm_compute]: term equality, used to compare keys,
+    goes through an opaque decision procedure.) *)
+Module DictAppsExample.
+  Definition mp : modpath := MPfile ["DictApps"%bs].
+  Definition kMon : kername := (mp, "Monad"%bs).
+  Definition iMon : inductive := {| inductive_mind := kMon; inductive_ind := 0 |}.
+  Definition kState : kername := (mp, "MonadState"%bs).
+  Definition kErrT : kername := (mp, "MonadErrorT"%bs).
+  Definition kBind : kername := (mp, "bind"%bs).
+  Definition cst (b : term) : global_decl := ConstantDecl {| cst_body := Some b |}.
+
+  Definition mon_decl : global_decl :=
+    InductiveDecl {| ind_finite := BiFinite; ind_npars := 0;
+      ind_bodies := [{| ind_name := "Monad"; ind_propositional := false;
+                        ind_kelim := Universes.IntoAny;
+                        ind_ctors := [mkConstructor "Build_Monad" 1];
+                        ind_projs := [] |}] |}.
+  (** [bind M HM := match HM with Build_Monad b => b end] *)
+  Definition bind_body : term :=
+    tLambda nAnon (tLambda nAnon (tCase (iMon, 0) (tRel 0) [([nAnon], tRel 0)])).
+  (** [MonadState R W := Build_Monad (fun x => x)] *)
+  Definition state_body : term :=
+    tLambda nAnon (tLambda nAnon (tConstruct iMon 0 [tLambda nAnon (tRel 0)])).
+  (** [MonadErrorT M HM := Build_Monad (fun x => bind □ HM x)] *)
+  Definition errt_body : term :=
+    tLambda nAnon (tLambda nAnon
+      (tConstruct iMon 0 [tLambda nAnon (mkApps (tConst kBind) [tBox; tRel 1; tRel 0])])).
+  Definition ex_env : global_declarations :=
+    [(kErrT, cst errt_body); (kState, cst state_body); (kBind, cst bind_body);
+     (kMon, mon_decl)].
+  Definition ex_main : term :=
+    tLambda nAnon (mkApps (tConst kBind)
+      [tBox; mkApps (tConst kErrT) [tBox; mkApps (tConst kState) [tBox; tBox]]; tRel 0]).
+
+  Definition S_dict : term := tConstruct iMon 0 [tLambda nAnon (tRel 0)].
+  Definition D_dict : term :=
+    tConstruct iMon 0 [tLambda nAnon (mkApps (tConst kBind) [tBox; S_dict; tRel 0])].
+
+  (** The applied instance is a dictionary. *)
+  Example dict_value_applied_instance :
+    dict_value ex_env (mkApps (tConst kErrT) [tBox; mkApps (tConst kState) [tBox; tBox]])
+    = Some D_dict.
+  Proof. vm_compute. reflexivity. Qed.
+
+  (** The call through it gets a key on the reduced dictionary; the instance
+      application itself does not. *)
+  Example collect_keys_applied_instance :
+    collect_keys ex_env [] ex_main = [(kBind, [tBox; D_dict])].
+  Proof. vm_compute. reflexivity. Qed.
+
+  (** The specialized body reduces [bind]'s case on the dictionary, leaving a call
+      through the inner dictionary, which is specialized in turn. *)
+  Example spec_body_applied_instance :
+    spec_body bind_body [tBox; D_dict] =
+      tLambda nAnon (mkApps (tConst kBind) [tBox; S_dict; tRel 0]) /\
+    collect_keys ex_env [] (spec_body bind_body [tBox; D_dict]) = [(kBind, [tBox; S_dict])] /\
+    spec_body bind_body [tBox; S_dict] = tLambda nAnon (tRel 0).
+  Proof. vm_compute. repeat split. Qed.
+
+  (** The call in [main] is redirected to the specialization. *)
+  Example redirect_applied_instance fn :
+    redirect ex_env [((kBind, [tBox; D_dict]), fn)] [] ex_main =
+    tLambda nAnon (tApp (tConst fn) (tRel 0)).
+  Proof.
+    assert (h1 : mk_key ex_env kState [tBox; tBox] = None) by (vm_compute; reflexivity).
+    assert (h2 : mk_key ex_env kErrT [tBox; tApp (tApp (tConst kState) tBox) tBox] = None)
+      by (vm_compute; reflexivity).
+    assert (h3 : mk_key ex_env kBind
+                   [tBox; tApp (tApp (tConst kErrT) tBox) (tApp (tApp (tConst kState) tBox) tBox);
+                    tRel 0] = Some ((kBind, [tBox; D_dict]), [tRel 0]))
+      by (vm_compute; reflexivity).
+    assert (h4 : lookup_spec [((kBind, [tBox; D_dict]), fn)] (kBind, [tBox; D_dict]) = Some fn)
+      by (unfold lookup_spec; cbn -[eqb_key]; now rewrite eqb_key_refl).
+    cbn -[eqb_key mk_key lookup_spec].
+    rewrite h1; cbn -[eqb_key mk_key lookup_spec].
+    rewrite h2; cbn -[eqb_key mk_key lookup_spec].
+    rewrite h3, h4. reflexivity.
+  Qed.
+End DictAppsExample.
 
 From Stdlib Require Import ssreflect ssrbool.
 From MetaRocq.Erasure Require Import EWellformed EWcbvEval EInduction EExtends.
@@ -390,7 +559,7 @@ Section WfTerm.
   Lemma mk_key_rest Σ0 (P : term -> bool) nm spine key rest :
     mk_key Σ0 nm spine = Some (key, rest) -> forallb P spine -> forallb P rest.
   Proof.
-    unfold mk_key. destruct callee_body => //. intros h hs.
+    unfold mk_key. destruct callee_body => //. destruct dict_value => //. intros h hs.
     apply (split_dicts_rest Σ0) in hs.
     destruct (split_dicts Σ0 spine) as [[d' ds] rr]. destruct d' => //.
     now noconf h.
@@ -597,16 +766,48 @@ Section Driver.
     apply lookup_env_wellformed in hl => //. cbn in hl. now rewrite hb in hl.
   Qed.
 
+  Lemma wf_dict_app Σs t :
+    wf_glob Σs -> extends Σs Σ ->
+    forall lvl sp0 v, wellformed Σs lvl t -> forallb (wellformed Σs lvl) sp0 ->
+    dict_app Σ sp0 t = Some v -> wellformed Σs lvl v.
+  Proof.
+    intros hwfs hext.
+    induction t; intros lvl sp0 v hw ha; rewrite ?dict_app_tApp; cbn [dict_app] => //.
+    - (* tApp *)
+      simpl in hw. move/andP: hw => [/andP [happ hf] hx].
+      destruct (dict_arg Σ t2) as [a'|] eqn:hd => //. apply IHt1 => //.
+      cbn [forallb]. rewrite ha andb_true_r.
+      destruct (dict_arg_inv _ _ _ hd) as [[-> ->]|h]; [exact hx|exact (IHt2 lvl [] a' hx eq_refl h)].
+    - (* tConst *)
+      destruct (wf_const_body _ _ _ hwfs hext hw) as [cb [-> hb]].
+      destruct (cst_body cb) as [b|] eqn:hcb => //.
+      destruct dict_body => //. destruct closedn => //. intros [= <-].
+      apply (wf_spec_beta (hasapp := hasapp)) => //.
+      eapply wellformed_up; [now apply hb|lia].
+    - (* tConstruct *)
+      destruct sp0 => //. destruct (_ && _) => //. now intros [= <-].
+  Qed.
+
+  Lemma dict_app_closed Σ0 t : forall sp0 v,
+    dict_app Σ0 sp0 t = Some v -> closedn 0 t /\ closedn 0 v.
+  Proof.
+    induction t; intros sp0 v; rewrite ?dict_app_tApp; cbn [dict_app] => //.
+    - destruct (dict_arg Σ0 t2) as [a'|] eqn:hd => //. intros h.
+      apply IHt1 in h as [h1 h2]. split; [|exact h2]. cbn. rewrite h1 /=.
+      destruct (dict_arg_inv _ _ _ hd) as [[-> ->]|h] => //. exact (proj1 (IHt2 _ _ h)).
+    - destruct lookup_constant => //. destruct cst_body => //.
+      destruct dict_body => //. destruct closedn eqn:hc => //. now intros [= <-].
+    - destruct sp0 => //. destruct (_ && _) eqn:h => //. intros [= <-].
+      move/andP: h => [_ h] //.
+  Qed.
+
   Lemma wf_dict_value Σs k t v :
     wf_glob Σs -> extends Σs Σ -> wellformed Σs k t ->
     dict_value Σ t = Some v -> wellformed Σs 0 v.
   Proof.
-    intros hwfs hext hw. destruct t; cbn [dict_value] => //.
-    - destruct (wf_const_body _ _ _ hwfs hext hw) as [cb [-> hb]].
-      destruct (cst_body cb) as [[]|] => //. destruct (_ && _) => //.
-      intros [= <-]. now apply hb.
-    - destruct (is_record_ind _ _ && _) eqn:h => //. intros [= <-].
-      move/andP: h => [_ hc]. eapply wf_closed_down; tea.
+    intros hwfs hext hw hd. apply dict_value_app in hd.
+    pose proof (dict_app_closed _ _ _ _ hd) as [_ hc].
+    eapply wf_closed_down; [|exact hc]. eapply wf_dict_app; tea. reflexivity.
   Qed.
 
   Lemma wf_prefix_elt Σs k t isd v :
@@ -635,6 +836,7 @@ Section Driver.
   Proof.
     intros hwfs hext hw hs. unfold mk_key.
     destruct (callee_body Σ nm) as [b|] eqn:hcb => //.
+    destruct dict_value => //.
     pose proof (wf_split_dicts _ _ _ hwfs hext hs) as hd.
     pose proof (split_dicts_saw Σ spine) as hne.
     destruct (split_dicts Σ spine) as [[d' ds] rr]. destruct d' => //.
@@ -1078,8 +1280,30 @@ Qed.
 
 Lemma prefix_elt_closed Σ t r : prefix_elt Σ t = Some r -> closedn 0 t.
 Proof.
-  unfold prefix_elt, dict_value. destruct t => //.
-  destruct (closedn 0 (tConstruct _ _ _)) eqn:h => //. now rewrite andb_false_r.
+  unfold prefix_elt. destruct dict_value eqn:hd.
+  - intros _. now apply dict_value_app, dict_app_closed in hd as [hd _].
+  - now destruct t.
+Qed.
+
+Lemma dict_arg_prefix_elt Σ t d : dict_arg Σ t = Some d -> exists isd, prefix_elt Σ t = Some (isd, d).
+Proof.
+  unfold prefix_elt. intros h.
+  destruct t; cbn [dict_arg] in h; try (rewrite h; now eexists).
+  noconf h. now eexists.
+Qed.
+
+Lemma dict_app_mkApps Σ hd l : forall args d,
+  dict_app Σ args (mkApps hd l) = Some d ->
+  exists ds, Forall2 (fun a d => exists isd, prefix_elt Σ a = Some (isd, d)) l ds /\
+    dict_app Σ (ds ++ args) hd = Some d.
+Proof.
+  induction l as [|x l IH] using rev_ind; intros args d.
+  - intros h. now exists [].
+  - rewrite mkApps_app. cbn [mkApps]. rewrite dict_app_tApp.
+    destruct (dict_arg Σ x) as [x'|] eqn:hx => // h.
+    destruct (IH _ _ h) as [ds [h1 h2]]. exists (ds ++ [x']). split.
+    + apply Forall2_app => //. constructor; [now apply dict_arg_prefix_elt|constructor].
+    + now rewrite -app_assoc.
 Qed.
 
 Lemma split_dicts_spec Σ sp :
@@ -1116,7 +1340,7 @@ Proof.
       destruct mk_key as [[key rest]|] eqn:hk; [destruct lookup_spec eqn:hl|];
       rewrite !closedn_mkApps; cbn; try (now apply hsp).
       intros h. eapply hsp; tea.
-      unfold mk_key in hk. destruct callee_body => //.
+      unfold mk_key in hk. destruct callee_body => //. destruct dict_value => //.
       destruct (split_dicts_spec Σ sp') as [pre [h1 h2]].
       destruct (split_dicts Σ sp') as [[d ds] rr]. destruct d => //. noconf hk. cbn in *.
       rewrite h1 forallb_app h andb_true_r.
@@ -1153,65 +1377,95 @@ Section Redirect.
   Hypothesis Hraw : forall c d, lookup_env Σs c = Some d ->
     lookup_env Σ c = Some d /\ lookup_env Σa c = Some d.
   Hypothesis Hokenv : fix_ok_env Σa.
+  Hypothesis Hclenv : closed_env Σa.
+
+  (** The dictionary found in the redirected [a], if any, is related to [a]. *)
+  Definition Dg (a : term) : Prop := forall d, dict_value Σ (rd a) = Some d -> G a d.
 
   Lemma G_prefix_elt k a isd d :
-    wellformed Σs k a -> G a (rd a) -> prefix_elt Σ (rd a) = Some (isd, d) ->
+    wellformed Σs k a -> G a (rd a) -> Dg a -> prefix_elt Σ (rd a) = Some (isd, d) ->
     G a d /\ closedn 0 a.
   Proof.
-    intros hw hG hp. split.
+    intros hw hG hD hp. split.
     2:{ apply prefix_elt_closed in hp.
         apply (redirect_closed_inv Σ seen a 0 [] [] (Forall2_nil _) hp). }
     unfold prefix_elt in hp. destruct (dict_value Σ (rd a)) as [d0|] eqn:hd.
-    - noconf hp. unfold dict_value in hd. destruct (rd a) eqn:ha => //.
-      + destruct (lookup_constant Σ k0) as [cb|] eqn:hl => //.
-        destruct (cst_body cb) as [[]|] eqn:hb => //.
-        destruct (_ && _) eqn:hc => //. noconf hd.
-        move/andP: hc => [_ hc].
-        assert (hnin : ~ In k0 (map snd seen)).
-        { intros hin. apply in_map_iff in hin as [[key fn] [<- hin]].
-          apply Hseen in hin as [hin _]. unfold lookup_constant in hl. cbn in hl.
-          now rewrite hin in hl. }
-        apply (redirect_const_inv _ _ _ hnin) in ha as [_ ->].
-        simpl in hw. move/andP: hw => [_ hw].
-        unfold lookup_constant in hw, hl.
-        destruct (lookup_env Σs k0) as [dd|] eqn:hls => //.
-        apply Hraw in hls as [h1 h2]. rewrite h1 in hl. destruct dd => //. noconf hl.
-        apply G_s. eapply Gs_unfold; [exact h2|exact hb|exact hc|apply G_refl; eapply fix_ok_env_lookup; [exact Hokenv|exact h2|exact hb]].
-      + destruct (_ && _) => //. now noconf hd.
+    - noconf hp. now apply hD.
     - destruct (rd a) eqn:ha => //. now noconf hp.
   Qed.
 
   Lemma G_prefix sp1 : forall k ds,
-    Forall (fun a => wellformed Σs k a /\ G a (rd a)) sp1 ->
+    Forall (fun a => wellformed Σs k a /\ G a (rd a) /\ Dg a) sp1 ->
     Forall2 (fun a d => exists isd, prefix_elt Σ a = Some (isd, d)) (map rd sp1) ds ->
     Forall2 G sp1 ds /\ forallb (closedn 0) sp1.
   Proof.
     induction sp1; intros k ds hf h2; cbn in h2.
     - inversion h2; subst. split; auto.
     - inversion h2 as [|? ? ? ? [isd hp] h2']; subst.
-      inversion hf as [|? ? [hw hg] hf']; subst.
-      destruct (G_prefix_elt _ _ _ _ hw hg hp) as [h1 hc].
+      inversion hf as [|? ? [hw [hg hD]] hf']; subst.
+      destruct (G_prefix_elt _ _ _ _ hw hg hD hp) as [h1 hc].
       destruct (IHsp1 _ _ hf' h2') as [h3 h4]. split; [constructor; auto|].
       cbn. now rewrite hc h4.
   Qed.
 
-  Lemma G_redirect t : forall k sp, wellformed Σs k t ->
-    Forall (fun a => wellformed Σs k a /\ G a (rd a)) sp ->
-    G (mkApps t sp) (redirect Σ seen (map rd sp) t).
+  (** An instance constant applied to dictionaries unfolds and beta-reduces to the
+      dictionary [dict_app] computes. *)
+  Lemma G_dict_const k nm sp ds d :
+    wellformed Σs k (tConst nm) -> Forall2 G sp ds ->
+    dict_app Σ ds (tConst nm) = Some d -> G (mkApps (tConst nm) sp) d.
   Proof.
-    assert (hsp : forall k sp, Forall (fun a => wellformed Σs k a /\ G a (rd a)) sp ->
+    intros hw hg. cbn [dict_app].
+    destruct (lookup_constant Σ nm) as [cb|] eqn:hl => //.
+    destruct (cst_body cb) as [b|] eqn:hb => //.
+    destruct dict_body => //. destruct closedn => //. intros [= <-].
+    simpl in hw. move/andP: hw => [_ hw].
+    unfold lookup_constant in hw, hl.
+    destruct (lookup_env Σs nm) as [dd|] eqn:hls => //.
+    apply Hraw in hls as [h1 h2]. rewrite h1 in hl. destruct dd => //. noconf hl.
+    assert (hcb : closedn 0 b).
+    { pose proof (lookup_env_closed Hclenv h2) as hc. cbn in hc. now rewrite hb in hc. }
+    apply (G_spec_beta Σa Σb) => //.
+    apply G_s. eapply Gs_unfold; [exact h2|exact hb|exact hcb|].
+    apply G_refl. eapply fix_ok_env_lookup; [exact Hokenv|exact h2|exact hb].
+  Qed.
+
+  Lemma dict_app_spec_const seen' fn args d :
+    In fn (map snd seen') -> (forall (k : dkey) fn, In (k, fn) seen' -> lookup_env Σ fn = None) ->
+    dict_app Σ args (tConst fn) = Some d -> False.
+  Proof.
+    intros hin hs. apply in_map_iff in hin as [[key fn'] [<- hin]].
+    apply hs in hin. cbn [dict_app]. unfold lookup_constant. cbn in hin. now rewrite hin.
+  Qed.
+
+  Lemma G_redirect t : forall k sp, wellformed Σs k t ->
+    Forall (fun a => wellformed Σs k a /\ G a (rd a) /\ Dg a) sp ->
+    G (mkApps t sp) (redirect Σ seen (map rd sp) t) /\
+    (forall d, dict_value Σ (redirect Σ seen (map rd sp) t) = Some d -> G (mkApps t sp) d).
+  Proof.
+    assert (hsp : forall k sp, Forall (fun a => wellformed Σs k a /\ G a (rd a) /\ Dg a) sp ->
               Forall2 G sp (map rd sp)).
-    { intros k sp h. eapply Forall_F2; tea. now intros x [_ h']. }
+    { intros k sp h. eapply Forall_F2; tea. now intros x [_ [h' _]]. }
     induction t using term_forall_list_ind; intros k sp hw Hsp; cbn [redirect map_subterms].
-    all: try (pose proof (fun k h => IHt k [] h (Forall_nil _)) as IH0; cbn in IH0).
-    all: try (pose proof (fun k h => IHt1 k [] h (Forall_nil _)) as IH1; cbn in IH1).
-    all: try (pose proof (fun k h => IHt2 k [] h (Forall_nil _)) as IH2; cbn in IH2).
+    all: try (pose proof (fun k h => proj1 (IHt k [] h (Forall_nil _))) as IH0; cbn in IH0).
+    all: try (pose proof (fun k h => proj1 (IHt1 k [] h (Forall_nil _))) as IH1; cbn in IH1).
+    all: try (pose proof (fun k h => proj1 (IHt2 k [] h (Forall_nil _))) as IH2; cbn in IH2).
     7:{ (* tApp *) simpl in hw. move/andP: hw => [/andP [happ h1] h2].
-        apply (IHt1 k (t2 :: sp)); [exact h1|]. constructor; [split; [exact h2|exact (IH2 k h2)]|exact Hsp]. }
+        apply (IHt1 k (t2 :: sp)); [exact h1|]. constructor; [|exact Hsp].
+        split; [exact h2|split; [exact (IH2 k h2)|]].
+        exact (proj2 (IHt2 k [] h2 (Forall_nil _))). }
     7:{ (* tConst *)
+        assert (hdict : forall d, dict_value Σ (mkApps (tConst s) (map rd sp)) = Some d ->
+                          G (mkApps (tConst s) sp) d).
+        { intros d hd. apply dict_value_app, dict_app_mkApps in hd as (ds & h1 & h2).
+          rewrite app_nil_r in h2. destruct (G_prefix _ _ _ Hsp h1) as [hg _].
+          eapply G_dict_const; tea. }
         destruct mk_key as [[key rest]|] eqn:hk; [destruct lookup_spec eqn:hl|];
-          try (apply G_mkApps; [now apply G_refl|now eapply hsp]).
-        unfold mk_key in hk. destruct callee_body => //.
+          try (split; [apply G_mkApps; [now apply G_refl|now eapply hsp]|exact hdict]).
+        split.
+        2:{ intros d hd. exfalso. apply dict_value_app, dict_app_mkApps in hd as (ds & _ & hd).
+            eapply dict_app_spec_const; [|exact (fun k fn h => proj1 (Hseen k fn h))|exact hd].
+            now eapply lookup_spec_In. }
+        unfold mk_key in hk. destruct callee_body => //. destruct dict_value => //.
         destruct (split_dicts_spec Σ (map rd sp)) as [pre [h1 h2]].
         destruct (split_dicts Σ (map rd sp)) as [[d ds] rr]. destruct d => //. noconf hk.
         cbn in h1, h2.
@@ -1223,36 +1477,47 @@ Section Redirect.
         eapply G_fold; [exact hd|exact hb| |].
         - rewrite closedn_mkApps. cbn. exact hc.
         - apply G_mkApps; [now apply G_refl|exact hg]. }
-    all: apply G_mkApps; [|now eapply hsp].
+    7:{ (* tConstruct *)
+        assert (HG : G (mkApps (tConstruct i n args) sp)
+                       (mkApps (tConstruct i n (map rd args)) (map rd sp))).
+        { apply G_mkApps; [|now eapply hsp]. clear Hsp hsp. simpl in hw; rtoProp.
+          assert (ha : forallb (wellformed Σs k) args).
+          { destruct cstr_as_blocks; [now move/andP: H0 => [_ h]|now destruct args]. }
+          apply G_s; constructor. eapply All_F2_cond; [exact X|exact ha|].
+          cbn; intros x Hx hx. exact (proj1 (Hx k [] hx (Forall_nil _))). }
+        split; [exact HG|]. intros d hd.
+        apply dict_value_app, dict_app_mkApps in hd as (ds & h1 & h2). rewrite app_nil_r in h2.
+        destruct ds; cbn [dict_app] in h2 => //.
+        apply Forall2_length in h1. rewrite length_map in h1. destruct sp => //.
+        cbn in HG |- *. destruct (_ && _) => //. now noconf h2. }
+    all: split; [|intros d hd; exfalso; apply dict_value_app, dict_app_mkApps in hd as (? & _ & hd);
+                  cbn in hd; try discriminate].
+    all: try (apply G_mkApps; [|now eapply hsp]).
     all: clear Hsp hsp; simpl in hw; rtoProp.
     all: try (apply G_s; constructor; eauto; fail).
     - apply G_s; constructor. eapply All_F2_cond; [exact X|exact H0|].
-      cbn; intros x Hx hx. exact (Hx k [] hx (Forall_nil _)).
-    - assert (ha : forallb (wellformed Σs k) args).
-      { destruct cstr_as_blocks; [now move/andP: H0 => [_ h]|now destruct args]. }
-      apply G_s; constructor. eapply All_F2_cond; [exact X|exact ha|].
-      cbn; intros x Hx hx. exact (Hx k [] hx (Forall_nil _)).
+      cbn; intros x Hx hx. exact (proj1 (Hx k [] hx (Forall_nil _))).
     - apply G_s; constructor; [exact (IH0 k H2)|].
       eapply All_F2_cond; [exact X|exact H1|].
-      cbn; intros x Hx hx. split; auto. exact (Hx _ [] hx (Forall_nil _)).
+      cbn; intros x Hx hx. split; auto. exact (proj1 (Hx _ [] hx (Forall_nil _))).
     - unfold wf_fix_gen in H0. move/andP: H0 => [_ h].
       apply G_s; constructor.
       + eapply All_F2_cond; [exact X|exact h|].
-        cbn; intros x Hx hx. repeat split; auto. exact (Hx _ [] hx (Forall_nil _)).
+        cbn; intros x Hx hx. repeat split; auto. exact (proj1 (Hx _ [] hx (Forall_nil _))).
       + apply fix_shape_map; [now intros []|]. now apply fix_shape_flag.
     - unfold wf_fix_gen in H0. move/andP: H0 => [_ h].
       apply G_s; constructor. eapply All_F2_cond; [exact X|exact h|].
-      cbn; intros x Hx hx. repeat split; auto. exact (Hx _ [] hx (Forall_nil _)).
+      cbn; intros x Hx hx. repeat split; auto. exact (proj1 (Hx _ [] hx (Forall_nil _))).
     - destruct p as [? []]; try (apply G_s; constructor; fail).
       depelim X. destruct p as [Hd Hv]. destruct a; cbn in *.
       unfold test_array_model in H0; cbn in H0. move/andP: H0 => [h1 h2].
-      apply G_s; constructor; [exact (Hd k [] h1 (Forall_nil _))|].
+      apply G_s; constructor; [exact (proj1 (Hd k [] h1 (Forall_nil _)))|].
       eapply All_F2_cond; [exact Hv|exact h2|].
-      cbn; intros y Hy hy. exact (Hy k [] hy (Forall_nil _)).
+      cbn; intros y Hy hy. exact (proj1 (Hy k [] hy (Forall_nil _))).
   Qed.
 
   Lemma G_redirect0 k t : wellformed Σs k t -> G t (rd t).
-  Proof. intros h. exact (G_redirect t k [] h (Forall_nil _)). Qed.
+  Proof. intros h. exact (proj1 (G_redirect t k [] h (Forall_nil _))). Qed.
 
 End Redirect.
 
@@ -1442,6 +1707,7 @@ Section Chain.
           + eexists; split; [apply hlk, hseenI, hin|reflexivity].
         - intros c d hl. split; [now apply hext|]. now apply hlk, hraw.
         - exact ok3.
+        - exact cl3.
         - exact hX. }
       destruct (body_stage pre ienv fn _
                   (specialize_instances (redirect Σ seen [] (spec_body b k.2))) t cl4 ok4 hc hct)
@@ -1473,7 +1739,7 @@ Section Chain.
                   (spec_key Σ fuel (k :: stack))
                   (collect_keys Σ [] (spec_body b k.2))) as hf.
     forward hf. { intros a c ha hc. now apply IH. }
-    forward hf. { now apply (collect_keys_good Σ Σs hwfs hext _ 0). }
+    forward hf. { now apply (collect_keys_good (hasapp := hasapp) Σ Σs hwfs hext _ 0). }
     specialize (hf (seen, env, budget) hi).
     destruct fold_left as [[seen' env'] budget'']. cbn in hf.
     destruct fresh_name as [fn|] eqn:hfn; cbn; auto.
@@ -1510,7 +1776,7 @@ Section Chain.
     pose proof (spec_keys_chain Σs (body_keys Σ d) acc.1 acc.2 hwfs hexts) as hk.
     forward hk.
     { destruct d as [[[b|]]|]; cbn; try constructor.
-      now apply (collect_keys_good Σ Σs hwfs hexts _ 0). }
+      now apply (collect_keys_good (hasapp := hasapp) Σ Σs hwfs hexts _ 0). }
     forward hk. { now exists ienv0. }
     destruct spec_keys as [seen env]. cbn in hk, hinv |- *. destruct hk as [ienv hi].
     pose proof hi as [hinv' hraw hseenI hnames hcl hfo hch].
@@ -1558,6 +1824,7 @@ Section Chain.
           + eexists; split; [apply hlk, hseenI, hin|reflexivity].
         - intros c d hl. split; [now apply hexts|]. now apply hlk, hraw.
         - exact okE.
+        - exact clE.
         - exact hd. }
       destruct (body_stage pre ienv kn _ (specialize_instances (redirect Σ seen [] b)) t cl1 ok1 hc hct)
         as [s2 [cl2 ok2]].
@@ -1591,7 +1858,7 @@ Section Chain.
     set (acc := fold_right _ _ _) in *.
     pose proof (spec_keys_chain Σ (collect_keys Σ [] main) acc.1 acc.2 hwf) as hk.
     forward hk. { now intros ? ? ?. }
-    forward hk. { apply (collect_keys_good Σ Σ hwf) with (k := 0) => //. }
+    forward hk. { apply (collect_keys_good (hasapp := hasapp) Σ Σ hwf) with (k := 0) => //. }
     specialize (hk hi). destruct spec_keys as [seen env]. cbn in hk.
     destruct hk as [ienv hk].
     pose proof hk as [hinv hraw hseenI hnames hcl hfo hch].
@@ -1610,6 +1877,7 @@ Section Chain.
         + eexists; split; [apply hseenI, hin|reflexivity].
       - intros c d hl. split; auto.
       - exact okΣ.
+      - exact clΣ.
       - exact hm. }
     assert (hc1 : closedn 0 (redirect Σ seen [] main)) by (eapply G_closed; tea).
     assert (hG2 : G ienv ienv (redirect Σ seen [] main)
