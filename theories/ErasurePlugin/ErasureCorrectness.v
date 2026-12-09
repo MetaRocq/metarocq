@@ -2237,6 +2237,8 @@ Section PCUICErase.
     { destruct isf as [isf|[ind [c [args [-> hlt]]]]].
       - exact (ETransform.obseq_function lambdabox_eta_expand_etransform _ _ _ _ _ obsw isf).
       - destruct obsw as [rel [vw]].
+        move: heta; cbn [transform lambdabox_eta_expand_transform].
+        rewrite lambdabox_eta_expand_program_spec /= => heta.
         exact (eta_partial_ctor_isFunctionS ΣE ind c args w hlt rel vw heta). }
     set (F := transform lambdabox_eta_expand_transform (ΣE, tE) a2) in *.
     clearbody F.

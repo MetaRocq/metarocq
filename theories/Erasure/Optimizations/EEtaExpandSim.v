@@ -1320,7 +1320,7 @@ Qed.
 Ltac dc := repeat match goal with H : _ /\ _ |- _ => destruct H end.
 
 Ltac nosp := let Hsm := fresh "Hsm" in
-  intros ? ? ? ? ? ? Hsm; cbn [spine_missing] in Hsm; lia.
+  intros ? ? ? ? ? ? Hsm; cbn [spine_missing_gen] in Hsm; lia.
 
 Lemma eta_R_gen Σ Σ' t :
   (forall Γ napp, R Σ Σ' Γ t (eta Σ Γ napp t)) /\
@@ -1331,68 +1331,68 @@ Proof.
   induction t using term_forall_list_ind; dc.
   - split; [intros; apply R_s; constructor|nosp].
   - split.
-    + intros. cbn [eta]. apply R_s. destruct nth_error eqn:E; [destruct Nat.ltb|]; constructor; auto.
-    + intros Γ args args' k Hne Hk Hsm Hl. cbn [spine_missing] in Hsm. cbn [eta].
+    + intros. cbn [eta_gen]. apply R_s. destruct nth_error eqn:E; [destruct Nat.ltb|]; constructor; auto.
+    + intros Γ args args' k Hne Hk Hsm Hl. cbn [spine_missing_gen] in Hsm. cbn [eta_gen].
       destruct (nth_error Γ n) as [m|] eqn:E; [|lia].
       rewrite (proj2 (Nat.ltb_ge _ _)); [lia|].
       eapply R_spine_rel; tea; lia.
   - split; [intros; apply R_s; constructor|nosp].
-  - split; [|nosp]. intros. cbn [eta]. apply R_s. constructor. apply Rl_Forall2, Forall2_map_self.
+  - split; [|nosp]. intros. cbn [eta_gen]. apply R_s. constructor. apply Rl_Forall2, Forall2_map_self.
     eapply All_impl; [exact X|]. cbn. intros ? [H _]. apply H.
-  - split; [intros; cbn [eta]; apply R_s; constructor; auto|nosp].
-  - split; [intros; cbn [eta]; apply R_s; constructor; auto|nosp].
+  - split; [intros; cbn [eta_gen]; apply R_s; constructor; auto|nosp].
+  - split; [intros; cbn [eta_gen]; apply R_s; constructor; auto|nosp].
   - lazymatch goal with
     | B1 : forall Γ args args' k, _ -> _ -> spine_missing Σ Γ t1 = _ -> _,
       A2 : forall Γ napp, R Σ Σ' Γ t2 _ |- _ => rename B1 into SP1, A2 into IH2 end.
     split.
     + intros Γ napp. rewrite eta_tApp. cbn zeta.
       destruct (Nat.ltb_spec napp (spine_missing Σ Γ (tApp t1 t2))) as [Hlt|Hge].
-      * cbn [spine_missing] in Hlt |- *.
+      * cbn [spine_missing_gen] in Hlt |- *.
         apply (SP1 Γ [t2] [eta Σ Γ 0 t2] (Nat.pred (spine_missing Σ Γ t1))); [congruence|lia|cbn; lia|].
         constructor; [apply IH2|constructor].
       * apply R_s, Rs_app; auto.
-    + intros Γ args args' k Hne Hk Hsm Hl. cbn [spine_missing] in Hsm.
+    + intros Γ args args' k Hne Hk Hsm Hl. cbn [spine_missing_gen] in Hsm.
       rewrite eta_tApp. cbn zeta.
-      rewrite (proj2 (Nat.ltb_ge _ _)); [cbn [spine_missing]; lia|].
+      rewrite (proj2 (Nat.ltb_ge _ _)); [cbn [spine_missing_gen]; lia|].
       change (mkApps (tApp ?a ?b) ?l) with (mkApps a (b :: l)).
       apply (SP1 Γ (t2 :: args) (eta Σ Γ 0 t2 :: args') k); [congruence|lia|cbn; lia|].
       constructor; auto.
   - split; [intros; apply R_s; constructor|nosp].
   - split.
-    + intros Γ napp. cbn [eta]. apply R_s. destruct args as [|x args].
+    + intros Γ napp. cbn [eta_gen]. apply R_s. destruct args as [|x args].
       * cbn [map]. destruct lookup_constructor_pars_args as [[p a]|] eqn:E.
         -- destruct Nat.ltb; [now apply Rs_construct_eta|constructor; constructor].
         -- constructor; constructor.
       * constructor. apply Rl_Forall2, Forall2_map_self.
         eapply All_impl; [exact X|]. cbn. intros ? [Hx _]. apply Hx.
-    + intros Γ args0 args0' k Hne Hk Hsm Hl. destruct args as [|x args]; cbn [spine_missing] in Hsm; [|lia].
-      cbn [eta map]. destruct lookup_constructor_pars_args as [[p a]|] eqn:E; [|lia].
+    + intros Γ args0 args0' k Hne Hk Hsm Hl. destruct args as [|x args]; cbn [spine_missing_gen] in Hsm; [|lia].
+      cbn [eta_gen map]. destruct lookup_constructor_pars_args as [[p a]|] eqn:E; [|lia].
       rewrite (proj2 (Nat.ltb_ge _ _)); [lia|].
       eapply R_spine_constr; tea; lia.
-  - split; [|nosp]. intros. cbn [eta]. apply R_s. constructor; [auto|]. apply Rbrs_Forall2, Forall2_map_self.
+  - split; [|nosp]. intros. cbn [eta_gen]. apply R_s. constructor; [auto|]. apply Rbrs_Forall2, Forall2_map_self.
     eapply All_impl; [exact X|]. cbn. intros ? [Hx _]. split; cbn; auto.
-  - split; [intros; cbn [eta]; apply R_s; constructor; auto|nosp].
+  - split; [intros; cbn [eta_gen]; apply R_s; constructor; auto|nosp].
   - assert (Hd : forall Γ, Rdefs Σ Σ' (fix_ctx m ++ Γ) m
               (map (map_def (eta Σ (rev_map fix_arity m ++ Γ) 0)) m)).
     { intros Γ. apply Rdefs_Forall2, Forall2_map_self. unfold fix_ctx.
       eapply All_impl; [exact X|]. cbn. intros ? [Hx _]. repeat split; cbn; auto. }
     split.
-    + intros Γ napp. cbn [eta]. apply R_s.
+    + intros Γ napp. cbn [eta_gen]. apply R_s.
       destruct nth_error as [d|] eqn:E; [destruct (isLambda (dbody d)) eqn:Hl; cbn [andb]; [destruct Nat.leb|]|].
       all: try (now constructor).
-    + intros Γ args args' k Hne Hk Hsm Hl. cbn [spine_missing] in Hsm. cbn [eta].
+    + intros Γ args args' k Hne Hk Hsm Hl. cbn [spine_missing_gen] in Hsm. cbn [eta_gen].
       destruct (nth_error m n) as [d|] eqn:E; [|lia].
       unfold fix_arity in Hsm. destruct (isLambda (dbody d)) eqn:Hlam; [|lia].
       cbn [andb]. rewrite (proj2 (Nat.leb_gt _ _)); [lia|].
       eapply R_spine_fix; [apply Hd|tea..]; lia.
-  - split; [|nosp]. intros. cbn [eta]. apply R_s. constructor. apply Rdefs_Forall2, Forall2_map_self.
+  - split; [|nosp]. intros. cbn [eta_gen]. apply R_s. constructor. apply Rdefs_Forall2, Forall2_map_self.
     eapply All_impl; [exact X|]. cbn. intros ? [Hx _]. repeat split; cbn; auto.
-  - split; [|nosp]. intros. cbn [eta]. apply R_s. destruct p as [? []]; cbn; try constructor.
+  - split; [|nosp]. intros. cbn [eta_gen]. apply R_s. destruct p as [? []]; cbn; try constructor.
     destruct a as [d v]. depelim X. destruct p as [[Hd _] Hv]. cbn in Hd, Hv |- *.
     constructor; [auto|]. apply Rl_Forall2, Forall2_map_self.
     eapply All_impl; [exact Hv|]. cbn. intros ? [Hx _]. apply Hx.
-  - split; [intros; cbn [eta]; apply R_s; constructor; auto|nosp].
-  - split; [intros; cbn [eta]; apply R_s; constructor; auto|nosp].
+  - split; [intros; cbn [eta_gen]; apply R_s; constructor; auto|nosp].
+  - split; [intros; cbn [eta_gen]; apply R_s; constructor; auto|nosp].
 Qed.
 
 Lemma eta_R Σ Σ' (HΣ' : forall ind c, lookup_constructor Σ' ind c = lookup_constructor Σ ind c)
