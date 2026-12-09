@@ -4,7 +4,7 @@
     MetaRocq's [ErasureCorrectness.verified_erasure_pipeline_theorem] states that, for a PCUIC
     program of a first-order inductive type, the verified erasure pipeline computes the erasure
     of its value. This file proves a Template-level variant of it, for the untyped pipeline
-    [Erasure.erasure_pipeline_mapping] (with an empty inductive mapping), in terms of the
+    [Erasure.erasure_pipeline_mapping], with any inductive mapping, in terms of the
     observational relation of the pipeline. That pipeline does not eta-expand Template programs:
     it eta-expands the erased program on λ□ ([ETransform.lambdabox_eta_expand_transform]). The
     proof is a composition of:
@@ -22,8 +22,13 @@
       [verified_lbox_eta_erasure_pipeline_firstorder_evalue_block] are the analogues of
       [verified_erasure_pipeline_theorem] and [verified_erasure_pipeline_firstorder_evalue_block],
       without the expandedness hypotheses ([lbox_eta_precond]);
-    - its transport to the mapping variant [verified_lbox_eta_erasure_pipeline_mapping] with an
-      empty mapping ([verified_lbox_eta_erasure_pipeline_mapping_firstorder]).
+    - its extension to the mapping variant [verified_lbox_eta_erasure_pipeline_mapping]
+      ([verified_lbox_eta_erasure_pipeline_mapping_firstorder]): the passes up to the λ□
+      eta-expansion are the same ([lbox_eta_prefix_firstorder]), then the renumbering of
+      constructors by the mapping [m] keeps the value first-order ([firstorder_evalue_reorder],
+      [firstorder_ind_value_reorder]) and commutes with its translation to blocks
+      ([compile_evalue_box_strip_reorder]), so the value is [compile_value_box_mapping m], the
+      renumbering of [compile_value_box].
 
     The final theorem is [erasure_pipeline_mapping_firstorder]. Besides the erased value, it
     states that this value is a first-order value of the erased environment
@@ -267,8 +272,83 @@ Proof.
   - now rewrite hΣ.
 Qed.
 
+(** The λ□ value of a first-order value [v] once the constructors are
+    renumbered by the inductives mapping [m]: what the [_mapping]
+    pipelines produce. With [m = []] it is [compile_value_box Σ v []]. *)
+Definition compile_value_box_mapping (m : EProgram.inductives_mapping) Σ (v : PCUICAst.term) : EAst.term :=
+  EReorderCstrs.reorder m (compile_value_box Σ v []).
+
+(** ** Renumbering constructors preserves first-order values *)
+
+Lemma lookup_constructor_pars_args_reorder Σ m i n :
+  EReorderCstrs.wf_inductives_mapping Σ m ->
+  EGlobalEnv.lookup_constructor_pars_args (EReorderCstrs.reorder_env m Σ) i
+    (EReorderCstrs.lookup_constructor_ordinal m i n) =
+  EGlobalEnv.lookup_constructor_pars_args Σ i n.
+Proof.
+  move=> wfm.
+  rewrite /EGlobalEnv.lookup_constructor_pars_args -(EReorderCstrs.lookup_constructor_reorder Σ m wfm).
+  by case: EGlobalEnv.lookup_constructor => [[[mib oib] c]|].
+Qed.
+
+Lemma lookup_inductive_pars_reorder Σ m kn :
+  EGlobalEnv.lookup_inductive_pars (EReorderCstrs.reorder_env m Σ) kn =
+  EGlobalEnv.lookup_inductive_pars Σ kn.
+Proof.
+  rewrite /EGlobalEnv.lookup_inductive_pars /EGlobalEnv.lookup_minductive EReorderCstrs.lookup_env_reorder.
+  by case: EGlobalEnv.lookup_env => [[]|].
+Qed.
+
+Lemma firstorder_evalue_reorder Σ m t :
+  EReorderCstrs.wf_inductives_mapping Σ m ->
+  firstorder_evalue Σ t ->
+  firstorder_evalue (EReorderCstrs.reorder_env m Σ) (EReorderCstrs.reorder m t).
+Proof.
+  move=> wfm; move: t; apply: firstorder_evalue_elim => ind n args npars nargs hl _ ih hlen.
+  rewrite EReorderCstrs.optimize_mkApps.
+  change (EReorderCstrs.reorder m (EAst.tConstruct ind n [])) with
+    (EAst.tConstruct ind (EReorderCstrs.lookup_constructor_ordinal m ind n) []).
+  econstructor.
+  - rewrite lookup_constructor_pars_args_reorder //. exact hl.
+  - rewrite -map_skipn. by apply Forall_map.
+  - by rewrite length_map.
+Qed.
+
+Lemma firstorder_ind_value_reorder Σ m t :
+  EFirstorder.firstorder_ind_value Σ t ->
+  EFirstorder.firstorder_ind_value (EReorderCstrs.reorder_env m Σ) (EReorderCstrs.reorder m t).
+Proof.
+  move: t; apply: EFirstorder.firstorder_ind_value_rect => ind c args hco _ ih.
+  change (EReorderCstrs.reorder m (EAst.tConstruct ind c args)) with
+    (EAst.tConstruct ind (EReorderCstrs.lookup_constructor_ordinal m ind c) (map (EReorderCstrs.reorder m) args)).
+  constructor; first by rewrite EReorderCstrs.is_coind_reorder.
+  exact (All_map ih).
+Qed.
+
 Import EEnvMap.
 
+Lemma compile_evalue_box_strip_reorder (Σ Σ' : GlobalContextMap.t) m t :
+  GlobalContextMap.global_decls Σ' = EReorderCstrs.reorder_env m (GlobalContextMap.global_decls Σ) ->
+  EReorderCstrs.wf_inductives_mapping Σ m ->
+  firstorder_evalue Σ t ->
+  ERemoveParams.compile_evalue_box_strip Σ' (EReorderCstrs.reorder m t) [] =
+  EReorderCstrs.reorder m (ERemoveParams.compile_evalue_box_strip Σ t []).
+Proof.
+  move=> eΣ wfm; move: t; apply: firstorder_evalue_elim => ind n args npars nargs hl _ ih hlen.
+  have hp := lookup_constructor_pars_args_lookup_inductive_pars _ _ _ _ _ hl.
+  rewrite EReorderCstrs.optimize_mkApps.
+  change (EReorderCstrs.reorder m (EAst.tConstruct ind n [])) with
+    (EAst.tConstruct ind (EReorderCstrs.lookup_constructor_ordinal m ind n) []).
+  rewrite (ERemoveParams.compile_evalue_box_strip_mkApps (npars := npars)).
+  { by rewrite GlobalContextMap.lookup_inductive_pars_spec eΣ lookup_inductive_pars_reorder. }
+  rewrite (ERemoveParams.compile_evalue_box_strip_mkApps (npars := npars)).
+  { by rewrite GlobalContextMap.lookup_inductive_pars_spec. }
+  rewrite !app_nil_r.
+  change (EReorderCstrs.reorder m (EAst.tConstruct ind n ?l)) with
+    (EAst.tConstruct ind (EReorderCstrs.lookup_constructor_ordinal m ind n) (map (EReorderCstrs.reorder m) l)).
+  f_equal. rewrite map_map -!map_skipn map_map.
+  apply map_ext_Forall. exact ih.
+Qed.
 
 Lemma erase_preserves_inductives_eta_env_gen Σ Σ0 Σ' :
   erase_preserves_inductives Σ Σ' ->
@@ -334,30 +414,25 @@ Section pipeline_obseq_lbox_eta.
 
   Let v_t := compile_value_box (PCUICExpandLets.trans_global_env Σ) v [].
 
-  Lemma verified_lbox_eta_erasure_pipeline_firstorder pr v' :
-    obseq (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr
-      (transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr) v v' ->
-    let Σ' := (transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr).1 in
-    v' = v_t /\ firstorder_evalue_block Σ' v' /\ ∥ EFirstorder.firstorder_ind_value Σ' v' ∥.
+  (** What the passes up to η-expansion make of [v]: a first-order value, well formed
+      and expanded, whose translation to blocks is [v_t]. *)
+  Lemma lbox_eta_prefix_firstorder (P1 : Transform.program global_env_ext_map PCUICAst.term)
+    (P2 P3 : Transform.program GlobalContextMap.t EAst.term) prE v2 v3 :
+    P1 = PCUICExpandLets.expand_lets_program (Σ, t) ->
+    P2 = transform (erase_transform_noeta (guard := fake_guard_impl)) P1 prE ->
+    P3 = lambdabox_eta_expand_program P2 ->
+    post (erase_transform_noeta (guard := fake_guard_impl)) P2 ->
+    post lambdabox_eta_expand_transform P3 ->
+    Extract.erases P1.1 [] (PCUICExpandLets.trans v) v2 ->
+    EEtaExpandSim.eta_value_rel P2.1 v2 v3 /\ ∥ EWcbvEval.value (wfl := EWcbvEval.default_wcbv_flags) (EEtaExpand.eta_expand_env P2.1) v3 ∥ ->
+    [/\ firstorder_evalue P3.1 v3,
+      @EWellformed.wellformed EWellformed.all_env_flags P3.1 0 v3,
+      EEtaExpandedFix.expanded P3.1 [] v3,
+      EConstructorsAsBlocks.compile_evalue_box (ERemoveParams.strip P3.1 v3) [] = v_t &
+      ∥ EFirstorder.firstorder_ind_value P3.1 v_t ∥].
   Proof.
-    intros obs Σ'. subst Σ'.
-    unfold verified_lbox_eta_erasure_pipeline in *.
-    apply obseq_compose_inv in obs as (v3 & obs3 & obsL).
-    apply obseq_compose_inv in obs3 as (v2 & obs2 & obsE).
-    apply obseq_compose_inv in obs2 as (v1 & obs1 & obsR).
-    cbn [obseq pcuic_expand_lets_transform_noeta erase_transform_noeta lambdabox_eta_expand_transform] in obs1, obsR, obsE.
-    cbn [transform compose].
-    set (P1 := run (pcuic_expand_lets_transform_noeta _) (Σ, t) pr) in *.
-    set (P2 := run (Transform.compose _ erase_transform_noeta _) (Σ, t) pr) in *.
-    match type of obsL with obseq _ ?P _ _ _ _ => set (P3 := P) in * end.
-    have hpost2 : post erase_transform_noeta P2
-      by match goal with [ P2 := run ?o ?p ?h |- _ ] => exact (correctness o p h) end.
-    have hpost3 : post lambdabox_eta_expand_transform P3
-      by match goal with [ P3 := run ?o ?p ?h |- _ ] => exact (correctness o p h) end.
-    have [prE eP2] : exists prE, P2 = transform erase_transform_noeta P1 prE := ex_intro _ _ eq_refl.
-    have eP3 : P3 = lambdabox_eta_expand_program P2 := eq_refl.
-    have eP1 : P1 = PCUICExpandLets.expand_lets_program (Σ, t) := eq_refl.
-    subst v1.
+    move=> eP1 eP2 eP3 hpost2 hpost3 obsR obsE.
+    subst P1. set (P1 := PCUICExpandLets.expand_lets_program (Σ, t)) in *.
     (* Let expansion *)
     have hv := fo_v Σ HΣ t v i u args typing fo Heval.
     have eqtr : PCUICExpandLets.trans v = v.
@@ -372,21 +447,21 @@ Section pipeline_obseq_lbox_eta.
     (* Erasure *)
     have ev2 : v2 = ErasureFunctionProperties.compile_value_erase v [].
     { eapply ErasureFunctionProperties.erases_firstorder'; [|exact hvt|exact obsR].
-      first [exact wft|rewrite eP1; exact wft|subst P1; exact wft]. }
+      exact wft. }
     subst v2.
     destruct typing as [ty], Heval as [ev].
     have nin : PCUICSN.NormalizationIn P1.1.
-    { rewrite eP1. apply Normalisation. exact wft. }
+    { apply Normalisation. exact wft. }
     have ty1 : PCUICTyping.typing P1.1 [] P1.2
       (PCUICAst.mkApps (PCUICAst.tInd i u) (map PCUICExpandLets.trans args)).
-    { rewrite eP1. pose proof (PCUICExpandLetsCorrectness.expand_lets_sound ty) as X1.
+    { pose proof (PCUICExpandLetsCorrectness.expand_lets_sound ty) as X1.
       rewrite PCUICExpandLetsCorrectness.trans_mkApps in X1. exact X1. }
     have ax1 : PCUICClassification.axiom_free P1.1.
-    { rewrite eP1. now eapply (PCUICExpandLetsCorrectness.trans_axiom_free Σ). }
+    { now eapply (PCUICExpandLetsCorrectness.trans_axiom_free Σ). }
     have fo1 : PCUICFirstorder.firstorder_ind P1.1 (PCUICFirstorder.firstorder_env P1.1) i.
-    { rewrite eP1. cbn. eapply (PCUICExpandLetsCorrectness.trans_firstorder_ind Σ); eauto. }
+    { cbn. eapply (PCUICExpandLetsCorrectness.trans_firstorder_ind Σ); eauto. }
     have ev1 : PCUICWcbvEval.eval P1.1 P1.2 v.
-    { rewrite eP1 -eqtr. cbn.
+    { rewrite -eqtr. cbn.
       unshelve eapply (PCUICExpandLetsCorrectness.trans_wcbveval (cf := extraction_checker_flags)
         (Σ := (Σ.1, Σ.2))).
       all: first [exact ev | apply HΣ | now eapply PCUICExpandLetsCorrectness.trans_wf, HΣ
@@ -417,26 +492,152 @@ Section pipeline_obseq_lbox_eta.
     have exp3 : EEtaExpandedFix.expanded P3.1 [] w.
     { apply (@EEtaExpandSim.ctor_tree_expanded EWellformed.all_env_flags P3.1 w eq_refl eq_refl wf3).
       rewrite hP3. exact (EEtaExpandSim.ctor_tree_eta_env_gen P2.1 P2.1 w ctor2). }
-    destruct hpost3 as [[wfg3 _] [expg3 _]].
-    have prw : pre (verified_lambdabox_pipeline econf) (P3.1, w).
-    { split; split; cbn; tea. }
-    (* λ□ pipeline *)
     have E : EConstructorsAsBlocks.compile_evalue_box (ERemoveParams.strip P3.1 w) [] = v_t.
     { rewrite compile_evalue_strip //. subst w v_t.
       apply (compile_evalue_erase (PCUICExpandLets.trans_global Σ) P3.1) => //. apply wft. }
-    have [foi] := v_t_firstorder_ind Σ HΣ t v i u args (sq ty) fo (sq ev) _ hpres3.
-    have E' := E. unfold v_t in E'. rewrite -E' in foi.
-    have hv' : (transform (verified_lambdabox_pipeline econf) (P3.1, w) prw).2 = v'.
+    have foi := v_t_firstorder_ind Σ HΣ t v i u args (sq ty) fo (sq ev) _ hpres3.
+    by split.
+  Qed.
+
+  Lemma verified_lbox_eta_erasure_pipeline_firstorder pr v' :
+    obseq (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr
+      (transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr) v v' ->
+    let Σ' := (transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr).1 in
+    v' = v_t /\ firstorder_evalue_block Σ' v' /\ ∥ EFirstorder.firstorder_ind_value Σ' v' ∥.
+  Proof.
+    intros obs Σ'. subst Σ'.
+    unfold verified_lbox_eta_erasure_pipeline in *.
+    apply obseq_compose_inv in obs as (v3 & obs3 & obsL).
+    apply obseq_compose_inv in obs3 as (v2 & obs2 & obsE).
+    apply obseq_compose_inv in obs2 as (v1 & obs1 & obsR).
+    cbn [obseq pcuic_expand_lets_transform_noeta erase_transform_noeta lambdabox_eta_expand_transform] in obs1, obsR, obsE.
+    cbn [transform compose].
+    set (P1 := run (pcuic_expand_lets_transform_noeta _) (Σ, t) pr) in *.
+    set (P2 := run (Transform.compose _ erase_transform_noeta _) (Σ, t) pr) in *.
+    match type of obsL with obseq _ ?P _ _ _ _ => set (P3 := P) in * end.
+    have hpost2 : post erase_transform_noeta P2
+      by match goal with [ P2 := run ?o ?p ?h |- _ ] => exact (correctness o p h) end.
+    have hpost3 : post lambdabox_eta_expand_transform P3
+      by match goal with [ P3 := run ?o ?p ?h |- _ ] => exact (correctness o p h) end.
+    have [prE eP2] : exists prE, P2 = transform erase_transform_noeta P1 prE := ex_intro _ _ eq_refl.
+    have eP3 : P3 = lambdabox_eta_expand_program P2 := eq_refl.
+    have eP1 : P1 = PCUICExpandLets.expand_lets_program (Σ, t) := eq_refl.
+    subst v1.
+    have [fo3 wf3 exp3 E [foi]] :=
+      lbox_eta_prefix_firstorder P1 P2 P3 prE v2 v3 eP1 eP2 eP3 hpost2 hpost3 obsR obsE.
+    destruct hpost3 as [[wfg3 _] [expg3 _]].
+    have prw : pre (verified_lambdabox_pipeline econf) (P3.1, v3).
+    { split; split; cbn; tea. }
+    (* λ□ pipeline *)
+    rewrite -E in foi.
+    have hv' : (transform (verified_lambdabox_pipeline econf) (P3.1, v3) prw).2 = v'.
     { eapply obseq_lambdabox_firstorder; [|exact obsL|exact fo3|exact foi|exact foi].
       cbn. intros kn d h; exact h. }
-    have eenv := fun pr' => verified_lambdabox_pipeline_env_irrel econf (P3.1, w) P3 prw pr' eq_refl.
-    destruct (transform_lambda_box_fo_evalue_block (P3.1, w) econf prw fo3 foi) as [blk [foiv]].
+    have eenv := fun pr' => verified_lambdabox_pipeline_env_irrel econf (P3.1, v3) P3 prw pr' eq_refl.
+    destruct (transform_lambda_box_fo_evalue_block (P3.1, v3) econf prw fo3 foi) as [blk [foiv]].
     move: blk foiv. cbn zeta. rewrite hv'. move=> blk foiv.
     unfold run, time in *.
     split; [|split].
-    - rewrite -hv' (transform_lambda_box_firstorder P3.1 econf w prw fo3 foi). exact E.
+    - rewrite -hv' (transform_lambda_box_firstorder P3.1 econf v3 prw fo3 foi). exact E.
     - erewrite <- eenv. exact blk.
     - erewrite <- eenv. exact (sq foiv).
+  Qed.
+
+  (** With an inductives mapping [m]: the λ□ value is [v_t] with its constructors renumbered. *)
+  Lemma lbox_eta_mapping_firstorder m pr v' :
+    obseq (verified_lbox_eta_erasure_pipeline_mapping econf) (m, (Σ, t)) pr
+      (transform (verified_lbox_eta_erasure_pipeline_mapping econf) (m, (Σ, t)) pr) v v' ->
+    let Σ' := (transform (verified_lbox_eta_erasure_pipeline_mapping econf) (m, (Σ, t)) pr).1 in
+    v' = EReorderCstrs.reorder m v_t /\ firstorder_evalue_block Σ' v' /\
+    ∥ EFirstorder.firstorder_ind_value Σ' v' ∥.
+  Proof.
+    intros obs Σ'. subst Σ'.
+    unfold verified_lbox_eta_erasure_pipeline_mapping in *.
+    apply obseq_compose_inv in obs as (v3 & obs3 & obsL).
+    apply obseq_compose_inv in obs3 as (v2 & obs2 & obsE).
+    apply obseq_compose_inv in obs2 as (v1 & obs1 & obsR).
+    cbn [obseq pcuic_expand_lets_transform_noeta_mapping erase_transform_noeta_mapping
+      lambdabox_eta_expand_transform_mapping pcuic_expand_lets_transform_noeta
+      erase_transform_noeta lambdabox_eta_expand_transform] in obs1, obsR, obsE.
+    unfold verified_lambdabox_pipeline_mapping in obsL.
+    apply obseq_compose_inv in obsL as (v5 & obs5 & obsL).
+    apply obseq_compose_inv in obs5 as (v4 & obs4 & obsRb).
+    cbn [obseq reorder_cstrs_transformation rebuild_wf_env_transform] in obs4, obsRb.
+    subst v5 v4 v1.
+    (* The programs after η-expansion ([Q3]) and after reordering and rebuilding ([R]) *)
+    match type of obsL with obseq _ (run _ ?Q _) _ _ (EReorderCstrs.reorder ?mm _) _ =>
+      change mm with m in obsL; set (Q3 := Q) in * end.
+    match type of obsL with obseq _ ?X _ _ _ _ => set (R := X) in * end.
+    set (Q1 := run (pcuic_expand_lets_transform_noeta_mapping _) (m, (Σ, t)) pr) in *.
+    lazymatch type of obsE with EEtaExpandSim.eta_value_rel ?X _ _ /\ _ =>
+      match X with context [run ?o ?p ?h] => set (Q2 := run o p h) in * end end.
+    have hpost2 : post erase_transform_noeta_mapping Q2
+      by match goal with [ Q2 := run ?o ?p ?h |- _ ] => exact (correctness o p h) end.
+    have hpost3 : post lambdabox_eta_expand_transform_mapping Q3
+      by match goal with [ Q3 := run ?o ?p ?h |- _ ] => exact (correctness o p h) end.
+    have [prE eP2] : exists prE, Q2.2 = transform erase_transform_noeta Q1.2 prE := ex_intro _ _ eq_refl.
+    have eP3 : Q3.2 = lambdabox_eta_expand_program Q2.2 := eq_refl.
+    have eP1 : Q1.2 = PCUICExpandLets.expand_lets_program (Σ, t) := eq_refl.
+    have eR : GlobalContextMap.global_decls R.1 =
+      EReorderCstrs.reorder_env m (GlobalContextMap.global_decls Q3.2.1) := eq_refl.
+    have [fo3 wf3 exp3 E [foi]] :=
+      lbox_eta_prefix_firstorder Q1.2 Q2.2 Q3.2 prE v2 v3 eP1 eP2 eP3 (proj2 hpost2) (proj2 hpost3) obsR obsE.
+    destruct hpost3 as [wfm3 [[wfg3 _] [expg3 _]]].
+    change (is_true (EReorderCstrs.wf_inductives_mapping Q3.2.1 m)) in wfm3.
+    (* Reordering *)
+    set (w := EReorderCstrs.reorder m v3) in *.
+    have foR : firstorder_evalue R.1 w.
+    { rewrite eR. exact (firstorder_evalue_reorder _ m _ wfm3 fo3). }
+    have ER : EConstructorsAsBlocks.compile_evalue_box (ERemoveParams.strip R.1 w) [] =
+      EReorderCstrs.reorder m v_t.
+    { rewrite compile_evalue_strip //.
+      rewrite (compile_evalue_box_strip_reorder Q3.2.1 R.1 m v3 eR wfm3 fo3).
+      by rewrite -compile_evalue_strip // E. }
+    have foiR : EFirstorder.firstorder_ind_value R.1
+      (EConstructorsAsBlocks.compile_evalue_box (ERemoveParams.strip R.1 w) []).
+    { rewrite ER eR. exact (firstorder_ind_value_reorder _ m _ foi). }
+    have wfR : @EWellformed.wellformed EWellformed.all_env_flags R.1 0 w.
+    { rewrite eR.
+      exact (@EReorderCstrs.wf_optimize _ m wfm3 EWellformed.all_env_flags eq_refl v3 0 wfg3 wf3). }
+    have expR : EEtaExpandedFix.expanded R.1 [] w.
+    { rewrite eR. exact (EReorderCstrs.optimize_expanded_fix v3 wfm3 exp3). }
+    have expgR : EEtaExpandedFix.expanded_global_env R.1.
+    { rewrite eR.
+      exact (EReorderCstrs.reorder_env_expanded_fix (efl := EWellformed.all_env_flags) wfm3 wfg3 expg3). }
+    have prw : pre (verified_lambdabox_pipeline econf) (R.1, w).
+    { split; split; cbn [fst snd]; tea.
+      match goal with [ R := run ?o ?p ?h |- _ ] => have hpostR := correctness o p h end.
+      by destruct hpostR as [[wfgR _] _]. }
+    (* λ□ pipeline. Unification must not unfold [R]: equations between its projections are
+       proved by [cbn [fst]]. *)
+    have e1 : (R.1, w).1 = R.1 by cbn [fst]; reflexivity.
+    have ext : EGlobalEnv.extends (R.1, w).1 R.1 by rewrite e1 => kn d h.
+    have hv' : (transform (verified_lambdabox_pipeline econf) (R.1, w) prw).2 = v'.
+    { match type of obsL with obseq _ _ ?prX ?p' _ _ =>
+        exact (obseq_lambdabox_firstorder R (R.1, w) econf prX prw p' v' ext obsL foR foiR foiR) end. }
+    destruct (transform_lambda_box_fo_evalue_block (R.1, w) econf prw foR foiR) as [blk [foiv]].
+    move: blk foiv. cbn zeta. rewrite hv'. move=> blk foiv.
+    have eenv := fun pr' => verified_lambdabox_pipeline_env_irrel econf (R.1, w) R prw pr' e1.
+    split; [|split].
+    - rewrite -hv' (transform_lambda_box_firstorder R.1 econf w prw foR foiR). exact ER.
+    - cbn [transform compose].
+      match goal with |- context [run (verified_lambdabox_pipeline_mapping econf) ?X ?pX] =>
+        change (run (verified_lambdabox_pipeline_mapping econf) X pX) with
+          (transform (verified_lambdabox_pipeline_mapping econf) X pX) end.
+      unfold verified_lambdabox_pipeline_mapping. cbn [transform compose].
+      match goal with |- context [run (verified_lambdabox_pipeline econf) ?X ?pX] =>
+        change (run (verified_lambdabox_pipeline econf) X pX) with
+          (transform (verified_lambdabox_pipeline econf) R pX) end.
+      rewrite -eenv. exact blk.
+    - cbn [transform compose].
+      match goal with |- context [run (verified_lambdabox_pipeline_mapping econf) ?X ?pX] =>
+        change (run (verified_lambdabox_pipeline_mapping econf) X pX) with
+          (transform (verified_lambdabox_pipeline_mapping econf) X pX) end.
+      unfold verified_lambdabox_pipeline_mapping. cbn [transform compose].
+      match goal with |- context [run (verified_lambdabox_pipeline econf) ?X ?pX] =>
+        change (run (verified_lambdabox_pipeline econf) X pX) with
+          (transform (verified_lambdabox_pipeline econf) R pX) end.
+      rewrite -eenv. exact (sq foiv).
   Qed.
 
   Lemma lbox_eta_precond : pre (verified_lbox_eta_erasure_pipeline econf) (Σ, t).
@@ -493,69 +694,21 @@ Proof.
   f_equal. f_equal; apply proof_irrelevance.
 Qed.
 
-Lemma verified_lbox_eta_erasure_pipeline_mapping_obseq econf (Σ : global_env_ext_map) t pr pr' v v' :
-  obseq (verified_lbox_eta_erasure_pipeline_mapping econf) ([], (Σ, t)) pr
-    (transform (verified_lbox_eta_erasure_pipeline_mapping econf) ([], (Σ, t)) pr) v v' ->
-  obseq (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr'
-    (transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr') v v'.
-Proof.
-  intros h.
-  have e := verified_lbox_eta_erasure_pipeline_mapping_transform econf Σ t pr pr'.
-  move: h e.
-  generalize (transform (verified_lbox_eta_erasure_pipeline_mapping econf) ([], (Σ, t)) pr) as P1.
-  generalize (transform (verified_lbox_eta_erasure_pipeline econf) (Σ, t) pr') as P2.
-  move: pr pr'.
-  unfold verified_lbox_eta_erasure_pipeline_mapping, verified_lbox_eta_erasure_pipeline,
-    verified_lambdabox_pipeline_mapping.
-  intros pr pr' P2 P1.
-  do 5 (cbn [obseq compose]; unfold run, time).
-  cbn [transform obseq pcuic_expand_lets_transform_noeta_mapping erase_transform_noeta_mapping
-    lambdabox_eta_expand_transform_mapping lambdabox_eta_expand_transform
-    reorder_cstrs_transformation rebuild_wf_env_transform pcuic_expand_lets_transform_noeta
-    erase_transform_noeta fst snd].
-  intros [v3 [[v2 [[v1 [h1 h2]] [h3 h4]]] [v4 [[v5 [h5 h6]] h7]]]] e.
-  cbn [obseq rebuild_wf_env_transform] in h6. subst v5.
-  have erase_irrel : forall p a b c a' b' c', @erase_program fake_guard_impl p a b c = @erase_program fake_guard_impl p a' b' c'.
-  { intros. f_equal; apply proof_irrelevance. }
-  exists v3. split; [exists v2; split; [exists v1; split => //|]|].
-  - move: h3 h4. do 3 (cbn [transform compose]; unfold run, time).
-    cbn [transform pcuic_expand_lets_transform_noeta_mapping erase_transform_noeta_mapping
-      lambdabox_eta_expand_transform_mapping lambdabox_eta_expand_transform
-      pcuic_expand_lets_transform_noeta erase_transform_noeta fst snd].
-    repeat match goal with |- context [@erase_program _ ?p ?a ?b ?c] =>
-      match goal with |- context [@erase_program _ p ?a' ?b' ?c'] =>
-        tryif (constr_eq a a'; constr_eq b b'; constr_eq c c') then fail
-        else rewrite (erase_irrel p a b c a' b' c') end end.
-    intros h3 h4; split; [exact h3|exact h4].
-  - eapply obseq_eq; [| exact e | | exact h7].
-    + do 5 (cbn [transform compose]; unfold run, time).
-      cbn [transform pcuic_expand_lets_transform_noeta_mapping erase_transform_noeta_mapping
-        lambdabox_eta_expand_transform_mapping lambdabox_eta_expand_transform
-        reorder_cstrs_transformation rebuild_wf_env_transform pcuic_expand_lets_transform_noeta
-        erase_transform_noeta fst snd].
-      rewrite rebuild_reorder_lambdabox_eta_expand_program. f_equal. f_equal; apply proof_irrelevance.
-    + cbn in h6. rewrite -h6. apply reorder_nil.
-Qed.
-
 Theorem verified_lbox_eta_erasure_pipeline_mapping_firstorder (Σ : global_env_ext_map)
   (HΣ : PCUICTyping.wf_ext Σ) (t : PCUICAst.term)
   (axfree : PCUICClassification.axiom_free Σ) (v : PCUICAst.term) i u args
   (Normalisation : forall Σ, PCUICTyping.wf_ext Σ -> PCUICSN.NormalizationIn Σ)
   (typing : ∥ PCUICTyping.typing Σ [] t (PCUICAst.mkApps (PCUICAst.tInd i u) args) ∥)
   (fo : @PCUICFirstorder.firstorder_ind Σ (PCUICFirstorder.firstorder_env Σ) i)
-  (Heval : ∥ PCUICWcbvEval.eval Σ t v ∥) econf pr v' :
-  obseq (verified_lbox_eta_erasure_pipeline_mapping econf) ([], (Σ, t)) pr
-    (transform (verified_lbox_eta_erasure_pipeline_mapping econf) ([], (Σ, t)) pr) v v' ->
-  let Σ' := (transform (verified_lbox_eta_erasure_pipeline_mapping econf) ([], (Σ, t)) pr).1 in
-  v' = compile_value_box (PCUICExpandLets.trans_global_env Σ) v [] /\
+  (Heval : ∥ PCUICWcbvEval.eval Σ t v ∥) econf m pr v' :
+  obseq (verified_lbox_eta_erasure_pipeline_mapping econf) (m, (Σ, t)) pr
+    (transform (verified_lbox_eta_erasure_pipeline_mapping econf) (m, (Σ, t)) pr) v v' ->
+  let Σ' := (transform (verified_lbox_eta_erasure_pipeline_mapping econf) (m, (Σ, t)) pr).1 in
+  v' = compile_value_box_mapping m (PCUICExpandLets.trans_global_env Σ) v /\
   firstorder_evalue_block Σ' v' /\
   ∥ EFirstorder.firstorder_ind_value Σ' v' ∥.
 Proof.
-  intros obs Σ'.
-  apply (verified_lbox_eta_erasure_pipeline_mapping_obseq _ _ _ _ (proj2 pr)) in obs.
-  subst Σ'. rewrite (verified_lbox_eta_erasure_pipeline_mapping_transform econf Σ t pr (proj2 pr)).
-  exact (verified_lbox_eta_erasure_pipeline_firstorder Σ HΣ t axfree v i u args Normalisation
-    typing fo Heval econf (proj2 pr) v' obs).
+  exact (lbox_eta_mapping_firstorder Σ HΣ t axfree v i u args Normalisation typing fo Heval econf m pr v').
 Qed.
 
 Lemma pcuic_lookup_inductive_pars_expand_lets (Σ : PCUICAst.PCUICEnvironment.global_env) ind :
@@ -566,11 +719,11 @@ Proof.
   destruct PCUICAst.PCUICEnvironment.lookup_env as [[]|] => //.
 Qed.
 
-Lemma template_noeta_firstorder_core econf (p : Ast.Env.program)
+Lemma template_noeta_firstorder_core econf (p : Ast.Env.program) m
   (PP : Transform.program EProgram.inductives_mapping pcuic_program) pr i u args v va v' P'
   (Normalisation : forall Σ, PCUICTyping.wf_ext Σ -> PCUICSN.NormalizationIn Σ) :
   let Σ1 := trans_global (empty_ext p.1) in
-  PP = ([], (Σ1, trans Σ1 p.2)) ->
+  PP = (m, (Σ1, trans Σ1 p.2)) ->
   va = trans Σ1 v ->
   P' = transform (verified_lbox_eta_erasure_pipeline_mapping econf) PP pr ->
   ∥ wt_template_program p ∥ ->
@@ -581,7 +734,7 @@ Lemma template_noeta_firstorder_core econf (p : Ast.Env.program)
   eval_template_program p v ->
   obseq (verified_lbox_eta_erasure_pipeline_mapping econf) PP pr P' va v' ->
   let Σ' := P'.1 in
-  v' = compile_value_box (trans_global_env p.1) (trans (trans_global_env p.1) v) [] /\
+  v' = compile_value_box_mapping m (trans_global_env p.1) (trans (trans_global_env p.1) v) /\
   firstorder_evalue_block Σ' v' /\
   ∥ EFirstorder.firstorder_ind_value Σ' v' ∥.
 Proof.
@@ -596,36 +749,36 @@ Proof.
   have hfo1 := trans_firstorder_ind p.1 Monomorphic_ctx i hfo.
   have hax1 : PCUICClassification.axiom_free Σ1 by apply trans_axiom_free.
   destruct (verified_lbox_eta_erasure_pipeline_mapping_firstorder Σ1 wfΣ1 _ hax1 _ i u _
-    Normalisation (sq hty0) hfo1 (sq hev0) econf pr v' obs) as [-> rest].
-  split => //.
+    Normalisation (sq hty0) hfo1 (sq hev0) econf m pr v' obs) as [-> rest].
+  split => //. rewrite /compile_value_box_mapping. f_equal.
   apply compile_value_box_ext => ind. apply pcuic_lookup_inductive_pars_expand_lets.
 Qed.
 
-Theorem erasure_pipeline_mapping_firstorder econf (p : Ast.Env.program) pr i u args v v'
+Theorem erasure_pipeline_mapping_firstorder econf (p : Ast.Env.program) m pr i u args v v'
   (Normalisation : forall Σ, PCUICTyping.wf_ext Σ -> PCUICSN.NormalizationIn Σ) :
   axiom_free p.1 ->
   ∥ empty_ext p.1 ;;; [] |- p.2 : mkApps (tInd i u) args ∥ ->
   firstorder_ind p.1 (firstorder_env p.1) i ->
-  eval_template_program_mapping ([], p) v ->
-  obseq (erasure_pipeline_mapping econf) ([], p) pr
-    (run (erasure_pipeline_mapping econf) ([], p) pr) v v' ->
-  let Σ' := (run (erasure_pipeline_mapping econf) ([], p) pr).1 in
-  v' = compile_value_box (trans_global_env p.1) (trans (trans_global_env p.1) v) [] /\
+  eval_template_program_mapping (m, p) v ->
+  obseq (erasure_pipeline_mapping econf) (m, p) pr
+    (run (erasure_pipeline_mapping econf) (m, p) pr) v v' ->
+  let Σ' := (run (erasure_pipeline_mapping econf) (m, p) pr).1 in
+  v' = compile_value_box_mapping m (trans_global_env p.1) (trans (trans_global_env p.1) v) /\
   firstorder_evalue_block Σ' v' /\
   ∥ EFirstorder.firstorder_ind_value Σ' v' ∥.
 Proof.
   intros hax hty hfo hev obs Σ'.
-  have hpost := correctness untyped_pre_erasure_pipeline_mapping ([], p) pr.
+  have hpost := correctness untyped_pre_erasure_pipeline_mapping (m, p) pr.
   have hwt : ∥ wt_template_program p ∥ := proj1 (proj2 pr).
   unfold erasure_pipeline_mapping in obs, Σ'.
   apply obseq_compose_inv in obs as (va & obspre & obs).
-  set (PP := run untyped_pre_erasure_pipeline_mapping ([], p) pr) in *.
+  set (PP := run untyped_pre_erasure_pipeline_mapping (m, p) pr) in *.
   cbn [obseq untyped_pre_erasure_pipeline_mapping template_to_pcuic_noeta_mapping
     template_to_pcuic_transform_noeta] in obspre.
   subst va.
   match type of obs with
   | obseq _ _ ?prx ?P' ?va _ =>
-    apply (template_noeta_firstorder_core econf p PP prx i u args v va v' P' Normalisation)
+    apply (template_noeta_firstorder_core econf p m PP prx i u args v va v' P' Normalisation)
   end; first [assumption | reflexivity | apply hpost].
 Qed.
 
