@@ -976,10 +976,17 @@ Section PipelineRel.
     unfold verified_lambdabox_etransform.
     refine (C (C rp_rebuild_exp (rp_rmob _)) _).
     unfold verified_lambdabox_etransform_tail.
-    refine (C (C (C (C (C (C (C rp_rebuild_exp (rp_inline_projections _ _)) rp_rebuild_exp)
-      rp_blocks) _) (rp_rebuild_noexp _ _ _)) (rp_coind _)) (rp_push_force _ _)).
-    apply rp_optional. unfold inlining_etransform.
-    exact (C (rp_inline _ _ _ _ _) (rp_forget _ _)).
+    (* Compose one transform at a time: elaborating the whole composite in
+       one [refine] takes about 40s, and its proof term 25s more at Qed. *)
+    refine (C _ (rp_push_force _ _)).
+    refine (C _ (rp_coind _)).
+    refine (C _ (rp_rebuild_noexp _ _ _)).
+    refine (C _ _).
+    2:{ apply rp_optional. unfold inlining_etransform.
+        exact (C (rp_inline _ _ _ _ _) (rp_forget _ _)). }
+    refine (C _ rp_blocks).
+    refine (C _ rp_rebuild_exp).
+    exact (C rp_rebuild_exp (rp_inline_projections _ _)).
   Qed.
 End PipelineRel.
 
@@ -1160,10 +1167,17 @@ Section PipelineTr.
     unfold verified_lambdabox_etransform.
     refine (C (C rt_rebuild_exp (rt_rmob _)) _).
     unfold verified_lambdabox_etransform_tail.
-    refine (C (C (C (C (C (C (C rt_rebuild_exp (rt_inline_projections _ _)) rt_rebuild_exp)
-      rt_blocks) _) (rt_rebuild_noexp _ _ _)) (rt_coind _)) (rt_push_force _ _)).
-    apply rt_optional. unfold inlining_etransform.
-    exact (C (rt_inline _ _ _ _ _) (rt_forget _ _)).
+    (* Compose one transform at a time: elaborating the whole composite in
+       one [refine] takes about 40s, and its proof term 25s more at Qed. *)
+    refine (C _ (rt_push_force _ _)).
+    refine (C _ (rt_coind _)).
+    refine (C _ (rt_rebuild_noexp _ _ _)).
+    refine (C _ _).
+    2:{ apply rt_optional. unfold inlining_etransform.
+        exact (C (rt_inline _ _ _ _ _) (rt_forget _ _)). }
+    refine (C _ rt_blocks).
+    refine (C _ rt_rebuild_exp).
+    exact (C rt_rebuild_exp (rt_inline_projections _ _)).
   Qed.
 End PipelineTr.
 
