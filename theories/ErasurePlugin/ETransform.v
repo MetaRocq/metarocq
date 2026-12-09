@@ -1255,19 +1255,41 @@ End OptionalETransform.
 
 From MetaRocq.Erasure Require EEtaExpand EEtaExpandSim.
 
-Lemma eta_expand_env_fresh_globals Σ0 (Σ : EAst.global_declarations) :
+Lemma map_on_snd_fresh_globals (f : EAst.global_decl -> EAst.global_decl) (Σ : EAst.global_declarations) :
   EnvMap.EnvMap.fresh_globals Σ ->
-  EnvMap.EnvMap.fresh_globals (map (on_snd (EEtaExpand.eta_decl Σ0)) Σ).
+  EnvMap.EnvMap.fresh_globals (map (on_snd f) Σ).
 Proof.
   induction 1; cbn; constructor; auto.
   unfold EnvMap.EnvMap.fresh_global in *.
   eapply Forall_map, Forall_impl; tea. now intros [].
 Qed.
 
+Lemma eta_expand_env_fresh_globals Σ0 (Σ : EAst.global_declarations) :
+  EnvMap.EnvMap.fresh_globals Σ ->
+  EnvMap.EnvMap.fresh_globals (map (on_snd (EEtaExpand.eta_decl Σ0)) Σ).
+Proof. apply map_on_snd_fresh_globals. Qed.
+
+(** The pass looks constructors up in the map of [p.1];
+    [lambdabox_eta_expand_program_spec] states it with the list lookups. *)
 Definition lambdabox_eta_expand_program (p : eprogram_env) : eprogram_env :=
+  (GlobalContextMap.make (EEtaExpand.eta_expand_env_map p.1)
+     (map_on_snd_fresh_globals (EEtaExpand.eta_decl_gen (GlobalContextMap.lookup_constructor_pars_args p.1))
+        _ p.1.(GlobalContextMap.wf)),
+   EEtaExpand.eta_map p.1 [] 0 p.2).
+Arguments lambdabox_eta_expand_program : simpl never.
+
+Lemma lambdabox_eta_expand_program_spec p :
+  lambdabox_eta_expand_program p =
   (GlobalContextMap.make (EEtaExpand.eta_expand_env p.1)
      (eta_expand_env_fresh_globals _ _ p.1.(GlobalContextMap.wf)),
    EEtaExpand.eta p.1 [] 0 p.2).
+Proof.
+  rewrite /lambdabox_eta_expand_program EEtaExpand.eta_map_spec. f_equal.
+  move: (map_on_snd_fresh_globals _ _ _).
+  change (map (on_snd (EEtaExpand.eta_decl_gen (GlobalContextMap.lookup_constructor_pars_args p.1))) p.1.(GlobalContextMap.global_decls))
+    with (EEtaExpand.eta_expand_env_map p.1).
+  rewrite EEtaExpand.eta_expand_env_map_spec. intros; apply GlobalContextMap.make_irrel.
+Qed.
 
 Program Definition lambdabox_eta_expand_transform :
   Transform.t _ _ EAst.term EAst.term _ _
@@ -1281,14 +1303,14 @@ Program Definition lambdabox_eta_expand_transform :
       EEtaExpandSim.eta_value_rel p.1 v v' /\
       ∥ EWcbvEval.value (wfl := EWcbvEval.default_wcbv_flags) (EEtaExpand.eta_expand_env p.1) v' ∥ |}.
 Next Obligation.
-  intros [Σ t] [wfp lfe lft]. cbn in *. split.
+  intros [Σ t] [wfp lfe lft]. rewrite lambdabox_eta_expand_program_spec. cbn in *. split.
   - exact (EEtaExpand.eta_expand_program_wf (efl := all_env_flags)
       eq_refl eq_refl eq_refl eq_refl (Σ.(GlobalContextMap.global_decls), t) wfp).
   - exact (EEtaExpand.eta_expand_program_expanded_lazy_free (efl := all_env_flags)
       (Σ.(GlobalContextMap.global_decls), t) eq_refl wfp lfe lft).
 Qed.
 Next Obligation.
-  red. intros [Σ t] v [[wfΣ wft] _ _] [ev]. cbn in *.
+  red. intros [Σ t] v [[wfΣ wft] _ _] [ev]. rewrite lambdabox_eta_expand_program_spec. cbn in *.
   destruct (EEtaExpandSim.eta_expand_eval (efl := all_env_flags) Σ t v wfΣ
     (wellformed_closed wft) ev) as [v' [ev' rel]].
   exists v'. split; [exact ev'|split; [exact rel|]].
@@ -1313,6 +1335,13 @@ Proof.
   intros fo ct. split; cbn.
   - now apply firstorder_evalue_eta_env_gen.
   - now apply EEtaExpandSim.ctor_tree_eta_env_gen.
+Qed.
+
+Lemma fo_ctor_tree_eta_map (Σ : GlobalContextMap.t) fr t :
+  firstorder_evalue Σ t -> EEtaExpandSim.ctor_tree Σ t ->
+  fo_ctor_tree_map (GlobalContextMap.make (EEtaExpand.eta_expand_env_map Σ) fr, t).
+Proof.
+  intros fo ct. move: fr. rewrite EEtaExpand.eta_expand_env_map_spec => fr. now apply fo_ctor_tree_eta.
 Qed.
 
 Lemma cofix_unsaturated_isFixApp t : EAstUtils.isFixApp t -> cofix_unsaturated t.
@@ -1363,18 +1392,18 @@ Program Definition lambdabox_eta_expand_etransform :
      ETransform.compile_fo p pr fo := lambdabox_eta_expand_program p;
      ETransform.readback := Some |}.
 Next Obligation.
-  intros [Σ t] [Σ' t'] pr pr' ext. cbn in *.
+  intros [Σ t] [Σ' t'] pr pr' ext. cbn [transform lambdabox_eta_expand_transform]. rewrite !lambdabox_eta_expand_program_spec. cbn in *.
   have [[wf _] _ _] := pr. have [[wf' _] _ _] := pr'.
   now apply (EEtaExpand.eta_expand_env_extends (efl := all_env_flags)).
 Qed.
 Next Obligation.
-  intros [Σ t] [Σ' t'] pr pr' ext; cbn in *. intros <-.
+  intros [Σ t] [Σ' t'] pr pr' ext; cbn [transform lambdabox_eta_expand_transform]; rewrite !lambdabox_eta_expand_program_spec; cbn in *. intros <-.
   have [[wf wft] _ _] := pr. have [[wf' _] _ _] := pr'.
   now apply (EEtaExpand.eta_ext_extends (efl := all_env_flags) Σ Σ' 0).
 Qed.
 Next Obligation.
   intros [Σ t] pr [fo ct]. cbn in *. have [[wf wft] _ _] := pr.
-  rewrite /lambdabox_eta_expand_program /=.
+  rewrite !lambdabox_eta_expand_program_spec /=.
   rewrite (EEtaExpandSim.ctor_tree_eta_id (efl := all_env_flags) Σ t) //.
   now apply fo_ctor_tree_eta.
 Qed.
@@ -1384,7 +1413,7 @@ Qed.
 Next Obligation.
   intros [Σ t] pr v v' [fo ct] [rel [val]]. cbn in *.
   rewrite (EEtaExpandSim.eta_value_rel_ctor_tree Σ v v') //.
-  now apply fo_ctor_tree_eta.
+  now apply fo_ctor_tree_eta_map.
 Qed.
 Next Obligation.
   intros [Σ t] pr p' v v' [fo ct] [rel [val]]. cbn in *.
@@ -1395,8 +1424,8 @@ Next Obligation.
 Qed.
 Next Obligation.
   intros [Σ t] pr [fo ct]. cbn in *. have [[wf wft] _ _] := pr.
-  rewrite /lambdabox_eta_expand_program /=. f_equal.
-  now apply (EEtaExpandSim.ctor_tree_eta_id (efl := all_env_flags) Σ t).
+  rewrite ?lambdabox_eta_expand_program_spec ?EEtaExpand.eta_map_spec /=.
+  now rewrite (EEtaExpandSim.ctor_tree_eta_id (efl := all_env_flags) Σ t).
 Qed.
 Next Obligation.
   intros. reflexivity.
@@ -1412,10 +1441,10 @@ Next Obligation.
   intros Σ t u pr eta. have [[wf wft] lfe lft] := pr. cbn in wft, lft. rtoProp.
   unshelve eexists. { split; [split|..]; cbn; auto. }
   unshelve eexists. { split; [split|..]; cbn; auto. }
-  cbn. rewrite /lambdabox_eta_expand_program /=. f_equal. now apply eta_expanded_app.
+  cbn. rewrite !lambdabox_eta_expand_program_spec /=. f_equal. now apply eta_expanded_app.
 Qed.
 Next Obligation.
-  intros [Σ t] pr; cbn. apply EEtaExpand.eta_function.
+  intros [Σ t] pr; cbn; rewrite lambdabox_eta_expand_program_spec /=. apply EEtaExpand.eta_function.
 Qed.
 Next Obligation.
   intros [Σ t] pr p' v v' [[_ shape] _]. now apply fun_shape_isFunctionS.

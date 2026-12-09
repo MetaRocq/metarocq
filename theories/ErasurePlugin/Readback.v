@@ -783,16 +783,20 @@ Section ReadbackTheoremLboxEta.
     cbn [fst] in rel, val3.
     have [fow3 ecomp3] := fo_eta_value_strip Σer _ w fow w3 rel val3.
     set (P3 := transform lambdabox_eta_expand_transform (Σer, te) pr2) in *.
-    have fow3' : EFirstorder.firstorder_evalue P3.1 w3 :=
-      firstorder_evalue_eta_env_gen Σer Σer w3 fow3.
+    have hP3 : P3.1 = GlobalContextMap.make (EEtaExpand.eta_expand_env Σer)
+      (eta_expand_env_fresh_globals _ _ (GlobalContextMap.wf Σer)).
+    { rewrite /P3. cbn [transform lambdabox_eta_expand_transform].
+      now rewrite lambdabox_eta_expand_program_spec. }
+    have fow3' : EFirstorder.firstorder_evalue P3.1 w3.
+    { rewrite hP3. exact (firstorder_evalue_eta_env_gen Σer Σer w3 fow3). }
     have e3 : EConstructorsAsBlocks.compile_evalue_box
       (ERemoveParams.strip P3.1 w3) [] = v_t.
-    { rewrite compile_evalue_strip //.
-      rewrite (compile_evalue_box_strip_ext P3.1 Σer) ?ecomp3 //.
+    { rewrite compile_evalue_strip // hP3.
+      rewrite (compile_evalue_box_strip_ext _ Σer) ?ecomp3 //.
       intros kn. exact (lookup_inductive_pars_eta_expand_env Σer _ kn). }
     have [foi3] : ∥ EFirstorder.firstorder_ind_value P3.1
       (EConstructorsAsBlocks.compile_evalue_box (ERemoveParams.strip P3.1 w3) []) ∥.
-    { rewrite e3. apply (EFirstorder.firstorder_ind_value_is_coind Σer); [|now constructor].
+    { rewrite e3 hP3. apply (EFirstorder.firstorder_ind_value_is_coind Σer); [|now constructor].
       intros kn. exact (is_coind_eta_expand_env Σer kn). }
     have [ev' hrb] := obseq_lambdabox_compile econf P3 pr3 _ w3 v' obs
       fow3' foi3.

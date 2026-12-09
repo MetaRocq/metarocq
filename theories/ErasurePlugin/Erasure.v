@@ -600,6 +600,7 @@ Program Definition lambdabox_eta_expand_transform_mapping : Transform.t _ _ _ _ 
 Next Obligation.
   cbn -[lambdabox_eta_expand_transform]. intros [m p] [hm hp]; cbn [fst snd] in *.
   split. 2:exact (correctness lambdabox_eta_expand_transform p hp).
+  cbn [transform lambdabox_eta_expand_transform]. rewrite lambdabox_eta_expand_program_spec.
   now apply EEtaExpand.wf_inductives_mapping_eta_expand_env.
 Qed.
 Next Obligation.

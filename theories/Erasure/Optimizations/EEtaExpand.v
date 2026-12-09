@@ -4,7 +4,7 @@ From Stdlib Require Import List Arith Lia ssreflect ssrbool.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
 From MetaRocq.Erasure Require Import EPrimitive EAst EAstUtils EInduction ELiftSubst ECSubst
-  EGlobalEnv EWellformed EProgram.
+  EGlobalEnv EWellformed EProgram EEnvMap.
 From MetaRocq.Erasure Require EEtaExpandedFix.
 From Equations Require Import Equations.
 
@@ -14,19 +14,23 @@ Import ListNotations.
 Definition fix_arity (d : def term) : nat :=
   if isLambda d.(dbody) then S d.(rarg) else 0.
 
+(** The pass is generic in the lookup of the numbers of parameters and arguments of the
+    constructors. The proofs use the lookup of [EGlobalEnv] in the list of declarations
+    ([eta Σ]); the pass uses the lookup of [GlobalContextMap], in logarithmic time instead
+    of linear ([eta_map], equal to [eta] by [eta_map_spec]). *)
 Section Eta.
-  Context (Σ : global_declarations).
+  Context (pars_args : inductive -> nat -> option (nat × nat)).
 
-  Fixpoint spine_missing (Γ : list nat) (t : term) : nat :=
+  Fixpoint spine_missing_gen (Γ : list nat) (t : term) : nat :=
     match t with
-    | tApp u _ => Nat.pred (spine_missing Γ u)
+    | tApp u _ => Nat.pred (spine_missing_gen Γ u)
     | tRel i =>
       match nth_error Γ i with
       | Some m => m
       | None => 0
       end
     | tConstruct ind c [] =>
-      match lookup_constructor_pars_args Σ ind c with
+      match pars_args ind c with
       | Some (p, a) => p + a
       | None => 0
       end
@@ -38,60 +42,113 @@ Section Eta.
     | _ => 0
     end.
 
-  Fixpoint eta (Γ : list nat) (napp : nat) (t : term) {struct t} : term :=
+  Fixpoint eta_gen (Γ : list nat) (napp : nat) (t : term) {struct t} : term :=
     match t with
     | tRel i =>
       match nth_error Γ i with
       | Some m => if napp <? m then eta_wrap m t else t
       | None => t
       end
-    | tEvar n args => tEvar n (map (eta Γ 0) args)
-    | tLambda na b => tLambda na (eta (0 :: Γ) 0 b)
-    | tLetIn na b b' => tLetIn na (eta Γ 0 b) (eta (0 :: Γ) 0 b')
+    | tEvar n args => tEvar n (map (eta_gen Γ 0) args)
+    | tLambda na b => tLambda na (eta_gen (0 :: Γ) 0 b)
+    | tLetIn na b b' => tLetIn na (eta_gen Γ 0 b) (eta_gen (0 :: Γ) 0 b')
     | tApp u v =>
       (* [fun xs => h us xs], not [(fun ys xs => h ys xs) us] *)
-      let k := spine_missing Γ t in
-      if napp <? k then eta_wrap k (tApp (eta Γ (S k) u) (eta Γ 0 v))
-      else tApp (eta Γ (S napp) u) (eta Γ 0 v)
+      let k := spine_missing_gen Γ t in
+      if napp <? k then eta_wrap k (tApp (eta_gen Γ (S k) u) (eta_gen Γ 0 v))
+      else tApp (eta_gen Γ (S napp) u) (eta_gen Γ 0 v)
     | tConstruct ind c args =>
-      let t' := tConstruct ind c (map (eta Γ 0) args) in
-      match args, lookup_constructor_pars_args Σ ind c with
+      let t' := tConstruct ind c (map (eta_gen Γ 0) args) in
+      match args, pars_args ind c with
       | [], Some (p, a) => if napp <? p + a then eta_wrap (p + a) t' else t'
       | _, _ => t'
       end
     | tCase ci d brs =>
-      tCase ci (eta Γ 0 d) (map (fun br => (br.1, eta (repeat 0 #|br.1| ++ Γ) 0 br.2)) brs)
-    | tProj p c => tProj p (eta Γ 0 c)
+      tCase ci (eta_gen Γ 0 d) (map (fun br => (br.1, eta_gen (repeat 0 #|br.1| ++ Γ) 0 br.2)) brs)
+    | tProj p c => tProj p (eta_gen Γ 0 c)
     | tFix mfix idx =>
       let Γ' := rev_map fix_arity mfix ++ Γ in
-      let t' := tFix (map (map_def (eta Γ' 0)) mfix) idx in
+      let t' := tFix (map (map_def (eta_gen Γ' 0)) mfix) idx in
       match nth_error mfix idx with
       | Some d =>
         if isLambda d.(dbody) && (napp <=? d.(rarg)) then eta_wrap (S d.(rarg)) t' else t'
       | None => t'
       end
-    | tCoFix mfix idx => tCoFix (map (map_def (eta (repeat 0 #|mfix| ++ Γ) 0)) mfix) idx
-    | tPrim p => tPrim (map_prim (eta Γ 0) p)
-    | tLazy t => tLazy (eta Γ 0 t)
-    | tForce t => tForce (eta Γ 0 t)
+    | tCoFix mfix idx => tCoFix (map (map_def (eta_gen (repeat 0 #|mfix| ++ Γ) 0)) mfix) idx
+    | tPrim p => tPrim (map_prim (eta_gen Γ 0) p)
+    | tLazy t => tLazy (eta_gen Γ 0 t)
+    | tForce t => tForce (eta_gen Γ 0 t)
     | tBox | tVar _ | tConst _ => t
     end.
 
-  Definition eta_constant_decl (cb : constant_body) : constant_body :=
-    {| cst_body := option_map (eta [] 0) cb.(cst_body) |}.
+  Definition eta_constant_decl_gen (cb : constant_body) : constant_body :=
+    {| cst_body := option_map (eta_gen [] 0) cb.(cst_body) |}.
 
-  Definition eta_decl (d : global_decl) : global_decl :=
+  Definition eta_decl_gen (d : global_decl) : global_decl :=
     match d with
-    | ConstantDecl cb => ConstantDecl (eta_constant_decl cb)
+    | ConstantDecl cb => ConstantDecl (eta_constant_decl_gen cb)
     | InductiveDecl idecl => d
     end.
 End Eta.
+
+Notation spine_missing Σ := (spine_missing_gen (lookup_constructor_pars_args Σ)).
+Notation eta Σ := (eta_gen (lookup_constructor_pars_args Σ)).
+Notation eta_constant_decl Σ := (eta_constant_decl_gen (lookup_constructor_pars_args Σ)).
+Notation eta_decl Σ := (eta_decl_gen (lookup_constructor_pars_args Σ)).
+
+(** The pass depends only on the values of the lookup *)
+Lemma spine_missing_gen_ext f g Γ t :
+  (forall i c, f i c = g i c) -> spine_missing_gen f Γ t = spine_missing_gen g Γ t.
+Proof.
+  intros e. induction t in Γ |- *; cbn [spine_missing_gen]; try reflexivity.
+  - now rewrite IHt1.
+  - destruct args; [now rewrite e|reflexivity].
+Qed.
+
+Lemma eta_gen_ext f g Γ napp t :
+  (forall i c, f i c = g i c) -> eta_gen f Γ napp t = eta_gen g Γ napp t.
+Proof.
+  intros e. induction t in Γ, napp |- * using term_forall_list_ind; cbn [eta_gen]; try reflexivity.
+  all: try solve [f_equal; solve_all; eauto].
+  - rewrite (spine_missing_gen_ext f g Γ (tApp t1 t2) e) IHt1 IHt2. now rewrite IHt1.
+  - rewrite e. replace (map (eta_gen f Γ 0) args) with (map (eta_gen g Γ 0) args); [reflexivity|].
+    solve_all.
+  - destruct nth_error as [d|]; [destruct (_ && _)|];
+      (replace (map (map_def (eta_gen f (rev_map fix_arity m ++ Γ) 0)) m) with
+        (map (map_def (eta_gen g (rev_map fix_arity m ++ Γ) 0)) m) by (solve_all; unfold map_def; f_equal; eauto));
+      reflexivity.
+Qed.
+
+Lemma eta_decl_gen_ext f g d :
+  (forall i c, f i c = g i c) -> eta_decl_gen f d = eta_decl_gen g d.
+Proof.
+  intros e. destruct d as [[[b|]]|]; cbn; try reflexivity.
+  rewrite /eta_constant_decl_gen /=. now rewrite (eta_gen_ext f g [] 0 b e).
+Qed.
+
+(** The pass on a [GlobalContextMap] *)
+Definition eta_map (Σ : GlobalContextMap.t) : list nat -> nat -> term -> term :=
+  eta_gen (GlobalContextMap.lookup_constructor_pars_args Σ).
+
+Definition eta_expand_env_map (Σ : GlobalContextMap.t) : global_declarations :=
+  map (on_snd (eta_decl_gen (GlobalContextMap.lookup_constructor_pars_args Σ))) Σ.(GlobalContextMap.global_decls).
+
+Lemma eta_map_spec Σ Γ napp t : eta_map Σ Γ napp t = eta Σ Γ napp t.
+Proof.
+  apply eta_gen_ext. intros i c. now rewrite GlobalContextMap.lookup_constructor_pars_args_spec.
+Qed.
 
 Definition eta_expand_env (Σ : global_declarations) : global_declarations :=
   map (on_snd (eta_decl Σ)) Σ.
 
 Definition eta_expand_program (p : program) : program :=
   (eta_expand_env p.1, eta p.1 [] 0 p.2).
+
+Lemma eta_expand_env_map_spec Σ : eta_expand_env_map Σ = eta_expand_env Σ.
+Proof.
+  apply map_ext. intros [kn d]. rewrite /on_snd /=. f_equal.
+  apply eta_decl_gen_ext. intros i c. now rewrite GlobalContextMap.lookup_constructor_pars_args_spec.
+Qed.
 
 Definition eta_env_gen (Σ0 Σ : global_declarations) : global_declarations :=
   map (on_snd (eta_decl Σ0)) Σ.
@@ -153,7 +210,7 @@ Proof.
   rewrite mkApps_app. cbn [mkApps]. rewrite eta_tApp. cbv zeta.
   rewrite length_app /= in H.
   replace (spine_missing Σ Γ (tApp (mkApps f args) x)) with (spine_missing Σ Γ f - S #|args|)
-    by (cbn [spine_missing]; rewrite spine_missing_mkApps; lia).
+    by (cbn [spine_missing_gen]; rewrite spine_missing_mkApps; lia).
   destruct (Nat.ltb_spec napp (spine_missing Σ Γ f - S #|args|)); [lia|].
   rewrite IH; [lia|].
   rewrite map_app mkApps_app length_app. cbn [mkApps map List.length].
@@ -168,7 +225,7 @@ Proof.
   intros hne hm hn. destruct args as [|args x] using rev_case; [congruence|].
   rewrite mkApps_app. cbn [mkApps]. rewrite eta_tApp. cbv zeta.
   replace (spine_missing Σ Γ (tApp (mkApps f args) x)) with k
-    by (cbn [spine_missing]; rewrite spine_missing_mkApps; rewrite length_app /= in hm; lia).
+    by (cbn [spine_missing_gen]; rewrite spine_missing_mkApps; rewrite length_app /= in hm; lia).
   destruct (Nat.ltb_spec napp k); [|lia]. f_equal.
   rewrite length_app /= in hm |- *.
   rewrite eta_mkApps; [lia|].
@@ -191,7 +248,7 @@ Proof. destruct n; [rewrite eta_wrap_0; now destruct isLazy|reflexivity]. Qed.
 
 Lemma eta_isLazy Σ Γ napp t : isLazy (eta Σ Γ napp t) = isLazy t.
 Proof.
-  destruct t; cbn [eta]; try reflexivity.
+  destruct t; cbn [eta_gen]; try reflexivity.
   - destruct nth_error; [destruct Nat.ltb|]; try reflexivity. now rewrite isLazy_eta_wrap.
   - destruct Nat.ltb; try reflexivity. now rewrite isLazy_eta_wrap.
   - match goal with |- context [tConstruct _ _ (map _ ?l)] => destruct l end; [|reflexivity]. cbn [map].
@@ -204,7 +261,7 @@ Qed.
 Lemma eta_isLambdas n Σ Γ napp t : isLambdas n t -> isLambdas n (eta Σ Γ napp t).
 Proof.
   induction n in t, Γ, napp |- *; [reflexivity|].
-  intros H. destruct t; try discriminate H. cbn [eta]. cbn in H. now apply IHn.
+  intros H. destruct t; try discriminate H. cbn [eta_gen]. cbn in H. now apply IHn.
 Qed.
 
 Section Wf.
@@ -218,7 +275,7 @@ Section Wf.
   Lemma eta_wellformed Σ0 Σ t k Γ napp :
     wellformed Σ k t -> wellformed (eta_env_gen Σ0 Σ) k (eta Σ0 Γ napp t).
   Proof using hlam happ hrel hblocks.
-    induction t in k, Γ, napp |- * using term_forall_list_ind; cbn [eta]; intros wf.
+    induction t in k, Γ, napp |- * using term_forall_list_ind; cbn [eta_gen]; intros wf.
     all: try (cbn in wf |- *; rtoProp; intuition (solve_all; eauto); fail).
     - destruct nth_error; [destruct Nat.ltb|]; auto.
       now apply wellformed_eta_wrap.
@@ -335,7 +392,7 @@ Section Expanded.
     Forall (expanded Σ' Γ) args -> napp <= #|args| ->
     expanded Σ' Γ (mkApps (eta Σ0 Γ napp t) args).
   Proof using hblocks hnolazy Hctor0 Hctor'.
-    induction t in Γ, napp, args |- * using term_forall_list_ind; cbn [eta]; intros wf Hargs Hnapp.
+    induction t in Γ, napp, args |- * using term_forall_list_ind; cbn [eta_gen]; intros wf Hargs Hnapp.
     all: try lazymatch goal with
       | |- expanded _ _ (mkApps (tApp _ _) _) => idtac
       | |- _ => eapply expanded_mkApps; [reflexivity| |assumption]
@@ -510,7 +567,7 @@ Section Identity.
     - (* rel *)
       have hs : spine_missing Σ0 Γ (tRel n) <= #|args| by cbn; rewrite H; lia.
       split; [rewrite spine_missing_mkApps; lia|intros napp].
-      rewrite eta_mkApps; [lia|]. cbn [eta]. rewrite H.
+      rewrite eta_mkApps; [lia|]. cbn [eta_gen]. rewrite H.
       replace (#|args| + napp <? m) with false by (symmetry; apply Nat.ltb_ge; lia).
       f_equal. eapply Forall_map_id; solve_all.
     - split; [reflexivity|reflexivity].
@@ -534,7 +591,7 @@ Section Identity.
       have hs : spine_missing Σ0 Γ (tFix mfix idx) <= #|args|.
       { cbn. rewrite H4 /fix_arity hd. lia. }
       split; [rewrite spine_missing_mkApps; lia|intros napp].
-      rewrite eta_mkApps; [lia|]. cbn [eta]. rewrite H4.
+      rewrite eta_mkApps; [lia|]. cbn [eta_gen]. rewrite H4.
       rewrite (rev_map_fix_arity_lambdas mfix hl).
       replace (#|args| + napp <=? rarg d) with false.
       2:{ symmetry; apply Nat.leb_gt; lia. }
@@ -547,7 +604,7 @@ Section Identity.
       have hs : spine_missing Σ0 Γ (tConstruct ind idx []) <= #|args|.
       { cbn -[lookup_constructor_pars_args]. rewrite hl. lia. }
       split; [rewrite spine_missing_mkApps; lia|intros napp].
-      rewrite eta_mkApps; [lia|]. cbn [eta map]. rewrite hl.
+      rewrite eta_mkApps; [lia|]. cbn [eta_gen map]. rewrite hl.
       replace (#|args| + napp <? _) with false.
       2:{ symmetry; apply Nat.ltb_ge; lia. }
       f_equal. eapply Forall_map_id; solve_all.
@@ -603,19 +660,19 @@ Section EtaExt.
   Lemma eta_ext k Γ napp t : wellformed Σ k t -> eta Σ Γ napp t = eta Σ' Γ napp t.
   Proof.
     induction t in k, Γ, napp |- * using term_forall_list_ind; intros wf.
-    all: try (cbn [eta]; cbn -[lookup_constructor] in wf; rtoProp; f_equal; solve_all; eauto; fail).
+    all: try (cbn [eta_gen]; cbn -[lookup_constructor] in wf; rtoProp; f_equal; solve_all; eauto; fail).
     - rewrite !eta_tApp. cbn zeta. rewrite (spine_missing_ext k Γ _ wf).
       cbn in wf; rtoProp. destruct Nat.ltb; [f_equal|]; f_equal; eauto.
-    - cbn [eta]. cbn -[lookup_constructor lookup_constructor_pars_args] in wf. rtoProp.
+    - cbn [eta_gen]. cbn -[lookup_constructor lookup_constructor_pars_args] in wf. rtoProp.
       have -> : map (eta Σ Γ 0) args = map (eta Σ' Γ 0) args.
       { destruct args; [reflexivity|]. destruct cstr_as_blocks; rtoProp; try discriminate; solve_all. }
       destruct args; [|reflexivity]. rewrite Hl //.
-    - cbn [eta]. cbn in wf. rtoProp.
+    - cbn [eta_gen]. cbn in wf. rtoProp.
       have -> : map (map_def (eta Σ (rev_map fix_arity m ++ Γ) 0)) m =
         map (map_def (eta Σ' (rev_map fix_arity m ++ Γ) 0)) m.
       { move: H0; rewrite /wf_fix_gen => /andP[_ hb]. solve_all. }
       reflexivity.
-    - cbn [eta]. cbn in wf. rtoProp. f_equal.
+    - cbn [eta_gen]. cbn in wf. rtoProp. f_equal.
       move: H0; rewrite /wf_fix_gen => /andP[_ hb]. solve_all.
   Qed.
 End EtaExt.
@@ -640,7 +697,7 @@ Proof.
   intros [= <-]. rewrite (ext _ _ e) /=. f_equal.
   have wfd := lookup_env_wellformed wf e.
   destruct g as [[[b|]]|]; cbn in wfd |- *; try reflexivity.
-  rewrite /eta_constant_decl /=. erewrite (eta_ext_extends Σ Σ'); [reflexivity|tea..].
+  rewrite /eta_constant_decl_gen /=. erewrite (eta_ext_extends Σ Σ'); [reflexivity|tea..].
 Qed.
 
 Lemma isLambda_mkApps_cons f a l : isLambda (mkApps f (a :: l)) = false.
@@ -654,7 +711,7 @@ Proof.
   have Hna := decompose_app_notApp _ _ _ Hd.
   rewrite (decompose_app_inv Hd). clear Hd.
   destruct args as [|a args'].
-  - cbn [mkApps]. intros H. destruct h; cbn in H, Hna; try discriminate; cbn [eta].
+  - cbn [mkApps]. intros H. destruct h; cbn in H, Hna; try discriminate; cbn [eta_gen].
     + reflexivity.
     + cbv zeta. lazymatch goal with |- context [nth_error ?m ?n] => destruct (nth_error m n) end; [|reflexivity].
       destruct (isLambda _ && _); [|reflexivity]. now rewrite /eta_wrap.
@@ -663,8 +720,8 @@ Proof.
     destruct (Nat.leb_spec (spine_missing Σ Γ h) #|a :: args'|).
     + rewrite (eta_mkApps Σ Γ 0 h (a :: args')); [lia|]. cbn [map].
       rewrite isLambda_mkApps_cons isFixApp_mkApps head_mkApps /=.
-      destruct h; cbn in H, Hna; try discriminate; cbn [eta].
-      * cbn [spine_missing] in *. cbv zeta.
+      destruct h; cbn in H, Hna; try discriminate; cbn [eta_gen].
+      * cbn [spine_missing_gen] in *. cbv zeta.
         lazymatch goal with |- context [nth_error ?m ?n] => destruct (nth_error m n) as [d|] end; [|reflexivity].
         unfold fix_arity in *. destruct (isLambda (dbody d)); cbn; [|reflexivity].
         rewrite (proj2 (Nat.leb_gt _ _)); [cbn in *; lia|]. reflexivity.

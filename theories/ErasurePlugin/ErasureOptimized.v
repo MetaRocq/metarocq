@@ -38,7 +38,8 @@ Next Obligation.
 Proof.
   (* The output of [optional_unsafe_transforms] is well-formed at [extra_env_flags]. *)
   destruct (specialize_instances o), (betared (enable_unsafe econf)); cbn in *;
-    first [exact H | apply H | exact (proj1 H) | tauto].
+    first [exact H | apply H | exact (proj1 H) | tauto |
+           (split; [first [exact H | exact (proj1 H)] | discriminate])].
 Qed.
 
 Program Definition run_erase_program_optimized {guard : abstract_guard_impl}
@@ -59,7 +60,8 @@ Qed.
 Next Obligation.
 Proof.
   destruct (specialize_instances o), (betared (enable_unsafe econf)); cbn in *;
-    first [exact H | apply H | exact (proj1 H) | tauto].
+    first [exact H | apply H | exact (proj1 H) | tauto |
+           (split; [first [exact H | exact (proj1 H)] | discriminate])].
 Qed.
 
 Program Definition erase_and_print_template_program_optimized econf (o : optimizations)
