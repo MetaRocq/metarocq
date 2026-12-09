@@ -162,17 +162,13 @@ Hint Rewrite <-@forallb_Forall : inlining_rw_hints.
 Hint Rewrite Forall_forall : inlining_rw_hints.
 Hint Rewrite andb_and : inlining_rw_hints.
 
-Lemma map_skipn_r {A B} (f : A -> B) l n :
-  skipn n (map f l) = map f (skipn n l).
-Proof. now rewrite map_skipn. Qed.
-
 Lemma map_repeat_r {A B} (f : A -> B) a n :
   repeat (f a) n = map f (repeat a n).
 Proof. now rewrite map_repeat. Qed.
 
-#[local] Notation inl_rw0 :=
-  (@forallb_map, @length_map, @map_skipn_r, @nth_error_map, @map_repeat_r,
-   @repeat_length, @if_same) (only parsing).
+#[local] Definition inl_rw0 :=
+  (@forallb_map, @length_map, @skipn_map, @nth_error_map, @map_repeat_r,
+   @repeat_length, @if_same).
 Ltac inl_rules := constr:(inl_rw0).
 
 (* Redefined once [fresh_inline] is proven. *)
@@ -213,8 +209,8 @@ Lemma inline_env_nil_1 inlining :
 Proof.
   reflexivity.
 Qed.
-#[local] Notation inl_rw1 :=
-  (inl_rw0, inline_env_nil_1) (only parsing).
+#[local] Definition inl_rw1 :=
+  (inl_rw0, inline_env_nil_1).
 Ltac inl_rules ::= constr:(inl_rw1).
 
 
@@ -226,8 +222,8 @@ Proof.
   fold (inline_env inlining (d'::ctx)).
   now simple.
 Qed.
-#[local] Notation inl_rw2 :=
-  (inl_rw1, inline_env_cons_1) (only parsing).
+#[local] Definition inl_rw2 :=
+  (inl_rw1, inline_env_cons_1).
 Ltac inl_rules ::= constr:(inl_rw2).
 
 
@@ -236,8 +232,8 @@ Lemma inline_env_nil_2 inlining :
 Proof.
   reflexivity.
 Qed.
-#[local] Notation inl_rw3 :=
-  (inl_rw2, inline_env_nil_2) (only parsing).
+#[local] Definition inl_rw3 :=
+  (inl_rw2, inline_env_nil_2).
 Ltac inl_rules ::= constr:(inl_rw3).
 
 
@@ -253,8 +249,8 @@ Proof.
   fold (inline_env inlining (d'::ctx)).
   now simple.
 Qed.
-#[local] Notation inl_rw4 :=
-  (inl_rw3, inline_env_cons_2) (only parsing).
+#[local] Definition inl_rw4 :=
+  (inl_rw3, inline_env_cons_2).
 Ltac inl_rules ::= constr:(inl_rw4).
 
 
@@ -296,8 +292,8 @@ Lemma is_nil_map {A B : Type} (f : A -> B) l :
 Proof.
   now destruct l.
 Qed.
-#[local] Notation inl_rw5 :=
-  (inl_rw4, @is_nil_map) (only parsing).
+#[local] Definition inl_rw5 :=
+  (inl_rw4, @is_nil_map).
 Ltac inl_rules ::= constr:(inl_rw5).
 
 
@@ -355,8 +351,8 @@ Lemma inline_decl_1 inlining d :
 Proof.
   destruct d as [? [|]]; reflexivity.
 Qed.
-#[local] Notation inl_rw6 :=
-  (inl_rw5, inline_decl_1) (only parsing).
+#[local] Definition inl_rw6 :=
+  (inl_rw5, inline_decl_1).
 Ltac inl_rules ::= constr:(inl_rw6).
 
 Lemma inline_env_lookup (efl : EEnvFlags) inlining ctx name t :
@@ -589,8 +585,8 @@ Proof.
   simple; destruct (name == name'); eauto.
 Qed.
 
-#[local] Notation inl_rw7 :=
-  (inl_rw6, (lookup_mind_inlining all_env_flags)) (only parsing).
+#[local] Definition inl_rw7 :=
+  (inl_rw6, (lookup_mind_inlining all_env_flags)).
 Ltac inl_rules ::= constr:(inl_rw7).
 
 
@@ -603,8 +599,8 @@ Proof.
   unfold lookup_inductive.
   now simple.
 Qed.
-#[local] Notation inl_rw8 :=
-  (inl_rw7, (lookup_ind_inlining all_env_flags)) (only parsing).
+#[local] Definition inl_rw8 :=
+  (inl_rw7, (lookup_ind_inlining all_env_flags)).
 Ltac inl_rules ::= constr:(inl_rw8).
 
 Lemma lookup_constr_inlining
@@ -616,8 +612,8 @@ Proof.
   unfold lookup_constructor.
   now simple.
 Qed.
-#[local] Notation inl_rw9 :=
-  (inl_rw8, (lookup_constr_inlining all_env_flags)) (only parsing).
+#[local] Definition inl_rw9 :=
+  (inl_rw8, (lookup_constr_inlining all_env_flags)).
 Ltac inl_rules ::= constr:(inl_rw9).
 
 Lemma lookup_constr_pars_args_inlining
@@ -630,8 +626,8 @@ Proof.
   unfold lookup_constructor_pars_args.
   now simple.
 Qed.
-#[local] Notation inl_rw10 :=
-  (inl_rw9, (lookup_constr_pars_args_inlining all_env_flags)) (only parsing).
+#[local] Definition inl_rw10 :=
+  (inl_rw9, (lookup_constr_pars_args_inlining all_env_flags)).
 Ltac inl_rules ::= constr:(inl_rw10).
 
 
@@ -645,8 +641,8 @@ Proof.
   unfold lookup_projection.
   now simple.
 Qed.
-#[local] Notation inl_rw11 :=
-  (inl_rw10, (lookup_proj_inlining all_env_flags)) (only parsing).
+#[local] Definition inl_rw11 :=
+  (inl_rw10, (lookup_proj_inlining all_env_flags)).
 Ltac inl_rules ::= constr:(inl_rw11).
 
 Theorem wf_inlining_same_ctx
@@ -949,8 +945,8 @@ Lemma inline_mkApps inlining e l :
 Proof.
   now induction l in e |- *.
 Qed.
-#[local] Notation inl_rw12 :=
-  (inl_rw11, inline_mkApps) (only parsing).
+#[local] Definition inl_rw12 :=
+  (inl_rw11, inline_mkApps).
 Ltac inl_rules ::= constr:(inl_rw12).
 
 
@@ -964,8 +960,8 @@ Proof.
   unfold inductive_isprop_and_pars.
   now simple.
 Qed.
-#[local] Notation inl_rw13 :=
-  (inl_rw12, (inline_ind_isprop_and_pars all_env_flags)) (only parsing).
+#[local] Definition inl_rw13 :=
+  (inl_rw12, (inline_ind_isprop_and_pars all_env_flags)).
 Ltac inl_rules ::= constr:(inl_rw13).
 
 Lemma inline_constr_isprop_pars_decl
@@ -976,8 +972,8 @@ Proof.
   unfold constructor_isprop_pars_decl.
   now simple.
 Qed.
-#[local] Notation inl_rw14 :=
-  (inl_rw13, (inline_constr_isprop_pars_decl all_env_flags)) (only parsing).
+#[local] Definition inl_rw14 :=
+  (inl_rw13, (inline_constr_isprop_pars_decl all_env_flags)).
 Ltac inl_rules ::= constr:(inl_rw14).
 
 Lemma inline_is_coind
@@ -987,8 +983,8 @@ Proof.
   unfold is_coind, lookup_inductive_kind.
   now simple.
 Qed.
-#[local] Notation inl_rw15 :=
-  (inl_rw14, (inline_is_coind all_env_flags)) (only parsing).
+#[local] Definition inl_rw15 :=
+  (inl_rw14, (inline_is_coind all_env_flags)).
 Ltac inl_rules ::= constr:(inl_rw15).
 
 
@@ -1023,8 +1019,8 @@ Proof.
   rewrite map_cons /=; f_equal.
   now rewrite IH.
 Qed.
-#[local] Notation inl_rw16 :=
-  (inl_rw15, (inline_map_fix_subst all_env_flags)) (only parsing).
+#[local] Definition inl_rw16 :=
+  (inl_rw15, (inline_map_fix_subst all_env_flags)).
 Ltac inl_rules ::= constr:(inl_rw16).
 
 
@@ -1043,8 +1039,8 @@ Proof.
   rewrite map_cons /=; f_equal.
   now rewrite IH.
 Qed.
-#[local] Notation inl_rw17 :=
-  (inl_rw16, (inline_map_cofix_subst all_env_flags)) (only parsing).
+#[local] Definition inl_rw17 :=
+  (inl_rw16, (inline_map_cofix_subst all_env_flags)).
 Ltac inl_rules ::= constr:(inl_rw17).
 
 
