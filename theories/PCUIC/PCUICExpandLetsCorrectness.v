@@ -3667,7 +3667,7 @@ Proof.
       generalize (pparams p ++ indices).
       change T.PCUICEnvironment.subst_instance_context with subst_instance_context.
       rw -/context.
-      generalize (ind_params mdecl ,,, ind_indices idecl : context)@[puinst p] as Δ.
+      generalize (ind_params mdecl ,,, ind_indices idecl :> context)@[puinst p] as Δ.
       intros c; revert Γ. induction c using ctx_length_rev_ind.
       * intros Γ l wf.
         intros c; depelim c. constructor.
