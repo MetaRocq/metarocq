@@ -48,6 +48,11 @@ Proof.
   intros closed_s1 closed_s2 hlt. 
   induction t using EInduction.term_forall_list_ind in k, k', hlt, closed_s1, closed_s2 |- *; simple; pose proof @closed_upwards;
   try solve[
+    (* tCase, tFix and tCoFix: the induction hypothesis on each branch or
+       body, much faster than the generic loop below. *)
+    f_equal; try easy; rewrite !map_map_compose; apply map_ext_in;
+    intros x hin; unfold map_def; cbn; f_equal; rewrite ?Nat.add_succ_r;
+    apply (X _ hin); [eapply H; [eassumption|lia]..|lia] |
     f_equal; easy |
     f_equal; try easy; rewrite !map_map_compose;
     apply All_map_eq;
