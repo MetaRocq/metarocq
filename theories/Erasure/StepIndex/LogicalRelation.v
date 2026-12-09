@@ -228,6 +228,15 @@ Section Val_rel.
         edestruct (H j) with (v1 := v1) (n1 := n1) as (v3 & n3 & [heval] & hPost & h); try easy.
   Qed.
   Hint Rewrite val_rel_eq : rw_hints.
+  Hint Rewrite val_rel_eq : si_iff_hints.
+  (* The iff lemmas on [val_rel'], for [simple] (see Tactics.v). *)
+  #[local] Ltac si_extra_step ::=
+    match goal with
+    | H : context [val_rel'] |- _ =>
+        rewrite_strat (topdown (hints si_iff_hints)) in H
+    | |- context [val_rel'] =>
+        rewrite_strat (topdown (hints si_iff_hints))
+    end.
   
   Lemma forall_val_rel_eq (k : nat) PostG (vs1 vs2 : list value) :
     Forall2 (val_rel' PostG k) vs1 vs2 <-> Forall2 (val_rel PostG k) vs1 vs2.
@@ -240,6 +249,16 @@ Opaque val_rel'.
 
 Hint Rewrite @val_rel_eq : rw_hints.
 Hint Rewrite @forall_val_rel_eq : rw_hints.
+Hint Rewrite @val_rel_eq : si_iff_hints.
+Hint Rewrite @forall_val_rel_eq : si_iff_hints.
+(* The iff lemmas on [val_rel'], for [simple] (see Tactics.v). *)
+#[local] Ltac si_extra_step ::=
+  match goal with
+  | H : context [val_rel'] |- _ =>
+      rewrite_strat (topdown (hints si_iff_hints)) in H
+  | |- context [val_rel'] =>
+      rewrite_strat (topdown (hints si_iff_hints))
+  end.
 Definition exp_rel {wfl : WcbvFlags} Σ := exp_rel' Σ (val_rel Σ).
 
 

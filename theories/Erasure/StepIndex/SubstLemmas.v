@@ -27,6 +27,8 @@ Lemma substl_substlg0 defs body :
   substl defs body = substlg defs 0 body.
 Proof. reflexivity. Qed.
 Hint Rewrite substl_substlg0 : rw_hints.
+Definition si_sl1 := (si_ut1, substl_substlg0).
+Ltac si_rules ::= constr:(si_sl1).
 
 (* Lemma substlg_nil k t : 
   substlg [] k t = t.
@@ -226,6 +228,8 @@ Proof.
   now induction Γ.
 Qed.
 Hint Rewrite substlg_tBox : rw_hints.
+Definition si_sl2 := (si_sl1, substlg_tBox).
+Ltac si_rules ::= constr:(si_sl2).
 
 
 Lemma substlg_tLambda k Γ na b:
@@ -234,6 +238,8 @@ Proof.
   now induction Γ in b |- *; simple.
 Qed.
 Hint Rewrite substlg_tLambda : rw_hints.
+Definition si_sl3 := (si_sl2, substlg_tLambda).
+Ltac si_rules ::= constr:(si_sl3).
 (* 
 Lemma substl_tLambda Γ na b:
   substl Γ (tLambda na b) = 
@@ -250,6 +256,8 @@ Proof.
   now induction Γ in e |- *; simple.
 Qed.
 Hint Rewrite substlg_tProj : rw_hints.
+Definition si_sl4 := (si_sl3, substlg_tProj).
+Ltac si_rules ::= constr:(si_sl4).
 
 
 Lemma substlg_tFix Γ mfix idx k :
@@ -266,6 +274,8 @@ Proof.
     now simple.
 Qed.
 Hint Rewrite substlg_tFix : rw_hints.
+Definition si_sl5 := (si_sl4, substlg_tFix).
+Ltac si_rules ::= constr:(si_sl5).
 
 
 Lemma substlg_tCoFix Γ mfix idx k :
@@ -282,6 +292,8 @@ Proof.
     now simple.
 Qed.
 Hint Rewrite substlg_tCoFix : rw_hints.
+Definition si_sl6 := (si_sl5, substlg_tCoFix).
+Ltac si_rules ::= constr:(si_sl6).
 
 
 
@@ -291,6 +303,8 @@ Proof.
   now induction Γ in a, b |- *; simple.
 Qed.
 Hint Rewrite substlg_tApp : rw_hints.
+Definition si_sl7 := (si_sl6, substlg_tApp).
+Ltac si_rules ::= constr:(si_sl7).
 
 
 Lemma substlg_tLetIn Γ na a b k :
@@ -299,6 +313,8 @@ Proof.
   now induction Γ in a, b |- *; simple.
 Qed.
 Hint Rewrite substlg_tLetIn : rw_hints.
+Definition si_sl8 := (si_sl7, substlg_tLetIn).
+Ltac si_rules ::= constr:(si_sl8).
 
 
 Lemma substlg_tCase Γ i discr brs k :
@@ -313,6 +329,8 @@ Proof.
   - now rewrite IHΓ map_map_compose.
 Qed.
 Hint Rewrite substlg_tCase : rw_hints.
+Definition si_sl9 := (si_sl8, substlg_tCase).
+Ltac si_rules ::= constr:(si_sl9).
 
 
 Lemma substlg_tConst Γ c k : 
@@ -321,6 +339,8 @@ Proof.
   now induction Γ; simple.
 Qed.
 Hint Rewrite substlg_tConst : rw_hints.
+Definition si_sl10 := (si_sl9, substlg_tConst).
+Ltac si_rules ::= constr:(si_sl10).
 
 
 Lemma substlg_tConstruct Γ ind c args k : 
@@ -331,6 +351,8 @@ Proof.
   - now rewrite IHΓ map_map_compose.
 Qed.
 Hint Rewrite substlg_tConstruct : rw_hints.
+Definition si_sl11 := (si_sl10, substlg_tConstruct).
+Ltac si_rules ::= constr:(si_sl11).
 
 
 Lemma substlg_tPrim Γ p k : 
@@ -347,6 +369,8 @@ Proof.
       do 4 f_equal. now rewrite map_map_compose.
 Qed.
 Hint Rewrite substlg_tPrim : rw_hints.
+Definition si_sl12 := (si_sl11, substlg_tPrim).
+Ltac si_rules ::= constr:(si_sl12).
 
 
 Lemma substlg_tLazy Γ t k : 
@@ -355,6 +379,8 @@ Proof.
   now induction Γ in t |- *; simple.
 Qed.
 Hint Rewrite substlg_tLazy : rw_hints.
+Definition si_sl13 := (si_sl12, substlg_tLazy).
+Ltac si_rules ::= constr:(si_sl13).
 
 
 Lemma substlg_tForce Γ t k : 
@@ -363,6 +389,8 @@ Proof.
   now induction Γ in t |- *; simple.
 Qed.
 Hint Rewrite substlg_tForce : rw_hints.
+Definition si_sl14 := (si_sl13, substlg_tForce).
+Ltac si_rules ::= constr:(si_sl14).
 
 
 Lemma substlg_mkApps Γ t l k : 
@@ -373,6 +401,8 @@ Proof.
   - now rewrite EEtaExpandedFix.csubst_mkApps IHΓ map_map_compose.
 Qed.
 Hint Rewrite substlg_mkApps : rw_hints.
+Definition si_sl15 := (si_sl14, substlg_mkApps).
+Ltac si_rules ::= constr:(si_sl15).
 
 
 (* TODO: See if generalize to substlg *)
@@ -403,6 +433,8 @@ Proof.
   now induction Γ; simple.
 Qed.
 Hint Rewrite substlg_tVar : rw_hints.
+Definition si_sl16 := (si_sl15, substlg_tVar).
+Ltac si_rules ::= constr:(si_sl16).
 
 
 Lemma substlg_tEvar Γ v l k :
@@ -413,6 +445,8 @@ Proof.
   - now rewrite IHΓ map_map_compose.
 Qed.
 Hint Rewrite substlg_tEvar : rw_hints.
+Definition si_sl17 := (si_sl16, substlg_tEvar).
+Ltac si_rules ::= constr:(si_sl17).
 
 
 Lemma wellformed_substlg {efl : EEnvFlags} Σ k b env :

@@ -10,73 +10,11 @@ From MetaRocq.Erasure.StepIndex Require Import Tactics Utils SubstLemmas Values 
 From Stdlib Require Import Relations.Relations.
 From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
-From MetaRocq.Erasure Require Import EBoolProp.
 Set Default Proof Using "Type*".
 
 (* See [easy_no_inv] in Tactics.v. *)
 #[local] Ltac easy ::= easy_no_inv ||
   solve [intuition eauto 3 with core terms].
-
-(* [simple] rewrites with the equations of [rw_hints] as one ssreflect
-   multi-rule, [si_rules], much faster than [autorewrite] (which took most
-   of the time of this file). The iff lemmas are applied as views to
-   hypotheses (see [EBoolProp]); they are kept in a hint database for
-   [rewrite_strat], used on the goal and under implications. *)
-#[local]
-Create HintDb si_iff_hints.
-
-Hint Rewrite <-@forallb_Forall : si_iff_hints.
-Hint Rewrite Forall_forall : si_iff_hints.
-Hint Rewrite andb_and : si_iff_hints.
-Hint Rewrite @Forall_same_In : si_iff_hints.
-
-Lemma si_map_repeat_r {A B} (f : A -> B) a n :
-  repeat (f a) n = map f (repeat a n).
-Proof. now rewrite map_repeat. Qed.
-
-Lemma si_rev_map {A B} (f : A -> B) l :
-  List.rev (map f l) = map f (List.rev l).
-Proof. now rewrite map_rev. Qed.
-
-#[local] Definition si_rules :=
-  (Nat.add_0_r, Nat.add_succ_r, @forallb_map, @length_map, @length_app,
-   @skipn_map, @nth_error_map, @si_map_repeat_r, @repeat_length,
-   length_seq, @if_same, @skipn_0, @si_rev_map, head_mkApps, head_tApp,
-   map_app, @size_rev, substl_substlg0, size_fix_env, size_cofix_env,
-   (substlg_tBox, substlg_tLambda, substlg_tProj, substlg_tFix,
-    substlg_tCoFix, substlg_tApp, substlg_tLetIn, substlg_tCase,
-    substlg_tConst, substlg_tConstruct, substlg_tPrim, substlg_tLazy,
-    substlg_tForce, substlg_mkApps, substlg_tVar, substlg_tEvar)).
-
-Ltac si_rewrite_step :=
-  let rules := constr:(si_rules) in
-  match goal with
-  | H : _ |- _ => rewrite !rules in H
-  | H : ?T |- _ => needs_b2p T; b2p H
-  | H : Forall2 _ ?l ?l |- _ => apply Forall_same_In in H
-  | H : _ -> ?T |- _ =>
-      needs_b2p_concl T;
-      rewrite_strat (topdown (hints si_iff_hints)) in H
-  | |- _ => rewrite !rules
-  | |- ?G =>
-      needs_b2p_goal G; rewrite_strat (topdown (hints si_iff_hints))
-  | |- context [Forall2 _ ?l ?l] =>
-      rewrite_strat (topdown (hints si_iff_hints))
-  end.
-
-#[local] Ltac simple ::= repeat (
-    assumption ||
-    match goal with
-    | |- All _ _ => apply Forall_All
-    | H : All _ _ |- _ => apply All_Forall in H
-    | h : ?e = Some _ |- _ =>
-          rewrite ->h in *
-    | h : ?e = None |- _ =>
-          rewrite ->h in *
-    end ||
-    si_rewrite_step ||
-    simpl in *
-  ).
 
 
 (** [EWcbvEval] counterpart of [force Σ v ind c cargs]: a case analysis or

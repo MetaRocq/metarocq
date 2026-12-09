@@ -57,6 +57,8 @@ Proof.
   induction l as [|? ? IH]; now simple.
 Qed.
 Hint Rewrite @size_rev : rw_hints.
+Definition si_ut1 := (si_rw0, @size_rev).
+Ltac si_rules ::= constr:(si_ut1).
 
 
 Lemma fold_left_map_def {A B : Set} (f : A -> B -> A) env (d : def A) : 
@@ -75,6 +77,8 @@ Proof.
     now apply IH.
 Qed.
 Hint Rewrite @Forall_same_In : rw_hints.
+Hint Rewrite @Forall_same_In : si_iff_hints.
+Ltac si_forall2_hyp H ::= apply Forall_same_In in H.
 
 
 Lemma fix_subst_map l : fix_subst l = map (tFix l) (List.rev (seq 0 #|l|)).
