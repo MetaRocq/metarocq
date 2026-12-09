@@ -5,7 +5,8 @@ Set Equations Transparent.
 
 From MetaRocq.PCUIC Require Import PCUICAstUtils.
 From MetaRocq.Utils Require Import MRList bytestring utils monad_utils.
-From MetaRocq.Erasure Require Import EPrimitive EAst EEnvMap EInduction EGlobalEnv.
+From MetaRocq.Erasure Require Import EPrimitive EAst EEnvMap EInduction
+  EGlobalEnv EBoolProp.
 
 #[local] Set Default Goal Selector "!".
 Import Kernames.
@@ -93,7 +94,42 @@ From MetaRocq.Common Require Import Transform.
 
 #[local] Ltac easy ::= easy_no_inv || solve [intuition eauto 3 with core terms].
 
+(* [simple] rewrites with the equations of this file as one ssreflect
+   multi-rule, [ctv_rules], much faster than [autorewrite]. [ctv_rules] is
+   extended by redefinition as the lemmas are proven. The iff lemmas are
+   applied as views to hypotheses (see [EBoolProp]); they are kept in a hint
+   database for [rewrite_strat], used on the goal and under implications. *)
 Create HintDb consts_to_values_rw_hints.
+
+Hint Rewrite <-@forallb_Forall : consts_to_values_rw_hints.
+Hint Rewrite Forall_forall : consts_to_values_rw_hints.
+Hint Rewrite andb_and : consts_to_values_rw_hints.
+
+#[local] Definition ctv_rw0 :=
+  (@forallb_map, @length_map, @skipn_map, @nth_error_map, @map_repeat,
+   @repeat_length).
+Ltac ctv_rules := constr:(ctv_rw0).
+
+(* Redefined once [fresh_consts_to_values] is proven. *)
+Ltac ctv_fresh_hyp H := fail.
+
+Ltac ctv_rewrite_step :=
+  let rules := ctv_rules in
+  match goal with
+  | H : ?T |- _ => needs_b2p T; b2p H
+  | H : fresh_global _ (consts_to_values_env _) |- _ => ctv_fresh_hyp H
+  | H : _ -> ?T |- _ =>
+      needs_b2p_concl T;
+      rewrite_strat (topdown (hints consts_to_values_rw_hints)) in H
+  | H : _ |- _ => rewrite !rules in H
+  | |- _ => rewrite !rules
+  | |- ?G =>
+      needs_b2p_goal G;
+      rewrite_strat (topdown (hints consts_to_values_rw_hints))
+  | |- context [fresh_global _ (consts_to_values_env _)] =>
+      rewrite_strat (topdown (hints consts_to_values_rw_hints))
+  end.
+
 Ltac simple := repeat (
     eassumption ||
     match goal with
@@ -102,23 +138,9 @@ Ltac simple := repeat (
     | h : ?e = Some _ |- _ =>
           rewrite ->h in *
     end ||
-    autorewrite with consts_to_values_rw_hints in * ||
+    ctv_rewrite_step ||
     simpl in *
   ).
-
-Hint Rewrite @Forall_All : consts_to_values_rw_hints.
-Hint Rewrite <-@forallb_Forall : consts_to_values_rw_hints.
-Hint Rewrite <-@forallb_Forall : consts_to_values_rw_hints.
-Hint Rewrite Forall_forall : consts_to_values_rw_hints.
-Hint Rewrite @forallb_map : consts_to_values_rw_hints.
-Hint Rewrite andb_and : consts_to_values_rw_hints.
-Hint Rewrite length_map : consts_to_values_rw_hints.
-Hint Rewrite length_map : consts_to_values_rw_hints.
-Hint Rewrite <- @map_skipn : consts_to_values_rw_hints.
-Hint Rewrite @nth_error_map : consts_to_values_rw_hints.
-Hint Rewrite @map_repeat : consts_to_values_rw_hints.
-Hint Rewrite andb_and : consts_to_values_rw_hints.
-Hint Rewrite repeat_length : consts_to_values_rw_hints.
 
 
 Lemma is_nil_map {A B} (f : A -> B) l :
@@ -126,7 +148,9 @@ Lemma is_nil_map {A B} (f : A -> B) l :
 Proof.
   now destruct l.
 Qed.
-Hint Rewrite @is_nil_map : consts_to_values_rw_hints.
+#[local] Definition ctv_rw1 :=
+  (ctv_rw0, @is_nil_map).
+Ltac ctv_rules ::= constr:(ctv_rw1).
 
 
 Lemma isLambda_consts_to_values (d : def term) :
@@ -134,21 +158,27 @@ Lemma isLambda_consts_to_values (d : def term) :
 Proof.
   by destruct d as [? [] ?].
 Qed.
-Hint Rewrite @isLambda_consts_to_values : consts_to_values_rw_hints.
+#[local] Definition ctv_rw2 :=
+  (ctv_rw1, @isLambda_consts_to_values).
+Ltac ctv_rules ::= constr:(ctv_rw2).
 
 Lemma isLambdas_consts_to_values n t :
   isLambdas n (consts_to_values t) = isLambdas n t.
 Proof.
   induction n in t |- *; destruct t; cbn; auto.
 Qed.
-Hint Rewrite @isLambdas_consts_to_values : consts_to_values_rw_hints.
+#[local] Definition ctv_rw3 :=
+  (ctv_rw2, @isLambdas_consts_to_values).
+Ltac ctv_rules ::= constr:(ctv_rw3).
 
 Lemma isLazy_consts_to_values (d : def term) :
   EAstUtils.isLazy (consts_to_values (dbody d)) = EAstUtils.isLazy (dbody d).
 Proof.
   by destruct d as [? [] ?].
 Qed.
-Hint Rewrite @isLazy_consts_to_values : consts_to_values_rw_hints.
+#[local] Definition ctv_rw4 :=
+  (ctv_rw3, @isLazy_consts_to_values).
+Ltac ctv_rules ::= constr:(ctv_rw4).
 
 Lemma lookup_env_consts_to_values ctx name :
   lookup_env (consts_to_values_env ctx) name = option_map (consts_to_values_global_decl) (lookup_env ctx name).
@@ -169,7 +199,9 @@ Proof.
     end; easy
   ).
 Qed.
-Hint Rewrite lookup_env_consts_to_values : consts_to_values_rw_hints.
+#[local] Definition ctv_rw5 :=
+  (ctv_rw4, lookup_env_consts_to_values).
+Ltac ctv_rules ::= constr:(ctv_rw5).
 
 
 Lemma lookup_inductive_consts_to_values ctx i :
@@ -178,7 +210,9 @@ Proof.
   unfold lookup_inductive, lookup_minductive; simple.
   destruct (lookup_env ctx (inductive_mind i)) as [[? | ?]|]; reflexivity.
 Qed.
-Hint Rewrite lookup_inductive_consts_to_values : consts_to_values_rw_hints.
+#[local] Definition ctv_rw6 :=
+  (ctv_rw5, lookup_inductive_consts_to_values).
+Ltac ctv_rules ::= constr:(ctv_rw6).
 
 Lemma is_coind_consts_to_values ctx kn :
   is_coind (consts_to_values_env ctx) kn = is_coind ctx kn.
@@ -186,7 +220,9 @@ Proof.
   unfold is_coind, lookup_inductive_kind, lookup_minductive; simple.
   destruct (lookup_env ctx kn) as [[? | ?]|]; reflexivity.
 Qed.
-Hint Rewrite is_coind_consts_to_values : consts_to_values_rw_hints.
+#[local] Definition ctv_rw7 :=
+  (ctv_rw6, is_coind_consts_to_values).
+Ltac ctv_rules ::= constr:(ctv_rw7).
 
 
 Lemma lookup_constructor_consts_to_values ctx i n :
@@ -195,7 +231,9 @@ Proof.
   unfold consts_to_values_decl, lookup_constructor.
   now simple.
 Qed.
-Hint Rewrite lookup_constructor_consts_to_values : consts_to_values_rw_hints.
+#[local] Definition ctv_rw8 :=
+  (ctv_rw7, lookup_constructor_consts_to_values).
+Ltac ctv_rules ::= constr:(ctv_rw8).
 
 
 Lemma lookup_constructor_pars_args_consts_to_values ctx i n :
@@ -204,7 +242,9 @@ Proof.
   unfold lookup_constructor_pars_args.
   now simple.
 Qed.
-Hint Rewrite lookup_constructor_pars_args_consts_to_values : consts_to_values_rw_hints.
+#[local] Definition ctv_rw9 :=
+  (ctv_rw8, lookup_constructor_pars_args_consts_to_values).
+Ltac ctv_rules ::= constr:(ctv_rw9).
 
 
 Lemma wf_brs_consts_to_values ctx i n :
@@ -213,7 +253,9 @@ Proof.
   unfold wf_brs.
   now simple.
 Qed.
-Hint Rewrite wf_brs_consts_to_values : consts_to_values_rw_hints.
+#[local] Definition ctv_rw10 :=
+  (ctv_rw9, wf_brs_consts_to_values).
+Ltac ctv_rules ::= constr:(ctv_rw10).
 
 
 Lemma lookup_projection_consts_to_values ctx i :
@@ -222,7 +264,9 @@ Proof.
   unfold lookup_projection.
   now simple.
 Qed.
-Hint Rewrite lookup_projection_consts_to_values : consts_to_values_rw_hints.
+#[local] Definition ctv_rw11 :=
+  (ctv_rw10, lookup_projection_consts_to_values).
+Ltac ctv_rules ::= constr:(ctv_rw11).
 
 
 Lemma lookup_constant_consts_to_values ctx s :
@@ -233,7 +277,9 @@ Proof.
   simple.
   now destruct (lookup_env ctx s) as [[]|].
 Qed.
-Hint Rewrite lookup_constant_consts_to_values : consts_to_values_rw_hints.
+#[local] Definition ctv_rw12 :=
+  (ctv_rw11, lookup_constant_consts_to_values).
+Ltac ctv_rules ::= constr:(ctv_rw12).
 
 
 Lemma fresh_consts_to_values name ctx :
@@ -244,6 +290,7 @@ Proof.
     simple.
 Qed.
 Hint Rewrite fresh_consts_to_values : consts_to_values_rw_hints.
+Ltac ctv_fresh_hyp H ::= apply fresh_consts_to_values in H.
 
 
 Lemma consts_to_values_atom (wfl : WcbvFlags) ctx e :
@@ -253,7 +300,9 @@ Proof.
   destruct args; simpl; last easy.
   now simple.
 Qed.
-Hint Rewrite -> consts_to_values_atom : consts_to_values_rw_hints.
+#[local] Definition ctv_rw13 :=
+  (ctv_rw12, consts_to_values_atom).
+Ltac ctv_rules ::= constr:(ctv_rw13).
 
 
 Lemma consts_to_values_mkApps (e : term) (args : list term) :
@@ -261,7 +310,9 @@ Lemma consts_to_values_mkApps (e : term) (args : list term) :
 Proof.
   now induction args in e |- *.
 Qed.
-Hint Rewrite consts_to_values_mkApps : consts_to_values_rw_hints.
+#[local] Definition ctv_rw14 :=
+  (ctv_rw13, consts_to_values_mkApps).
+Ltac ctv_rules ::= constr:(ctv_rw14).
 
 
 Lemma consts_to_values_csubst e1 n e2 :
@@ -304,7 +355,9 @@ Proof.
     apply All_map_eq.
     now simple.
 Qed.
-Hint Rewrite consts_to_values_csubst : consts_to_values_rw_hints.
+#[local] Definition ctv_rw15 :=
+  (ctv_rw14, consts_to_values_csubst).
+Ltac ctv_rules ::= constr:(ctv_rw15).
 
 
 Lemma consts_to_values_substl l e :
@@ -317,7 +370,9 @@ Proof.
   rewrite map_app !fold_left_app.
   now simple.
 Qed.
-Hint Rewrite consts_to_values_substl : consts_to_values_rw_hints.
+#[local] Definition ctv_rw16 :=
+  (ctv_rw15, consts_to_values_substl).
+Ltac ctv_rules ::= constr:(ctv_rw16).
 
 
 Lemma map_fix_subst mfix :
@@ -327,7 +382,9 @@ Proof.
   induction mfix as [|? ? IH] at 2 4; first reflexivity.
   now simple.
 Qed.
-Hint Rewrite map_fix_subst : consts_to_values_rw_hints.
+#[local] Definition ctv_rw17 :=
+  (ctv_rw16, map_fix_subst).
+Ltac ctv_rules ::= constr:(ctv_rw17).
 
 
 Lemma consts_to_values_cunfold_fix mfix idx :
@@ -337,7 +394,9 @@ Proof.
   unfold cunfold_fix; simple.
   now destruct (nth_error mfix idx); unfold on_snd; simple.
 Qed.
-Hint Rewrite consts_to_values_cunfold_fix : consts_to_values_rw_hints.
+#[local] Definition ctv_rw18 :=
+  (ctv_rw17, consts_to_values_cunfold_fix).
+Ltac ctv_rules ::= constr:(ctv_rw18).
 
 
 Lemma map_cofix_subst mfix :
@@ -347,7 +406,9 @@ Proof.
   induction mfix as [|? ? IH] at 2 4; first reflexivity.
   now simple.
 Qed.
-Hint Rewrite map_cofix_subst : consts_to_values_rw_hints.
+#[local] Definition ctv_rw19 :=
+  (ctv_rw18, map_cofix_subst).
+Ltac ctv_rules ::= constr:(ctv_rw19).
 
 
 Lemma consts_to_values_cunfold_cofix mfix idx :
@@ -357,8 +418,12 @@ Proof.
   unfold cunfold_cofix; simple.
   now destruct (nth_error mfix idx); unfold on_snd; simple.
 Qed.
-Hint Rewrite consts_to_values_cunfold_cofix : consts_to_values_rw_hints.
-Hint Rewrite cofix_arity_map : consts_to_values_rw_hints.
+#[local] Definition ctv_rw20 :=
+  (ctv_rw19, consts_to_values_cunfold_cofix).
+Ltac ctv_rules ::= constr:(ctv_rw20).
+#[local] Definition ctv_rw21 :=
+  (ctv_rw20, cofix_arity_map).
+Ltac ctv_rules ::= constr:(ctv_rw21).
 
 
 Lemma consts_to_values_ind_isprop_and_pars ctx ind :
@@ -368,7 +433,9 @@ Proof.
   unfold inductive_isprop_and_pars.
   now simple.
 Qed.
-Hint Rewrite consts_to_values_ind_isprop_and_pars : consts_to_values_rw_hints.
+#[local] Definition ctv_rw22 :=
+  (ctv_rw21, consts_to_values_ind_isprop_and_pars).
+Ltac ctv_rules ::= constr:(ctv_rw22).
 
 Lemma consts_to_values_constr_isprop_pars_decl ctx ind n :
   constructor_isprop_pars_decl (consts_to_values_env ctx) ind n =
@@ -377,7 +444,9 @@ Proof.
   unfold constructor_isprop_pars_decl.
   now simple.
 Qed.
-Hint Rewrite consts_to_values_constr_isprop_pars_decl : consts_to_values_rw_hints.
+#[local] Definition ctv_rw23 :=
+  (ctv_rw22, consts_to_values_constr_isprop_pars_decl).
+Ltac ctv_rules ::= constr:(ctv_rw23).
 
 
 
@@ -394,7 +463,9 @@ Lemma consts_to_values_cst_body  decl :
 Proof.
   reflexivity.
 Qed.
-Hint Rewrite consts_to_values_cst_body : consts_to_values_rw_hints.
+#[local] Definition ctv_rw24 :=
+  (ctv_rw23, consts_to_values_cst_body).
+Ltac ctv_rules ::= constr:(ctv_rw24).
 
 
 Lemma consts_to_values_head e :
@@ -402,34 +473,44 @@ Lemma consts_to_values_head e :
 Proof.
   now induction e; simpl; rewrite ?EAstUtils.head_tApp.
 Qed.
-Hint Rewrite consts_to_values_head : consts_to_values_rw_hints.
+#[local] Definition ctv_rw25 :=
+  (ctv_rw24, consts_to_values_head).
+Ltac ctv_rules ::= constr:(ctv_rw25).
 
 Lemma consts_to_values_isLambda e :
   isLambda (consts_to_values e) = isLambda e.
 Proof.
   now destruct e.
 Qed.
-Hint Rewrite consts_to_values_isLambda : consts_to_values_rw_hints.
+#[local] Definition ctv_rw26 :=
+  (ctv_rw25, consts_to_values_isLambda).
+Ltac ctv_rules ::= constr:(ctv_rw26).
 
 Lemma consts_to_values_isFixApp e : EAstUtils.isFixApp (consts_to_values e) = EAstUtils.isFixApp e.
 Proof.
   unfold EAstUtils.isFixApp; simple.
   now destruct (EAstUtils.head e).
 Qed.
-Hint Rewrite consts_to_values_isFixApp : consts_to_values_rw_hints.
+#[local] Definition ctv_rw27 :=
+  (ctv_rw26, consts_to_values_isFixApp).
+Ltac ctv_rules ::= constr:(ctv_rw27).
 
 Lemma consts_to_values_isFix e :
   EAstUtils.isFix (consts_to_values e) = EAstUtils.isFix e.
 Proof.
   now destruct e.
 Qed.
-Hint Rewrite consts_to_values_isFix : consts_to_values_rw_hints.
+#[local] Definition ctv_rw28 :=
+  (ctv_rw27, consts_to_values_isFix).
+Ltac ctv_rules ::= constr:(ctv_rw28).
 
 Lemma consts_to_values_isBox e : EAstUtils.isBox (consts_to_values e) = EAstUtils.isBox e.
 Proof.
   now destruct e.
 Qed.
-Hint Rewrite consts_to_values_isBox : consts_to_values_rw_hints.
+#[local] Definition ctv_rw29 :=
+  (ctv_rw28, consts_to_values_isBox).
+Ltac ctv_rules ::= constr:(ctv_rw29).
 
 Lemma consts_to_values_isConstructApp e :
   EAstUtils.isConstructApp (consts_to_values e) = EAstUtils.isConstructApp e.
@@ -437,21 +518,27 @@ Proof.
   unfold EAstUtils.isConstructApp; simple.
   now destruct (EAstUtils.head e).
 Qed.
-Hint Rewrite consts_to_values_isConstructApp : consts_to_values_rw_hints.
+#[local] Definition ctv_rw30 :=
+  (ctv_rw29, consts_to_values_isConstructApp).
+Ltac ctv_rules ::= constr:(ctv_rw30).
 
 Lemma consts_to_values_isPrimApp e : EAstUtils.isPrimApp (consts_to_values e) = EAstUtils.isPrimApp e.
 Proof.
   unfold EAstUtils.isPrimApp; simple.
   now destruct (EAstUtils.head e).
 Qed.
-Hint Rewrite consts_to_values_isPrimApp : consts_to_values_rw_hints.
+#[local] Definition ctv_rw31 :=
+  (ctv_rw30, consts_to_values_isPrimApp).
+Ltac ctv_rules ::= constr:(ctv_rw31).
 
 Lemma consts_to_values_isLazyApp e : EAstUtils.isLazyApp (consts_to_values e) = EAstUtils.isLazyApp e.
 Proof.
   unfold EAstUtils.isLazyApp; simple.
   now destruct (EAstUtils.head e).
 Qed.
-Hint Rewrite consts_to_values_isLazyApp : consts_to_values_rw_hints.
+#[local] Definition ctv_rw32 :=
+  (ctv_rw31, consts_to_values_isLazyApp).
+Ltac ctv_rules ::= constr:(ctv_rw32).
 
 Lemma consts_to_values_iota pars args br :
   consts_to_values (iota_red pars args br) =
@@ -463,7 +550,9 @@ Proof.
   unfold iota_red. simple.
   now rewrite map_rev.
 Qed.
-Hint Rewrite consts_to_values_iota : consts_to_values_rw_hints.
+#[local] Definition ctv_rw33 :=
+  (ctv_rw32, consts_to_values_iota).
+Ltac ctv_rules ::= constr:(ctv_rw33).
 
 
 Lemma wf_consts_to_values_same_ctx

@@ -6,7 +6,7 @@ From MetaRocq.SafeChecker Require Import PCUICSafeReduce (inspect).
 
 From MetaRocq.Erasure Require Import EPrimitive EAst EAstUtils EInduction EArities
     ELiftSubst ESpineView EGlobalEnv EWellformed EEnvMap
-    EWcbvEval EEtaExpanded ECSubst EWcbvEvalEtaInd EProgram.
+    EWcbvEval EEtaExpanded ECSubst EWcbvEvalEtaInd EProgram EBoolProp.
 
 Local Open Scope string_scope.
 Set Asymmetric Patterns.
@@ -97,47 +97,73 @@ Definition unbox_env Σ :=
 Definition unbox_program (p : eprogram_env) : eprogram :=
   (unbox_env p.1, unbox p.1 p.2).
 
+(* [simple] rewrites with the equations of this file as one ssreflect
+   multi-rule, [ubx_rules], much faster than [autorewrite]. [ubx_rules] is
+   extended by redefinition as the lemmas are proven. The iff lemmas are
+   applied as views to hypotheses (see [EBoolProp]); they are kept in a hint
+   database for [rewrite_strat], used on the goal and under implications. *)
 Create HintDb unboxing_rw_hints.
+
+Hint Rewrite <-@forallb_Forall : unboxing_rw_hints.
+Hint Rewrite Forall_forall : unboxing_rw_hints.
+Hint Rewrite andb_and : unboxing_rw_hints.
+
+Lemma ubx_rev_map {A B} (f : A -> B) l :
+  List.rev (map f l) = map f (List.rev l).
+Proof. now rewrite map_rev. Qed.
+
+#[local] Definition ubx_rw0 :=
+  (@forallb_map, @length_map, @skipn_map, @nth_error_map, @map_repeat,
+   @repeat_length, @if_same, @map_map_compose,
+   GlobalContextMap.lookup_constructor_spec, @skipn_nil, negb_orb,
+   @ubx_rev_map, @nth_error_nil).
+Ltac ubx_rules := constr:(ubx_rw0).
+
+(* Redefined once [fresh_global_map_on_snd] and
+   [get_unboxable_case_branch_spec] are proven. *)
+Ltac ubx_fresh_hyp H := fail.
+Ltac ubx_branch_hyp H := fail.
+
+Ltac ubx_rewrite_step :=
+  let rules := ubx_rules in
+  match goal with
+  | H : ?T |- _ => needs_b2p T; b2p H
+  | H : fresh_global _ (map (on_snd _) _) |- _ => ubx_fresh_hyp H
+  | H : get_unboxable_case_branch _ _ = Some _ |- _ => ubx_branch_hyp H
+  | H : _ -> ?T |- _ =>
+      needs_b2p_concl T;
+      rewrite_strat (topdown (hints unboxing_rw_hints)) in H
+  | H : _ |- _ => rewrite !rules in H
+  | |- _ => rewrite !rules
+  | |- ?G =>
+      needs_b2p_goal G; rewrite_strat (topdown (hints unboxing_rw_hints))
+  | |- context [fresh_global _ (map (on_snd _) _)] =>
+      rewrite_strat (topdown (hints unboxing_rw_hints))
+  | |- context [get_unboxable_case_branch _ _ = Some _] =>
+      rewrite_strat (topdown (hints unboxing_rw_hints))
+  end.
+
 Ltac simple := repeat (
     assumption ||
     match goal with
-    | |- All _ _ => apply Forall_All 
+    | |- All _ _ => apply Forall_All
     | H : All _ _ |- _ => apply All_Forall in H
     | h : ?e = Some _ |-
         context[option_map _ ?e] =>
           rewrite h
     end ||
-    autorewrite with unboxing_rw_hints in * || 
+    ubx_rewrite_step ||
     simpl in *
   ).
-
-Hint Rewrite @Forall_All : unboxing_rw_hints.
-Hint Rewrite <-@forallb_Forall : unboxing_rw_hints.
-Hint Rewrite <-@forallb_Forall : unboxing_rw_hints.
-Hint Rewrite Forall_forall : unboxing_rw_hints.
-Hint Rewrite @forallb_map : unboxing_rw_hints.
-Hint Rewrite andb_and : unboxing_rw_hints.
-Hint Rewrite length_map : unboxing_rw_hints.
-Hint Rewrite length_map : unboxing_rw_hints.
-Hint Rewrite <- @map_skipn : unboxing_rw_hints.
-Hint Rewrite @nth_error_map : unboxing_rw_hints.
-Hint Rewrite @map_repeat : unboxing_rw_hints.
-Hint Rewrite andb_and : unboxing_rw_hints.
-Hint Rewrite repeat_length : unboxing_rw_hints.
-Hint Rewrite if_same : unboxing_rw_hints.
-Hint Rewrite map_map_compose : unboxing_rw_hints.
-Hint Rewrite GlobalContextMap.lookup_constructor_spec : unboxing_rw_hints.
-Hint Rewrite @skipn_nil : unboxing_rw_hints.
-Hint Rewrite negb_orb : unboxing_rw_hints.
-Hint Rewrite <- map_rev : unboxing_rw_hints.
-Hint Rewrite @nth_error_nil : unboxing_rw_hints.
 
 Lemma lookup_env_map_snd Σ f kn : lookup_env (map (on_snd f) Σ) kn = option_map f (lookup_env Σ kn).
 Proof.
   induction Σ; cbn; auto.
   case: eqb_spec => //.
 Qed.
-Hint Rewrite lookup_env_map_snd : unboxing_rw_hints.
+#[local] Definition ubx_rw1 :=
+  (ubx_rw0, lookup_env_map_snd).
+Ltac ubx_rules ::= constr:(ubx_rw1).
 
 Lemma lookup_env_unbox Σ name :
   lookup_env (unbox_env Σ) name =
@@ -146,7 +172,9 @@ Proof.
   unfold unbox_env.
   apply lookup_env_map_snd.
 Qed.
-Hint Rewrite lookup_env_unbox : unboxing_rw_hints.
+#[local] Definition ubx_rw2 :=
+  (ubx_rw1, lookup_env_unbox).
+Ltac ubx_rules ::= constr:(ubx_rw2).
 
 Lemma lookup_constant_unbox Σ name :
   lookup_constant (unbox_env Σ) name =
@@ -155,7 +183,9 @@ Proof.
   unfold lookup_constant. simple.
   now destruct (lookup_env Σ name) as [[]|].
 Qed.
-Hint Rewrite lookup_constant_unbox : unboxing_rw_hints.
+#[local] Definition ubx_rw3 :=
+  (ubx_rw2, lookup_constant_unbox).
+Ltac ubx_rules ::= constr:(ubx_rw3).
 
 Lemma lookup_minductive_unbox Σ name :
   lookup_minductive (unbox_env Σ) name =
@@ -164,7 +194,9 @@ Proof.
   unfold lookup_minductive. simple.
   now destruct (lookup_env Σ name) as [[]|].
 Qed.
-Hint Rewrite lookup_minductive_unbox : unboxing_rw_hints.
+#[local] Definition ubx_rw4 :=
+  (ubx_rw3, lookup_minductive_unbox).
+Ltac ubx_rules ::= constr:(ubx_rw4).
 
 Definition on_fst {A B C : Type} (f : A -> B) (p : A * C) : B * C :=
   (f p.1, p.2).
@@ -178,7 +210,9 @@ Proof.
   simple.
   now destruct (nth_error (ind_bodies m) (inductive_ind name)).
 Qed.
-Hint Rewrite lookup_inductive_unbox : unboxing_rw_hints.
+#[local] Definition ubx_rw5 :=
+  (ubx_rw4, lookup_inductive_unbox).
+Ltac ubx_rules ::= constr:(ubx_rw5).
 
 Lemma lookup_constructor_unbox Σ name k :
   lookup_constructor (unbox_env Σ) name k =
@@ -189,7 +223,9 @@ Proof.
   destruct (lookup_inductive Σ name) as [[[? ?] ?]|]; simple; last easy.
   now destruct (nth_error (ind_ctors _) k).
 Qed.
-Hint Rewrite lookup_constructor_unbox : unboxing_rw_hints.
+#[local] Definition ubx_rw6 :=
+  (ubx_rw5, lookup_constructor_unbox).
+Ltac ubx_rules ::= constr:(ubx_rw6).
 
 Lemma lookup_constructor_pars_args_unbox Σ name k :
   lookup_constructor_pars_args (unbox_env Σ) name k = lookup_constructor_pars_args Σ name k.
@@ -198,7 +234,9 @@ Proof.
   simple.
   now destruct (lookup_constructor Σ name k) as [[[? ?] ?]|].
 Qed.
-Hint Rewrite lookup_constructor_pars_args_unbox : unboxing_rw_hints.
+#[local] Definition ubx_rw7 :=
+  (ubx_rw6, lookup_constructor_pars_args_unbox).
+Ltac ubx_rules ::= constr:(ubx_rw7).
 
 Lemma lookup_projection_unbox Σ name:
   lookup_projection (unbox_env Σ) name =
@@ -209,7 +247,9 @@ Proof.
   destruct (lookup_constructor Σ (proj_ind name)) as [[[? ?] ?]|]; simple; last easy.
   now destruct (nth_error (ind_projs _) (proj_arg name)).
 Qed.
-Hint Rewrite lookup_projection_unbox : unboxing_rw_hints.
+#[local] Definition ubx_rw8 :=
+  (ubx_rw7, lookup_projection_unbox).
+Ltac ubx_rules ::= constr:(ubx_rw8).
 
 Lemma isSome_map {A B : Type} (f : A -> B) o :
   isSome (option_map f o) =
@@ -217,7 +257,9 @@ Lemma isSome_map {A B : Type} (f : A -> B) o :
 Proof.
   now destruct o.
 Qed.
-Hint Rewrite @isSome_map : unboxing_rw_hints.
+#[local] Definition ubx_rw9 :=
+  (ubx_rw8, @isSome_map).
+Ltac ubx_rules ::= constr:(ubx_rw9).
 
 Lemma isSome_map' {A B : Type} (f : A -> B) o :
   EWellformed.isSome (option_map f o) =
@@ -225,7 +267,9 @@ Lemma isSome_map' {A B : Type} (f : A -> B) o :
 Proof.
   now destruct o.
 Qed.
-Hint Rewrite @isSome_map' : unboxing_rw_hints.
+#[local] Definition ubx_rw10 :=
+  (ubx_rw9, @isSome_map').
+Ltac ubx_rules ::= constr:(ubx_rw10).
 
 Ltac invert_primProp :=
   lazymatch goal with
@@ -278,13 +322,16 @@ Proof.
   now funelim (get_unboxable_case_branch ind brs).
 Qed.
 Hint Rewrite @get_unboxable_case_branch_spec : unboxing_rw_hints.
+Ltac ubx_branch_hyp H ::= apply @get_unboxable_case_branch_spec in H.
 
 Lemma get_unboxable_case_branch_map_on_snd {ind : inductive} {brs : list (list name * term)} f :
   get_unboxable_case_branch ind (map (on_snd f) brs) = option_map (on_snd f) (get_unboxable_case_branch ind brs).
 Proof.
   destruct brs as [| [ [|brna [|?]] bbody] [|?]]; easy.
 Qed.
-Hint Rewrite @get_unboxable_case_branch_map_on_snd : unboxing_rw_hints.
+#[local] Definition ubx_rw11 :=
+  (ubx_rw10, @get_unboxable_case_branch_map_on_snd).
+Ltac ubx_rules ::= constr:(ubx_rw11).
 
 Lemma unbox_isLambda Σ f :
   isLambda f -> isLambda (unbox Σ f).
@@ -306,6 +353,7 @@ Proof.
   induction ctx as [| [name decl] ctx [IH1 IH2]]; simple; first easy; split; now intros h [? ?] [[= ? ?] | hin]; subst; eauto.
 Qed.
 Hint Rewrite @fresh_global_map_on_snd : unboxing_rw_hints.
+Ltac ubx_fresh_hyp H ::= apply @fresh_global_map_on_snd in H.
 
 Lemma wf_unbox_expr
   (efl : EEnvFlags) (flags : WcbvFlags) 
@@ -469,7 +517,9 @@ Proof.
     apply All_map_eq.
     now simple.
 Qed.
-Hint Rewrite unbox_csubst : unboxing_rw_hints.
+#[local] Definition ubx_rw12 :=
+  (ubx_rw11, unbox_csubst).
+Ltac ubx_rules ::= constr:(ubx_rw12).
 
 Lemma unbox_substl Σ l e :
   unbox Σ (ECSubst.substl l e) =
@@ -482,7 +532,12 @@ Proof.
   rewrite map_app !fold_left_app -IH.
   now simple.
 Qed.
-Hint Rewrite <- unbox_substl : unboxing_rw_hints.
+Lemma ubx_substl_r Σ l e :
+  substl (map (unbox Σ) l) (unbox Σ e) = unbox Σ (substl l e).
+Proof. now rewrite unbox_substl. Qed.
+#[local] Definition ubx_rw13 :=
+  (ubx_rw12, ubx_substl_r).
+Ltac ubx_rules ::= constr:(ubx_rw13).
 
 Lemma unbox_map_fix_subst Σ mfix  :
   map (unbox Σ) (fix_subst mfix) = fix_subst (map (map_def ((unbox Σ))) mfix).
@@ -491,7 +546,9 @@ Proof.
   induction mfix as [|? ? IH] at 2 4; first reflexivity.
   now simple.
 Qed.
-Hint Rewrite unbox_map_fix_subst : unboxing_rw_hints.
+#[local] Definition ubx_rw14 :=
+  (ubx_rw13, unbox_map_fix_subst).
+Ltac ubx_rules ::= constr:(ubx_rw14).
 
 Lemma unbox_cunfold_fix mfix idx ctx :
   cunfold_fix (map (map_def (unbox ctx)) mfix) idx =
@@ -503,7 +560,9 @@ Proof.
   destruct (nth_error mfix idx); unfold on_snd; simpl; last reflexivity.
   now rewrite unbox_substl unbox_map_fix_subst.
 Qed.
-Hint Rewrite unbox_cunfold_fix : unboxing_rw_hints.
+#[local] Definition ubx_rw15 :=
+  (ubx_rw14, unbox_cunfold_fix).
+Ltac ubx_rules ::= constr:(ubx_rw15).
 
 Lemma unbox_map_cofix_subst Σ mfix  :
   map (unbox Σ) (cofix_subst mfix) = cofix_subst (map (map_def ((unbox Σ))) mfix).
@@ -512,7 +571,9 @@ Proof.
   induction mfix as [|? ? IH] at 2 4; first reflexivity.
   now simple.
 Qed.
-Hint Rewrite unbox_map_cofix_subst : unboxing_rw_hints.
+#[local] Definition ubx_rw16 :=
+  (ubx_rw15, unbox_map_cofix_subst).
+Ltac ubx_rules ::= constr:(ubx_rw16).
 
 Lemma unbox_cunfold_cofix mfix idx ctx :
   cunfold_cofix (map (map_def (unbox ctx)) mfix) idx =
@@ -524,7 +585,9 @@ Proof.
   destruct (nth_error mfix idx); unfold on_snd; simpl; last reflexivity.
   now rewrite unbox_substl unbox_map_cofix_subst.
 Qed.
-Hint Rewrite unbox_cunfold_cofix : unboxing_rw_hints.
+#[local] Definition ubx_rw17 :=
+  (ubx_rw16, unbox_cunfold_cofix).
+Ltac ubx_rules ::= constr:(ubx_rw17).
 
 Lemma unbox_mkApps Σ e l :
   unbox Σ (mkApps e l) =
@@ -532,16 +595,21 @@ Lemma unbox_mkApps Σ e l :
 Proof.
   now induction l in e |- *.
 Qed.
-Hint Rewrite unbox_mkApps : unboxing_rw_hints.
+#[local] Definition ubx_rw18 :=
+  (ubx_rw17, unbox_mkApps).
+Ltac ubx_rules ::= constr:(ubx_rw18).
 
-#[local] Ltac destruct_IHs :=
-    repeat match goal with 
+#[local] Ltac destruct_IHs_open :=
+    repeat match goal with
     | IH : _ ->
       eval (unbox_env _) _ _
         |- _ =>
         unshelve epose proof IH _; first try easy;
         clear IH
-    end
+    end.
+
+#[local] Ltac destruct_IHs :=
+    destruct_IHs_open
     ; [
       try solve[
         repeat (
@@ -745,9 +813,24 @@ Proof.
     + eapply eval_iota_sing; simple; try easy.
       * unfold inductive_isprop_and_pars in *; simple.
       * rewrite unbox_substl unbox_csubst in H0; simple.
-  - destruct_IHs. crush eval_fix.
+  - (* Proving the premises of the induction hypotheses first is much
+       faster than the generic closing loop of [destruct_IHs]. *)
+    have wffn : wellformed ctx 0 (mkApps fn argsv).
+    { eapply eval_wellformed in eval_e1 as wf1; [|easy..].
+      move: wf1; rewrite !wellformed_mkApps // => /andP[] wfc ->.
+      rewrite andb_true_r. eapply wellformed_cunfold_fix; tea. }
+    destruct_IHs_open.
+    { rewrite H wffn /=.
+      eapply eval_wellformed; [easy|easy| |exact eval_e2]; easy. }
+    crush eval_fix.
   - destruct_IHs. crush eval_fix_value.
-  - destruct_IHs. crush eval_fix'.
+  - have wffn : wellformed ctx 0 fn.
+    { eapply wellformed_cunfold_fix; tea.
+      eapply eval_wellformed in eval_e1; easy. }
+    have wfav : wellformed ctx 0 av.
+    { eapply eval_wellformed; [easy|easy| |exact eval_e2]; easy. }
+    destruct_IHs_open.
+    crush eval_fix'.
   - exfalso.
     clear IHeval_e1 IHeval_e2.
     apply eval_wellformed in eval_e1; try easy.
@@ -1019,13 +1102,8 @@ Proof.
   erewrite h_extends; last eassumption.
   simple; unfold unbox_constant_decl; simple; do 4 f_equal.
   eapply unbox_extends_eq; try easy.
-  Search lookup_env wf_glob wellformed.
   apply (lookup_env_wellformed wf_ctx heq').
 Qed.
 
 End unbox.
 
-(* Import MRList (map_InP, map_InP_spec). *)
-(* Equations safe_hd {A} (l : list A) (nnil : l <> nil) : A :=
-| [] | nnil := False_rect _ (nnil eq_refl)
-| hd :: _ | _nnil := hd. *)

@@ -27,10 +27,12 @@ Ltac needs_b2p_concl T :=
   | _ => needs_b2p T
   end.
 
-(* The same, in the premises or the conclusion of a goal. *)
+(* The same, in the premises or the conclusion of a goal, or in either side
+   of an equivalence. *)
 Ltac needs_b2p_goal T :=
   lazymatch T with
   | ?A -> ?B => first [needs_b2p A | needs_b2p_goal B]
+  | ?A <-> ?B => first [needs_b2p_goal A | needs_b2p_goal B]
   | _ => needs_b2p T
   end.
 
