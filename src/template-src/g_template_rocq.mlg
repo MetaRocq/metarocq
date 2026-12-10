@@ -59,6 +59,14 @@ let fresh_env () =
 
 let to_constr_evars sigma c = EConstr.to_constr ~abort_on_undefined_evars:false sigma c
 
+(* A term to reduce before quoting must not have unresolved evars, which
+   reduction cannot return (anomaly of issue #1327). Report them as Rocq
+   does. The other quoting commands quote them as [tEvar]s. *)
+let interp_closed_constr env evm def =
+  let (evm, def) = Constrintern.interp_open_constr env evm def in
+  Pretyping.check_evars env evm def;
+  (evm, def)
+
 let vtopaqueaccessprog f =
   let open Vernactypes in
   typed_vernac { ignore_state with opaque_access = Access; prog = Modify }
@@ -94,7 +102,7 @@ VERNAC COMMAND EXTEND TemplateRocq_Quote_Definition_Eval CLASSIFIED AS SIDEFF ST
   | #[ poly = polymorphic ] [ "MetaRocq" "Quote" "Definition" ident(name) ":=" "Eval" red_expr(rd) "in" constr(def) ] ->
       { vtopaqueaccessprog (fun ~opaque_access ~pm ->
         let (env, evm) = fresh_env () in
-        let (evm, def) = Constrintern.interp_open_constr env evm def in
+        let (evm, def) = interp_closed_constr env evm def in
         (* TODO : implem quoting of tactic reductions so that we can use ptmQuoteDefinitionRed *)
         let (evm, rd) = Redexpr.interp_redexp_no_ltac env evm rd in
 	      let (evm, def) = Plugin_core.reduce env evm rd (to_constr_evars evm def) in
