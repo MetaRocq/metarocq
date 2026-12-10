@@ -782,16 +782,16 @@ struct
       let nparams_ctxt = List.length params_ctxt in
       (* Replace the parameters of a context ending with them. *)
       let with_params ctx = CList.firstn (List.length ctx - nparams_ctxt) ctx @ params_ctxt in
-      let type_of_inductive oib =
-        match mib.Declarations.mind_template with
-        | None -> Inductive.type_of_inductive ((mib,oib),inst)
-        | Some templ ->
-          Term.mkArity (with_params oib.mind_arity_ctxt, templ.template_concl)
-      in
       let sort_of_inductive oib =
         match mib.Declarations.mind_template with
         | None -> inductive_sort oib
         | Some templ -> templ.template_concl
+      in
+      (* The kernel's arity in normal form, not [mind_user_arity]: MetaRocq
+         requires a syntactic arity, while the user arity may be, e.g., a
+         definition unfolding to one (issue #1324). *)
+      let type_of_inductive oib =
+        Term.mkArity (with_params oib.mind_arity_ctxt, sort_of_inductive oib)
       in
       let indtys =
         (CArray.map_to_list (fun oib ->
@@ -913,6 +913,8 @@ struct
          may occur nowhere else *)
       let univs = Univ.Level.Set.union univs (universes_of_ctx oib.mind_arity_ctxt) in
       let univs = Univ.Level.Set.union univs (Vars.universes_of_constr oib.mind_user_arity) in
+      let univs = Univ.Level.Set.union univs
+        (Vars.universes_of_constr (Constr.mkSort oib.mind_sort)) in
       Array.fold_left (fun univs cty ->
         Univ.Level.Set.union univs (Vars.universes_of_constr cty))
         univs oib.mind_user_lc)
