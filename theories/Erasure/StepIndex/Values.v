@@ -12,6 +12,10 @@ From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
 Set Default Proof Using "Type*".
 
+(* See [easy_no_inv] in Tactics.v. *)
+#[local] Ltac easy ::= easy_no_inv ||
+  solve [intuition eauto 3 with core terms].
+
 Unset Elimination Schemes.
 
 Inductive value : Set :=
@@ -99,6 +103,8 @@ Proof.
   rewrite fix_env_map. now simple.
 Qed.
 Hint Rewrite size_fix_env : rw_hints.
+Definition si_vl1 := (si_sl17, size_fix_env).
+Ltac si_rules ::= constr:(si_vl1).
 
 
 Definition cofix_env (l : mfixpoint term) (Γ : environment) :=
@@ -125,6 +131,8 @@ Proof.
   rewrite cofix_env_map. now simple.
 Qed.
 Hint Rewrite size_cofix_env : rw_hints.
+Definition si_vl2 := (si_vl1, size_cofix_env).
+Ltac si_rules ::= constr:(si_vl2).
 
 
 

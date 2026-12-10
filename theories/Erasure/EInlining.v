@@ -5,7 +5,8 @@ Set Equations Transparent.
 
 From MetaRocq.PCUIC Require Import PCUICAstUtils.
 From MetaRocq.Utils Require Import MRList bytestring utils monad_utils.
-From MetaRocq.Erasure Require Import EPrimitive EAst EEnvMap EInduction EGlobalEnv.
+From MetaRocq.Erasure Require Import EPrimitive EAst EEnvMap EInduction EGlobalEnv
+  EBoolProp.
 
 Import Kernames.
 Import MonadNotation.
@@ -90,6 +91,39 @@ Definition inline_program inlining (p : program) : inlined_program :=
 From MetaRocq.Erasure Require Import EProgram EWellformed EWcbvEval.
 From MetaRocq.Common Require Import Transform.
 
+(* A cheaper [easy] than MetaRocq's (PCUICLiftSubst.easy0): instead of trying
+   [inversion] on every hypothesis, it only tries [discriminate] on equations.
+   It must come after the last [Require Import], which would reactivate the
+   global [easy]. *)
+#[local] Ltac easy_no_inv :=
+  let rec use_hyp H :=
+   (match type of H with
+    | _ /\ _ => exact H || destruct_hyp H
+    | _ * _ => exact H || destruct_hyp H
+    | _ => try (solve [ inversion H ])
+    end)
+  with do_intro := (let H := fresh in
+                    intro H; use_hyp H)
+  with destruct_hyp H := (case H; clear H; do_intro; do_intro)
+  in
+  let rec use_hyps :=
+   (match goal with
+    | H:_ /\ _ |- _ => exact H || (destruct_hyp H; use_hyps)
+    | H:_ * _ |- _ => exact H || (destruct_hyp H; use_hyps)
+    | H:_ = _ |- _ => solve [ discriminate H ]
+    | H:is_true _ |- _ => solve [ discriminate H ]
+    | _ => idtac
+    end)
+  in
+  let do_atom := (solve [ trivial with eq_true | reflexivity
+    | symmetry; trivial | contradiction | congruence]) in
+  let rec do_ccl := (try do_atom; repeat (do_intro; try do_atom);
+    try arith_congr; (solve [ split; do_ccl ])) in
+  (solve [ do_atom | use_hyps; do_ccl ]) || fail "Cannot solve this goal".
+
+#[local] Ltac easy ::= easy_no_inv ||
+  solve [intuition eauto 3 with core terms].
+
 Definition forget_inlining_info (pr : inlined_program) : eprogram :=
   let '((Σ', inls), p) := pr in
   (Σ', p).
@@ -111,8 +145,50 @@ Ltac destruct_inline_env :=
       destr inlining ctx
   end.
 
+(* [simple] rewrites with the equations of this file as one ssreflect
+   multi-rule, [inl_rules], much faster than [autorewrite] (which took most
+   of the time of this file). [inl_rules] is extended by redefinition as the
+   lemmas are proven. Conditional equations are not included: [autorewrite]
+   never used them, as no tactic was given for their side conditions.
+   Equations under an unused [EEnvFlags] are instantiated with
+   [all_env_flags], so that they apply in any context.
+   The iff lemmas are applied as views to hypotheses (see [EBoolProp]); they
+   are kept in a hint database for [rewrite_strat], used on the goal and
+   under implications. *)
 #[local]
 Create HintDb inlining_rw_hints.
+
+Hint Rewrite <-@forallb_Forall : inlining_rw_hints.
+Hint Rewrite Forall_forall : inlining_rw_hints.
+Hint Rewrite andb_and : inlining_rw_hints.
+
+Lemma map_repeat_r {A B} (f : A -> B) a n :
+  repeat (f a) n = map f (repeat a n).
+Proof. now rewrite map_repeat. Qed.
+
+#[local] Definition inl_rw0 :=
+  (@forallb_map, @length_map, @skipn_map, @nth_error_map, @map_repeat_r,
+   @repeat_length, @if_same).
+Ltac inl_rules := constr:(inl_rw0).
+
+(* Redefined once [fresh_inline] is proven. *)
+Ltac inl_fresh_hyp H := fail.
+
+Ltac inl_rewrite_step :=
+  let rules := inl_rules in
+  match goal with
+  | H : ?T |- _ => needs_b2p T; b2p H
+  | H : fresh_global _ (inline_env _ _).1 |- _ => inl_fresh_hyp H
+  | H : _ -> ?T |- _ =>
+      needs_b2p_concl T;
+      rewrite_strat (topdown (hints inlining_rw_hints)) in H
+  | H : _ |- _ => rewrite !rules in H
+  | |- _ => rewrite !rules
+  | |- ?G =>
+      needs_b2p_goal G; rewrite_strat (topdown (hints inlining_rw_hints))
+  | |- context [fresh_global _ (inline_env _ _).1] =>
+      rewrite_strat (topdown (hints inlining_rw_hints))
+  end.
 
 Ltac simple := repeat (
     assumption ||
@@ -123,32 +199,19 @@ Ltac simple := repeat (
         option_map _ ?e = Some _ =>
           rewrite h
     end ||
-    autorewrite with inlining_rw_hints in * ||
+    inl_rewrite_step ||
     destruct_inline_env ||
     simpl in *
   ).
-
-(* Hint Rewrite @Forall_All : inlining_rw_hints. *)
-Hint Rewrite <-@forallb_Forall : inlining_rw_hints.
-Hint Rewrite <-@forallb_Forall : inlining_rw_hints.
-Hint Rewrite Forall_forall : inlining_rw_hints.
-Hint Rewrite @forallb_map : inlining_rw_hints.
-Hint Rewrite andb_and : inlining_rw_hints.
-Hint Rewrite length_map : inlining_rw_hints.
-Hint Rewrite length_map : inlining_rw_hints.
-Hint Rewrite <- @map_skipn : inlining_rw_hints.
-Hint Rewrite @nth_error_map : inlining_rw_hints.
-Hint Rewrite <-@map_repeat : inlining_rw_hints.
-Hint Rewrite andb_and : inlining_rw_hints.
-Hint Rewrite repeat_length : inlining_rw_hints.
-Hint Rewrite if_same : inlining_rw_hints.
 
 Lemma inline_env_nil_1 inlining :
   (inline_env inlining []).1 = [].
 Proof.
   reflexivity.
 Qed.
-Hint Rewrite inline_env_nil_1 : inlining_rw_hints.
+#[local] Definition inl_rw1 :=
+  (inl_rw0, inline_env_nil_1).
+Ltac inl_rules ::= constr:(inl_rw1).
 
 
 Lemma inline_env_cons_1 inlining ctx d :
@@ -159,7 +222,9 @@ Proof.
   fold (inline_env inlining (d'::ctx)).
   now simple.
 Qed.
-Hint Rewrite inline_env_cons_1 : inlining_rw_hints.
+#[local] Definition inl_rw2 :=
+  (inl_rw1, inline_env_cons_1).
+Ltac inl_rules ::= constr:(inl_rw2).
 
 
 Lemma inline_env_nil_2 inlining :
@@ -167,7 +232,9 @@ Lemma inline_env_nil_2 inlining :
 Proof.
   reflexivity.
 Qed.
-Hint Rewrite inline_env_nil_2 : inlining_rw_hints.
+#[local] Definition inl_rw3 :=
+  (inl_rw2, inline_env_nil_2).
+Ltac inl_rules ::= constr:(inl_rw3).
 
 
 Lemma inline_env_cons_2 inlining ctx d :
@@ -182,7 +249,9 @@ Proof.
   fold (inline_env inlining (d'::ctx)).
   now simple.
 Qed.
-Hint Rewrite inline_env_cons_2 : inlining_rw_hints.
+#[local] Definition inl_rw4 :=
+  (inl_rw3, inline_env_cons_2).
+Ltac inl_rules ::= constr:(inl_rw4).
 
 
 Lemma fresh_inline inlining ctx name :
@@ -194,6 +263,7 @@ Proof.
   now destruct decl.
 Qed.
 Hint Rewrite fresh_inline : inlining_rw_hints.
+Ltac inl_fresh_hyp H ::= apply fresh_inline in H.
 
 
 Lemma isLambda_inline t inlining :
@@ -222,7 +292,9 @@ Lemma is_nil_map {A B : Type} (f : A -> B) l :
 Proof.
   now destruct l.
 Qed.
-Hint Rewrite @is_nil_map : inlining_rw_hints.
+#[local] Definition inl_rw5 :=
+  (inl_rw4, @is_nil_map).
+Ltac inl_rules ::= constr:(inl_rw5).
 
 
 Lemma wellformed_monotone {efl : EEnvFlags}
@@ -230,30 +302,7 @@ Lemma wellformed_monotone {efl : EEnvFlags}
   k <= k' ->
   wellformed ctx k e ->
   wellformed ctx k' e.
-Proof.
-  induction e using term_forall_list_ind in k, k' |- *;
-  repeat (
-      easy ||
-      simple ||
-      unfold wf_fix in * ||
-      unfold test_def in * ||
-      unfold test_prim in * ||
-      unfold test_array_model in * ||
-      match goal with
-      | X : primProp _ _ |- _ =>
-          inversion X as [| | | ? [? ?]]; subst; clear X
-      | |- context[if ?p then _ else _] => destruct p
-      | |- context[match ?p with _ => _ end] => destruct p
-      | |- _ -> _ => intro
-      | h : _ /\ _ |- _ => destruct h
-      | |- _ /\ _ => split
-      | |- context[is_nil (map _ _)] => rewrite is_nil_map
-      | h: is_true (_ <? _) |- _ => unfold is_true in h; rewrite ->Nat.ltb_lt in h
-      | |- is_true (_ <? _) => unfold is_true; rewrite ->Nat.ltb_lt
-      end ||
-      eauto with arith
-    ).
-Qed.
+Proof. intros hle hwf. now eapply wellformed_up. Qed.
 
 
 Definition wf_inlining {efl : EEnvFlags} ctx k inlining :=
@@ -302,7 +351,9 @@ Lemma inline_decl_1 inlining d :
 Proof.
   destruct d as [? [|]]; reflexivity.
 Qed.
-Hint Rewrite inline_decl_1 : inlining_rw_hints.
+#[local] Definition inl_rw6 :=
+  (inl_rw5, inline_decl_1).
+Ltac inl_rules ::= constr:(inl_rw6).
 
 Lemma inline_env_lookup (efl : EEnvFlags) inlining ctx name t :
   KernameSet.mem name inlining ->
@@ -448,70 +499,9 @@ Lemma wf_cons (efl : EEnvFlags) k d ctx t :
   wellformed ctx k t ->
   wellformed (d::ctx) k t.
 Proof.
-  induction t using term_forall_list_ind in k |- *; simple; try easy.
-  - inversion 1; subst; split; first easy.
-    unfold lookup_constant, lookup_env in *; fold lookup_env in *.
-    simple; destruct (eqb_spec s kn); try easy.
-    subst.
-    destruct (lookup_env ctx kn) as [[]|] eqn:heq; try easy.
-    exfalso.
-    now eapply lookup_env_Some_fresh.
-  - inversion 1; subst; repeat split; first easy.
-    + destruct H0 as [[_ H'] _].
-      unfold
-        lookup_constructor,
-        lookup_inductive,
-        lookup_minductive,
-        lookup_env in *.
-      fold lookup_env in *.
-      simple.
-      destruct (lookup_env ctx (inductive_mind i)) as [[|]|] eqn:heq; try easy.
-      destruct (eqb_spec (inductive_mind i) kn); subst.
-      { exfalso. now eapply lookup_env_Some_fresh. }
-      easy.
-    + destruct cstr_as_blocks; simple; last now destruct args.
-      unfold
-        lookup_constructor_pars_args,
-        lookup_constructor,
-        lookup_inductive,
-        lookup_minductive,
-        lookup_env in *.
-      fold lookup_env in *.
-      simple.
-      destruct (eqb_spec (inductive_mind i) kn); subst.
-      { now rewrite lookup_env_fresh_None in H0. }
-      easy.
-  - inversion 1; subst.
-    repeat split; try easy.
-    unfold
-      wf_brs,
-      lookup_inductive,
-      lookup_minductive,
-      lookup_env in *.
-      fold lookup_env in *.
-      destruct (eqb_spec (inductive_mind p.1) kn); subst; simple.
-      { now rewrite lookup_env_fresh_None in H0. }
-      rewrite ifF.
-      { now destruct (eqb_spec (inductive_mind p.1) kn). }
-      easy.
-  - inversion 1; subst.
-    repeat split; try easy.
-    unfold
-      lookup_projection,
-      lookup_constructor,
-      lookup_inductive,
-      lookup_minductive,
-      lookup_env in *;
-      fold lookup_env in *.
-      simple.
-      destruct (eqb_spec (inductive_mind (proj_ind s)) kn); subst; simple.
-      { now rewrite lookup_env_fresh_None in H0. }
-      easy.
-  - unfold wf_fix; now simple.
-  - unfold wf_fix; now simple.
-  - inversion 1; subst.
-    unfold test_prim, test_array_model in *.
-    inversion X as [| | | ? [? ?]]; subst; now simple.
+  intros wf h. destruct d as [kn d].
+  eapply extends_wellformed; tea.
+  apply extends_fresh. now inversion wf.
 Qed.
 
 Lemma lookup_env_wf (efl : EEnvFlags) ctx name t :
@@ -569,7 +559,6 @@ Proof.
       (fun_if (option_map _)) /=
       /inline_constant_decl /= IH //.
 Qed.
-Hint Rewrite lookup_env_inline : inlining_rw_hints.
 
 
 Lemma lookup_constant_inlining
@@ -596,7 +585,9 @@ Proof.
   simple; destruct (name == name'); eauto.
 Qed.
 
-Hint Rewrite lookup_mind_inlining : inlining_rw_hints.
+#[local] Definition inl_rw7 :=
+  (inl_rw6, (lookup_mind_inlining all_env_flags)).
+Ltac inl_rules ::= constr:(inl_rw7).
 
 
 Lemma lookup_ind_inlining
@@ -608,7 +599,9 @@ Proof.
   unfold lookup_inductive.
   now simple.
 Qed.
-Hint Rewrite lookup_ind_inlining : inlining_rw_hints.
+#[local] Definition inl_rw8 :=
+  (inl_rw7, (lookup_ind_inlining all_env_flags)).
+Ltac inl_rules ::= constr:(inl_rw8).
 
 Lemma lookup_constr_inlining
   (efl : EEnvFlags)  inlining
@@ -619,7 +612,9 @@ Proof.
   unfold lookup_constructor.
   now simple.
 Qed.
-Hint Rewrite lookup_constr_inlining : inlining_rw_hints.
+#[local] Definition inl_rw9 :=
+  (inl_rw8, (lookup_constr_inlining all_env_flags)).
+Ltac inl_rules ::= constr:(inl_rw9).
 
 Lemma lookup_constr_pars_args_inlining
   (efl : EEnvFlags)  inlining
@@ -631,7 +626,9 @@ Proof.
   unfold lookup_constructor_pars_args.
   now simple.
 Qed.
-Hint Rewrite lookup_constr_pars_args_inlining : inlining_rw_hints.
+#[local] Definition inl_rw10 :=
+  (inl_rw9, (lookup_constr_pars_args_inlining all_env_flags)).
+Ltac inl_rules ::= constr:(inl_rw10).
 
 
 Lemma lookup_proj_inlining
@@ -644,7 +641,9 @@ Proof.
   unfold lookup_projection.
   now simple.
 Qed.
-Hint Rewrite lookup_proj_inlining : inlining_rw_hints.
+#[local] Definition inl_rw11 :=
+  (inl_rw10, (lookup_proj_inlining all_env_flags)).
+Ltac inl_rules ::= constr:(inl_rw11).
 
 Theorem wf_inlining_same_ctx
   (efl : EEnvFlags)   inlining
@@ -924,7 +923,6 @@ Proof.
     apply All_map_eq.
     now simple.
 Qed.
-Hint Rewrite inline_csubst : inlining_rw_hints.
 
 
 Lemma inline_substl (efl : EEnvFlags) inlining ctx l e :
@@ -940,7 +938,6 @@ Proof.
   simple.
   now erewrite inline_csubst.
 Qed.
-Hint Rewrite <- inline_substl : inlining_rw_hints.
 
 Lemma inline_mkApps inlining e l :
   inline inlining (mkApps e l) =
@@ -948,7 +945,9 @@ Lemma inline_mkApps inlining e l :
 Proof.
   now induction l in e |- *.
 Qed.
-Hint Rewrite inline_mkApps : inlining_rw_hints.
+#[local] Definition inl_rw12 :=
+  (inl_rw11, inline_mkApps).
+Ltac inl_rules ::= constr:(inl_rw12).
 
 
 
@@ -961,7 +960,9 @@ Proof.
   unfold inductive_isprop_and_pars.
   now simple.
 Qed.
-Hint Rewrite inline_ind_isprop_and_pars : inlining_rw_hints.
+#[local] Definition inl_rw13 :=
+  (inl_rw12, (inline_ind_isprop_and_pars all_env_flags)).
+Ltac inl_rules ::= constr:(inl_rw13).
 
 Lemma inline_constr_isprop_pars_decl
   (efl : EEnvFlags) inlining ctx ind n :
@@ -971,7 +972,9 @@ Proof.
   unfold constructor_isprop_pars_decl.
   now simple.
 Qed.
-Hint Rewrite inline_constr_isprop_pars_decl : inlining_rw_hints.
+#[local] Definition inl_rw14 :=
+  (inl_rw13, (inline_constr_isprop_pars_decl all_env_flags)).
+Ltac inl_rules ::= constr:(inl_rw14).
 
 Lemma inline_is_coind
   (efl : EEnvFlags) inlining ctx kn :
@@ -980,7 +983,9 @@ Proof.
   unfold is_coind, lookup_inductive_kind.
   now simple.
 Qed.
-Hint Rewrite inline_is_coind : inlining_rw_hints.
+#[local] Definition inl_rw15 :=
+  (inl_rw14, (inline_is_coind all_env_flags)).
+Ltac inl_rules ::= constr:(inl_rw15).
 
 
 Lemma inline_iota
@@ -998,7 +1003,6 @@ Proof.
   erewrite inline_substl; last eassumption.
   rewrite -map_skipn map_rev //.
 Qed.
-Hint Rewrite inline_iota : inlining_rw_hints.
 
 
 
@@ -1015,7 +1019,9 @@ Proof.
   rewrite map_cons /=; f_equal.
   now rewrite IH.
 Qed.
-Hint Rewrite inline_map_fix_subst : inlining_rw_hints.
+#[local] Definition inl_rw16 :=
+  (inl_rw15, (inline_map_fix_subst all_env_flags)).
+Ltac inl_rules ::= constr:(inl_rw16).
 
 
 
@@ -1033,7 +1039,9 @@ Proof.
   rewrite map_cons /=; f_equal.
   now rewrite IH.
 Qed.
-Hint Rewrite inline_map_cofix_subst : inlining_rw_hints.
+#[local] Definition inl_rw17 :=
+  (inl_rw16, (inline_map_cofix_subst all_env_flags)).
+Ltac inl_rules ::= constr:(inl_rw17).
 
 
 
@@ -1050,7 +1058,6 @@ Proof.
   destruct (nth_error mfix idx); unfold on_snd; simpl; last reflexivity.
   erewrite inline_substl, inline_map_fix_subst; try easy.
 Qed.
-Hint Rewrite inline_cunfold_fix : inlining_rw_hints.
 
 
 Lemma inline_cunfold_cofix
@@ -1066,7 +1073,6 @@ Proof.
   destruct (nth_error mfix idx); unfold on_snd; simpl; last reflexivity.
   erewrite inline_substl, inline_map_cofix_subst; try easy.
 Qed.
-Hint Rewrite inline_cunfold_cofix : inlining_rw_hints.
 
 Lemma inline_atom
   (efl : EEnvFlags) (wfl : WcbvFlags)
@@ -1095,7 +1101,6 @@ Proof.
       isLambda_mkApps //
       .
 Qed.
-Hint Rewrite inline_isLambda : inlining_rw_hints.
 
 
 
@@ -1123,7 +1128,9 @@ Qed.
 
 
 
-#[local] Ltac destruct_IHs :=
+(* Specialize the induction hypotheses, leaving the premises [easy] cannot
+   prove as the first goals. *)
+#[local] Ltac destruct_IHs_open :=
     repeat match goal with
     | Σ' := (inline_env _ _).1,
       IH : _ ->
@@ -1131,7 +1138,10 @@ Qed.
         |- _ =>
         unshelve epose proof IH _; first try easy;
         clear IH
-    end
+    end.
+
+#[local] Ltac destruct_IHs :=
+    destruct_IHs_open
     ; [
       try solve[
         repeat (
@@ -1224,30 +1234,49 @@ Proof.
     eapply eval_iota_sing; subst Σ'; subst; simple; try easy.
     change tBox with (inline inls tBox). simple.
     now erewrite <-inline_substl.
-  - destruct_IHs; simple.
+  - (* As in the cofix cases below, prove the premises first. *)
+    have wffn : wellformed ctx 0 (mkApps fn argsv).
+    { eapply eval_wellformed in eval_e1 as wf1; [|easy..].
+      move: wf1; rewrite !wellformed_mkApps // => /andP[] wfc ->.
+      rewrite andb_true_r. eapply wellformed_cunfold_fix; tea. }
+    destruct_IHs_open.
+    { rewrite htApp wffn /=.
+      eapply eval_wellformed; [easy|easy| |exact eval_e2]; easy. }
+    simple.
     eapply eval_fix; subst Σ'; simple; try easy.
     erewrite inline_cunfold_fix; now simple.
   - destruct_IHs; simple.
     eapply eval_fix_value; subst Σ'; simple; try easy.
     erewrite inline_cunfold_fix; now simple.
-  - destruct_IHs; simple.
+  - have wffn : wellformed ctx 0 fn.
+    { eapply wellformed_cunfold_fix; tea.
+      eapply eval_wellformed in eval_e1; easy. }
+    have wfav : wellformed ctx 0 av.
+    { eapply eval_wellformed; [easy|easy| |exact eval_e2]; easy. }
+    destruct_IHs_open.
+    simple.
     eapply eval_fix'; subst Σ'; simple; try easy.
     erewrite inline_cunfold_fix; now simple.
-  - destruct_IHs.
-    { simple; repeat split; try easy.
-      eapply eval_wellformed; [easy|easy| |exact eval_e2].
-      eapply eval_wellformed in eval_e1; [|easy..].
-      move: eval_e1; rewrite !wellformed_mkApps // => /andP[] wfc ->.
+  - (* Proving the premises of the induction hypotheses first is much
+       faster than the generic closing loop of [destruct_IHs]. *)
+    have wffn : wellformed ctx 0 (mkApps fn args).
+    { eapply eval_wellformed in eval_e1 as wf1; [|easy..].
+      move: wf1; rewrite !wellformed_mkApps // => /andP[] wfc ->.
       rewrite andb_true_r. eapply wellformed_cunfold_cofix; tea. }
+    have wfbv : wellformed ctx 0 bv by eapply eval_wellformed; tea.
+    destruct_IHs_open.
+    { simple; repeat split; easy. }
     simple.
     eapply eval_cofix_case; subst Σ'; simple; try easy.
     erewrite inline_cunfold_cofix; now simple.
-  - destruct_IHs.
-    { simple; repeat split; try easy.
-      eapply eval_wellformed; [easy|easy| |exact eval_e2].
-      eapply eval_wellformed in eval_e1; [|easy..].
-      move: eval_e1; rewrite !wellformed_mkApps // => /andP[] wfc ->.
+  - (* Proving the premises of the induction hypotheses first is much
+       faster than the generic closing loop of [destruct_IHs]. *)
+    have wffn : wellformed ctx 0 (mkApps fn args).
+    { eapply eval_wellformed in eval_e1 as wf1; [|easy..].
+      move: wf1; rewrite !wellformed_mkApps // => /andP[] wfc ->.
       rewrite andb_true_r. eapply wellformed_cunfold_cofix; tea. }
+    have wfbv : wellformed ctx 0 bv by eapply eval_wellformed; tea.
+    destruct_IHs_open.
     simple.
     eapply eval_cofix_proj; subst Σ'; simple; try easy.
     erewrite inline_cunfold_cofix; now simple.

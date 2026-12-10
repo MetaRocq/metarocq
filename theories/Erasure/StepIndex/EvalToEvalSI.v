@@ -13,6 +13,10 @@ From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
 Set Default Proof Using "Type*".
 
+(* See [easy_no_inv] in Tactics.v. *)
+#[local] Ltac easy ::= easy_no_inv ||
+  solve [intuition eauto 3 with core terms].
+
 
 Section eval_eval_SI_atom.
 
@@ -155,10 +159,10 @@ Proof.
     injection heq as ?; subst.
     unfold map_prim, map_array_model, prim_array in *; simple.
     inversion IH; subst; simple; clear IH; 
-    [ destruct p'' as [? []]; simple; try easy;
+    [ destruct p'' as [? []]; simple; try discriminate H; try easy;
       injection H as ?; subst; repeat econstructor; try easy; reflexivity..
     | ].
-    destruct p'' as [? []]; simple; try easy.
+    destruct p'' as [? []]; simple; try discriminate H; try easy.
     subst a' a. 
     injection H as ? ?; subst.
     apply All2_over_undep in X.
@@ -323,7 +327,7 @@ Proof.
         destruct v'; simple; try my_discr.
         apply (f_equal head) in heq.
         rewrite head_tApp head_mkApps in heq.
-        apply isCoFixApp_eval in H; first easy.
+        apply isCoFixApp_eval in H; first discriminate.
         now rewrite heq. }
     injection heq as ? ?; subst.
     unshelve epose proof s Γ _ _ eq_refl
@@ -339,7 +343,7 @@ Proof.
         destruct v'; simple; try my_discr.
         apply (f_equal head) in heq.
         rewrite head_tApp head_mkApps in heq.
-        apply isCoFixApp_eval in H; first easy.
+        apply isCoFixApp_eval in H; first discriminate.
         now rewrite heq. }
     injection heq as ? ?; subst.
     unshelve epose proof s Γ _ _ eq_refl
@@ -370,9 +374,15 @@ Proof.
       - now eapply wellformed_closed, wellformed_val_wellformed, eval_SI_wellformed_val; simple.
       - intros. now eapply wellformed_closed, wellformed_val_wellformed. }
     exists (n1 + n2), v'2; split; econstructor; easy.
-  - unshelve epose proof tCase_substlg_eq _ _ _ _ _ _ heq as (discr' & brs' & heq'); subst; simple; try easy.
+  - (* Only the induction hypotheses and side conditions are needed below:
+       clearing the rest, and rewriting [heq] directly, makes the [simple]
+       calls much cheaper. *)
+    clear h_eval wf_e e v H H5 i1 i2.
+    unshelve epose proof tCase_substlg_eq _ _ _ _ _ _ heq
+      as (discr' & brs' & heq'); subst.
+    rewrite substlg_tCase in heq.
     injection heq as ? ?; subst.
-    rewrite ->!hCstrBlocks in *.
+    cbn [wellformed] in i0; rewrite hCstrBlocks in i0.
     simple.
     destruct (nth_error brs' c) eqn:heq; simple; last easy.
     unshelve epose proof s Γ _ _ eq_refl
@@ -422,7 +432,7 @@ Proof.
         destruct v'; simple; try my_discr.
         apply (f_equal head) in heq.
         rewrite head_tApp head_mkApps in heq.
-        apply isCoFixApp_eval in H0; first easy.
+        apply isCoFixApp_eval in H0; first discriminate.
         now rewrite heq. }
     injection heq as ? ?; subst.
     unshelve epose proof s Γ _ u1 eq_refl _ as (n1 & v1 & heq1 & h_eval1); simple; rewrite ->?hCstrBlocks in *; try easy.
@@ -490,17 +500,20 @@ Proof.
         rewrite heq.
         reflexivity.
       + now rewrite fix_env_map.
-  - pose proof tCase_substlg_eq _ _ _ _ _ _ heq as (discr' & brs' & ?); subst.
-    simple.
+  - (* As in the [eval_iota] case, clear what is not needed below. *)
+    clear h_eval wf_e e v H H6 i1 i2.
+    pose proof tCase_substlg_eq _ _ _ _ _ _ heq as (discr' & brs' & ?); subst.
+    rewrite substlg_tCase in heq.
     injection heq as ? ?; subst.
     unshelve epose proof s _ _ _ eq_refl _ as (n1 & v'1 & heq1 & heval1); simple; try easy.
+    clear s i.
     assert (wellformed_val Σ v'1) as hwf.
     { eapply eval_SI_wellformed_val; last exact heval1; simple; easy. }
     match goal with
     | hf : forceP _ _ _ _ |- _ =>
         destruct
           (forceP_force _ _ _ _ _ hApp hRel hCstrBlocks wf_Σ hf _ heq1 hwf)
-          as (n2 & cargs' & -> & hforce)
+          as (n2 & cargs' & -> & hforce); clear hf
     end.
     assert (wellformed_val Σ (vConstruct cind cidx cargs')) as hwfc.
     { eapply force_SI_wellformed_val; last exact hforce; easy. }
@@ -509,7 +522,7 @@ Proof.
     assert (pars = 0); last subst pars.
     { eapply constructor_isprop_pars_decl_params; try easy.
       now destruct has_cstr_params. }
-    rewrite ->?hCstrBlocks in *. simple.
+    clear heq1 hwf i0. rewrite ->?hCstrBlocks in *. simple.
     destruct (nth_error brs' cidx) as [br'|] eqn:heqbr; simple; last easy.
     injection H2 as ?; subst br.
     unfold iota_red in *. simple.
@@ -545,7 +558,7 @@ Proof.
     subst v'1.
     simple.
     destruct (nth_error cargs' (proj_npars p + proj_arg p)) as [v0|] eqn:heqa;
-      last easy.
+      last discriminate.
     injection H4 as ?; subst.
     unshelve epose proof s0 Γ _ (term_of_val v0) _ _
       as (n3 & v'3 & heq3 & heval3); simple; subst; try easy.
@@ -618,7 +631,8 @@ Proof.
     pose proof term_of_val_eq_construct _ _ _ _ heq1 as (args' & heq1'); subst; simple.
     injection heq1 as ?; subst.
     simple.
-    destruct (nth_error args' (proj_npars p + proj_arg p)) eqn:heq; last easy.
+    destruct (nth_error args' (proj_npars p + proj_arg p)) eqn:heq;
+      last discriminate.
     injection H3 as ?; subst.
     unshelve epose proof s0 Γ _ (term_of_val v0) _ _ as (n2 & v'2 & heq2 & h_eval2); simple; subst; try easy.
     { assert (closed (term_of_val v0)) as closed_v0.

@@ -12,6 +12,10 @@ From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
 Set Default Proof Using "Type*".
 
+(* See [easy_no_inv] in Tactics.v. *)
+#[local] Ltac easy ::= easy_no_inv ||
+  solve [intuition eauto 3 with core terms].
+
 
 (** [EWcbvEval] counterpart of [force Σ v ind c cargs]: a case analysis or
     a projection on a term evaluating to [term_of_val v] behaves as on the
@@ -76,7 +80,7 @@ Proof.
   pose proof (value_term_of_val _ _ hCstrBlcs' h_app hwfv) as val_v.
   apply value_final in val_v.
   unfold cunfold_cofix in heq1.
-  destruct (nth_error mfix idx) as [d|] eqn:heq; last easy.
+  destruct (nth_error mfix idx) as [d|] eqn:heq; last discriminate.
   cbn in heq1. injection heq1 as <-.
   pose proof (substlg_cofix_clos_body _ _ _ _ _ _ hCstrBlcs h_app hwf heq)
     as hbody.
