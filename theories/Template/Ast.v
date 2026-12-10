@@ -509,8 +509,8 @@ Fixpoint subst s k u :=
 Abbreviation subst0 t := (subst t 0).
 Definition subst1 t k u := subst [t] k u.
 Abbreviation subst10 t := (subst1 t 0).
-Set Warnings "-postfix-notation-not-level-1".
-Notation "M { j := N }" := (subst1 N j M) (at level 10, right associativity).
+#[warning="-postfix-notation-not-level-1"]
+Notation "M { j := N }" := (subst1 N j M) (at level 10, left associativity).
 
 Fixpoint closedn k (t : term) : bool :=
   match t with
