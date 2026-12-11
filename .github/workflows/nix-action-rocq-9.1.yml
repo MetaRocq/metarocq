@@ -9,7 +9,7 @@ jobs:
     - compcert
     - metarocq-erasure
     - metarocq-safechecker
-    - vo-checker
+    - metarocq-vo-checker
     - CertiRocq-theories
     runs-on: ubuntu-latest
     steps:
@@ -90,9 +90,9 @@ jobs:
       run: NIXPKGS_ALLOW_UNFREE=1 nix-build --no-out-link --argstr bundle 
         "rocq-9.1" --argstr job "CertiRocq-theories"
     - if: steps.stepCheck.outputs.status != 'fetched'
-      name: 'Building/fetching previous CI target: vo-checker'
+      name: 'Building/fetching previous CI target: metarocq-vo-checker'
       run: NIXPKGS_ALLOW_UNFREE=1 nix-build --no-out-link --argstr bundle 
-        "rocq-9.1" --argstr job "vo-checker"
+        "rocq-9.1" --argstr job "metarocq-vo-checker"
     - if: steps.stepCheck.outputs.status != 'fetched'
       name: Building/fetching current CI target
       run: NIXPKGS_ALLOW_UNFREE=1 nix-build --no-out-link --argstr bundle 
@@ -104,7 +104,7 @@ jobs:
     - compcert
     - metarocq-erasure
     - metarocq-safechecker
-    - vo-checker
+    - metarocq-vo-checker
     - CertiRocq-theories
     runs-on: ubuntu-latest
     steps:
@@ -185,9 +185,9 @@ jobs:
       run: NIXPKGS_ALLOW_UNFREE=1 nix-build --no-out-link --argstr bundle 
         "rocq-9.1" --argstr job "CertiRocq-theories"
     - if: steps.stepCheck.outputs.status != 'fetched'
-      name: 'Building/fetching previous CI target: vo-checker'
+      name: 'Building/fetching previous CI target: metarocq-vo-checker'
       run: NIXPKGS_ALLOW_UNFREE=1 nix-build --no-out-link --argstr bundle 
-        "rocq-9.1" --argstr job "vo-checker"
+        "rocq-9.1" --argstr job "metarocq-vo-checker"
     - if: steps.stepCheck.outputs.status != 'fetched'
       name: Building/fetching current CI target
       run: NIXPKGS_ALLOW_UNFREE=1 nix-build --no-out-link --argstr bundle 
@@ -1199,7 +1199,7 @@ jobs:
       name: Building/fetching current CI target
       run: NIXPKGS_ALLOW_UNFREE=1 nix-build --no-out-link --argstr bundle 
         "rocq-9.1" --argstr job "rocq-core"
-  vo-checker:
+  metarocq-vo-checker:
     needs:
     - coq
     - metarocq-safechecker
@@ -1241,9 +1241,9 @@ jobs:
         extraPullNames: coq, coq-community
         name: metacoq
     - id: stepGetDerivation
-      name: Getting derivation for current job (vo-checker)
+      name: Getting derivation for current job (metarocq-vo-checker)
       run: "NIXPKGS_ALLOW_UNFREE=1 nix-build --no-out-link \\\n   --argstr bundle
-        \"rocq-9.1\" --argstr job \"vo-checker\" \\\n   --dry-run 2> err
+        \"rocq-9.1\" --argstr job \"metarocq-vo-checker\" \\\n   --dry-run 2> err
         > out || (touch fail; true)\ncat out err\nif [ -e fail ]; then echo \"Error:
         getting derivation failed\"; exit 1; fi\n"
     - id: stepCheck
@@ -1284,7 +1284,7 @@ jobs:
     - if: steps.stepCheck.outputs.status != 'fetched'
       name: Building/fetching current CI target
       run: NIXPKGS_ALLOW_UNFREE=1 nix-build --no-out-link --argstr bundle 
-        "rocq-9.1" --argstr job "vo-checker"
+        "rocq-9.1" --argstr job "metarocq-vo-checker"
   wasmcert:
     needs:
     - coq

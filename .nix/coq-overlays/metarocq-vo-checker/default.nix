@@ -10,7 +10,7 @@
 
 with lib;
 (mkCoqDerivation {
-  pname = "vo-checker";
+  pname = "metarocq-vo-checker";
   owner = "MetaRocq";
   repo = "vo-checker";
   opam-name = "rocq-metarocq-vo-checker";

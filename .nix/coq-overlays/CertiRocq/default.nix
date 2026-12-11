@@ -10,7 +10,7 @@
   ExtLib,
   # The theories of the .vo reader (MetaRocq/vo-checker), which bootstrap/voreader
   # compiles
-  vo-checker ? null,
+  metarocq-vo-checker ? null,
   version ? null,
   # Whether to build and test the bootstrapped compiler and checker instead of the
   # packages (only in the CertiRocq-bootstrap overlay)
@@ -98,7 +98,7 @@ in
     metarocq-safechecker
     # The command line of the certirocq command (bootstrap/certirocq)
     coq.ocamlPackages.cmdliner
-  ] ++ optional (!theoriesOnly && vo-checker != null) vo-checker;
+  ] ++ optional (!theoriesOnly && metarocq-vo-checker != null) metarocq-vo-checker;
 
   # The plugin invokes a C compiler to build the code it generates,
   # so dependents need one too.

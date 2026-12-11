@@ -101,9 +101,9 @@ in
     coqPackages.CertiRocq-bootstrap.job = true;
     ## The theories of the .vo reader, which CertiRocq's bootstrap compiles:
     ## vo-checker, built on this MetaRocq, by its overlay in
-    ## .nix/coq-overlays/vo-checker (a copy of vo-checker's, as CertiRocq's).
-    coqPackages.vo-checker.override.version = vocheckerVersion;
-    coqPackages.vo-checker.job = true;
+    ## .nix/coq-overlays/metarocq-vo-checker (a copy of vo-checker's, as CertiRocq's).
+    coqPackages.metarocq-vo-checker.override.version = vocheckerVersion;
+    coqPackages.metarocq-vo-checker.job = true;
     coqPackages.compcert.override.version = "3.17";
     coqPackages.wasmcert.override.version = "v2.2.1";
 
