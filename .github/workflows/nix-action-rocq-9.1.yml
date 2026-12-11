@@ -1077,14 +1077,21 @@ jobs:
       name: Building/fetching current CI target
       run: NIXPKGS_ALLOW_UNFREE=1 nix-build --no-out-link --argstr bundle 
         "rocq-9.1" --argstr job "wasmcert"
+env:
+  # Edited by hand after genNixActions: the PR's description, whose first
+  # line may link to the CertiRocq PR to build (see .nix/config.nix).
+  PR_BODY: ${{ github.event.pull_request.body }}
 name: Nix CI for bundle rocq-9.1
 on:
   # Edited by hand after genNixActions: see the note in .nix/config.nix.
+  # "edited" reruns CI when the description changes: a rerun of the jobs
+  # would see the description of the event that started them.
   pull_request:
     types:
     - opened
     - synchronize
     - reopened
+    - edited
   push:
     branches:
     - '9.1'
