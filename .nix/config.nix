@@ -73,15 +73,23 @@ in
     coqPackages.stdlib.job = false;
 
     ## CertiRocq, the main client of the erasure pipeline, built with dune
-    ## from its main branch, which follows Rocq 9.1 and MetaRocq 9.1, using
-    ## a copy of that branch's overlay in .nix/coq-overlays/CertiRocq.  A PR
-    ## that needs a matching CertiRocq change links to the CertiRocq PR on the
-    ## first line of its description (see certirocqVersion above): no pin to
-    ## commit, nor to revert before merging.
+    ## from its main branch, which follows Rocq 9.1 and MetaRocq 9.1, with
+    ## the jobs of CertiRocq's own CI: its theories (CertiRocq-theories, into
+    ## dune's cache, which the other two start from), its packages and their
+    ## tests, with the plugin on CompCert's backend (CertiRocq), and the
+    ## bootstrapped compiler and checker and the .vo reader (CertiRocq-bootstrap).
+    ## The overlays in .nix/coq-overlays/CertiRocq* are copies of those of
+    ## CertiRocq's main branch: the job certirocq-overlays checks that they
+    ## are those of the CertiRocq version built.  A PR that needs a matching
+    ## CertiRocq change links to the CertiRocq PR on the first line of its
+    ## description (see certirocqVersion above): no pin to commit, nor to
+    ## revert before merging.
     ## CompCert and WasmCert do not depend on MetaRocq: their own jobs build
     ## (and cache) them in parallel with MetaRocq's.  Their other dependencies
     ## are built inside these jobs.
     coqPackages.CertiRocq.override.version = certirocqVersion;
+    coqPackages.CertiRocq-theories.job = true;
+    coqPackages.CertiRocq-bootstrap.job = true;
     coqPackages.compcert.override.version = "3.17";
     coqPackages.wasmcert.override.version = "v2.2.1";
 
@@ -97,6 +105,11 @@ in
     coqPackages.metarocq-translations.job = true;
 
     push-branches = ["9.1"];
+    ## genNixActions does not know that the CertiRocq and CertiRocq-bootstrap
+    ## jobs start from the cache of CertiRocq-theories (an optional argument of
+    ## the overlay): after regenerating the workflow, add CertiRocq-theories
+    ## back to their needs and to their previous CI targets, and the job
+    ## certirocq-overlays (.nix/check-certirocq-overlays.sh).
     ## genNixActions makes the workflow run on pull_request_target, and on
     ## pull_request only for changes to the workflow file.  After regenerating
     ## .github/workflows/nix-action-rocq-9.1.yml, replace its pull_request and
