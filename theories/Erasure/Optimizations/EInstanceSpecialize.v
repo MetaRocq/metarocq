@@ -8,6 +8,7 @@ From MetaRocq.Erasure Require Import EPrimitive EAst EAstUtils EReflect ELiftSub
 Import ListNotations.
 
 From MetaRocq.Erasure Require Import EBeta.
+From MetaRocq.Erasure.Optimizations Require Import EStaticArgs.
 
 Section specialize.
 
@@ -51,13 +52,6 @@ Example specialize_instances_open_iota (i : inductive) :
 Proof. reflexivity. Qed.
 
 Definition dkey : Type := kername × list term.
-
-Fixpoint list_eqb {A} (f : A -> A -> bool) (l1 l2 : list A) : bool :=
-  match l1, l2 with
-  | [], [] => true
-  | a :: l1, b :: l2 => f a b && list_eqb f l1 l2
-  | _, _ => false
-  end.
 
 Definition eqb_key (k1 k2 : dkey) : bool :=
   eqb (fst k1) (fst k2) && list_eqb (fun a b => eqb a b) (snd k1) (snd k2).
@@ -103,14 +97,6 @@ Definition is_record_ind_gen (ind : inductive) : bool :=
   match lki ind with
   | Some (_, oib) => Nat.eqb #|oib.(ind_ctors)| 1
   | None => false
-  end.
-
-(** The body under [n] lambdas, if there are that many. *)
-Fixpoint lam_body (n : nat) (t : term) : option term :=
-  match n, t with
-  | 0, _ => Some t
-  | S n, tLambda _ b => lam_body n b
-  | _, _ => None
   end.
 
 (** [b] applied to [n] arguments beta-reduces to a record constructor: a cheap test
@@ -205,7 +191,7 @@ Definition callee_body_gen (nm : kername) : option term :=
   | None => None
   end.
 
-Definition spec_body (b : term) (dicts : list term) : term :=
+Definition spec_body_dflt (b : term) (dicts : list term) : term :=
   match b with
   | tFix mfix idx =>
       match cunfold_fix mfix idx with
@@ -213,6 +199,12 @@ Definition spec_body (b : term) (dicts : list term) : term :=
       | None => specialize_instances (mkApps b dicts)
       end
   | _ => specialize_instances (beta_body b dicts)
+  end.
+
+Definition spec_body (b : term) (dicts : list term) : term :=
+  match spec_static b dicts with
+  | Some t => specialize_instances t
+  | None => spec_body_dflt b dicts
   end.
 
 Definition mk_key_gen (nm : kername) (spine : list term)
@@ -344,6 +336,27 @@ Definition drive_env_gen (main : term)
   (env', specialize_instances (redirect_gen seen' [] main)).
 
 End Gen.
+
+(** [fun M H l => (fix f M H l := match l with [] => H | _ :: l' => f M H l' end) M H l],
+    as erasure leaves it, specialized to [□] and a value [D]: the recursive call
+    drops them. ([D] has no names: the decision of term equality does not reduce
+    on kernames.) *)
+Example spec_body_static_fix (li : inductive) (na : name) :
+  let D := tLambda nAnon tBox in
+  let F := tFix [{| dname := na; rarg := 2;
+              dbody := tLambda nAnon (tLambda nAnon (tLambda nAnon
+                (tCase (li, 0) (tRel 0)
+                   [([], tRel 1);
+                    ([nAnon; nAnon], mkApps (tRel 5) [tRel 4; tRel 3; tRel 0])]))) |}] 0 in
+  spec_body (tLambda nAnon (tLambda nAnon (tLambda nAnon (mkApps F [tRel 2; tRel 1; tRel 0]))))
+    [tBox; D] =
+  tLambda nAnon
+    (tApp (tFix [{| dname := na; rarg := 0;
+                    dbody := tLambda nAnon
+                      (tCase (li, 0) (tRel 0)
+                         [([], D); ([nAnon; nAnon], tApp (tRel 3) (tRel 0))]) |}] 0)
+       (tRel 0)).
+Proof. intros D F. reflexivity. Qed.
 
 Notation is_record_ind Σ := (is_record_ind_gen (lookup_inductive Σ)).
 Notation dict_body Σ := (dict_body_gen (lookup_inductive Σ)).
@@ -756,15 +769,103 @@ Section WfTerm.
         move/andP: hw => [-> hw] /=. unfold test_def in *. solve_all.
   Qed.
 
-  Lemma wf_spec_body Σ b dicts :
-    wellformed Σ 0 b -> forallb (wellformed Σ 0) dicts ->
-    wellformed Σ 0 (spec_body b dicts).
+  Lemma isLambdas_strip_rec ra k n t : isLambdas ra t -> isLambdas ra (strip_rec k n [] t).
+  Proof. induction ra in n, t |- *; cbn; auto. destruct t => //. cbn. apply IHra. Qed.
+
+  Lemma wellformed_strip_rec Σ k n t :
+    forall m sp, wellformed Σ m t -> forallb (wellformed Σ m) sp ->
+    wellformed Σ m (strip_rec k n sp t).
   Proof.
-    intros hb hd. unfold spec_body, specialize_instances.
+    induction t using term_forall_list_ind in n |- *; intros j sp hw hsp; cbn [strip_rec].
+    all: try solve [rewrite wellformed_mkApps //; rtoProp; split; auto].
+    1: { destruct Nat.eqb; rewrite wellformed_mkApps // hw /=; [now apply forallb_skipn|exact hsp]. }
+    4: { cbn in hw; rtoProp. apply IHt1 => //. cbn. rewrite hsp andb_true_r. now apply IHt2. }
+    all: rewrite wellformed_mkApps // hsp andb_true_r.
+    all: clear hsp; try solve [wf_congr].
+    - simpl in hw |- *. move/andP: hw => [-> hw] /=.
+      destruct cstr_as_blocks.
+      + move/andP: hw => [h1 h2]. rewrite length_map h1 /=. solve_all.
+      + destruct args => //.
+    - simpl in hw |- *. move/andP: hw => [/andP [hf hl] hw]. rewrite hf /=.
+      apply/andP; split.
+      + clear hw X. rewrite forallb_map. eapply forallb_impl; [|exact hl].
+        intros [? b ?] _; cbn. destruct b; cbn => //; rewrite andb_false_r //.
+      + unfold wf_fix_gen in *. rewrite length_map.
+        move/andP: hw => [-> hw] /=. unfold test_def in *. solve_all.
+    - simpl in hw |- *. move/andP: hw => [/andP [hf hl] hw]. rewrite hf /=.
+      apply/andP; split.
+      + clear hw X. rewrite forallb_map. eapply forallb_impl; [|exact hl].
+        intros [? b ra] _; cbn. apply isLambdas_strip_rec.
+      + unfold wf_fix_gen in *. rewrite length_map.
+        move/andP: hw => [-> hw] /=. unfold test_def in *. solve_all.
+  Qed.
+
+  Lemma wf_lams_inv Σ m nas t : wellformed Σ m (lams nas t) -> wellformed Σ (#|nas| + m) t.
+  Proof.
+    induction nas in m |- *; cbn; auto. move/andP => [_ h].
+    replace (S (#|nas| + m)) with (#|nas| + S m) by lia. now apply IHnas.
+  Qed.
+
+  Lemma wf_lams Σ m nas t : has_tLambda -> wellformed Σ (#|nas| + m) t ->
+    wellformed Σ m (lams nas t).
+  Proof.
+    intros hl. induction nas in m |- *; cbn; auto. intros h. rewrite hl /=. apply IHnas.
+    now replace (#|nas| + S m) with (S (#|nas| + m)) by lia.
+  Qed.
+
+  Lemma wf_rels_down Σ m n : has_tRel -> n <= m -> forallb (wellformed Σ m) (rels_down n).
+  Proof.
+    intros hr. induction n; cbn; auto. intros h. rewrite hr /=.
+    apply/andP; split; [apply/Nat.ltb_lt; lia|apply IHn; lia].
+  Qed.
+
+  Lemma wf_static_fix Σ mfix ds F' : static_fix mfix 0 ds = Some F' ->
+    wellformed Σ 0 (tFix mfix 0) -> forallb (wellformed Σ 0) ds -> wellformed Σ 0 F'.
+  Proof.
+    move/static_fix_inv => [d [inner [-> [_ [hk [hr [hcl [hv [hl [hlam [hs ->]]]]]]]]]]].
+    cbn. rewrite !andb_true_r. move/andP => [/andP [-> _]] /andP [_]. unfold test_def; cbn.
+    apply lam_body_lams in hl as (nas & hnas & ->). intros hw hds.
+    apply/andP; split.
+    - apply/orP; left. destruct inner => //.
+    - rewrite andb_true_r in hw. rewrite /wf_fix_gen /= /test_def /= andb_true_r.
+      apply wellformed_strip_rec => //. apply wellformed_subst.
+      + rewrite forallb_rev. solve_all. eapply wellformed_up; tea; lia.
+      + rewrite List.length_rev -hnas. apply wf_lams_inv in hw. exact hw.
+  Qed.
+
+  Lemma wf_spec_static Σ b ds T : spec_static b ds = Some T ->
+    wellformed Σ 0 b -> forallb (wellformed Σ 0) ds -> wellformed Σ 0 T.
+  Proof.
+    move/spec_static_inv => [nas [mfix [F' [-> [hc [hsf [hlt ->]]]]]]] hb hds.
+    destruct nas as [|na nas]; cbn in hlt; [lia|].
+    have hlam : has_tLambda by now move: hb => /= /andP [].
+    apply wf_lams_inv in hb. rewrite wellformed_mkApps // in hb. move/andP: hb => [hf hr].
+    have htr : has_tRel by (move: hr; cbn; now move/andP => [/andP []]).
+    apply wf_lams => //. rewrite Nat.add_0_r wellformed_mkApps // length_skipn.
+    apply/andP; split.
+    - eapply wellformed_up; [eapply wf_static_fix; tea|lia].
+      eapply wf_closed_down; tea.
+    - apply wf_rels_down => //.
+  Qed.
+
+  Lemma wf_spec_body_dflt Σ b dicts :
+    wellformed Σ 0 b -> forallb (wellformed Σ 0) dicts ->
+    wellformed Σ 0 (spec_body_dflt b dicts).
+  Proof.
+    intros hb hd. unfold spec_body_dflt, specialize_instances.
     destruct b; try (apply wf_spec_aux => //; now apply wf_spec_beta).
     destruct cunfold_fix as [[n f]|] eqn:hc; apply wf_spec_aux => //.
     - apply wf_spec_beta => //. eapply wellformed_cunfold_fix; tea.
     - now rewrite wellformed_mkApps // hb hd.
+  Qed.
+
+  Lemma wf_spec_body Σ b dicts :
+    wellformed Σ 0 b -> forallb (wellformed Σ 0) dicts ->
+    wellformed Σ 0 (spec_body b dicts).
+  Proof.
+    intros hb hd. unfold spec_body. destruct spec_static as [T|] eqn:hs.
+    - apply wf_spec_aux => //. eapply wf_spec_static; tea.
+    - now apply wf_spec_body_dflt.
   Qed.
 
 End WfTerm.
@@ -1291,13 +1392,48 @@ Proof.
   cbn in h. eapply nth_error_forallb in h; tea. cbn in h. now move/andP: h.
 Qed.
 
-Lemma fix_ok_spec_body b ds : fix_ok b -> forallb fix_ok ds -> fix_ok (spec_body b ds).
+Lemma fix_ok_strip_rec k n t : forall sp, fix_ok t -> forallb fix_ok sp ->
+  fix_ok (strip_rec k n sp t).
 Proof.
-  intros hb hd. unfold spec_body, specialize_instances.
+  induction t using term_forall_list_ind in n |- *; intros sp hw hsp; cbn [strip_rec].
+  all: rewrite ?fix_ok_mkApps.
+  2: { destruct Nat.eqb; rewrite fix_ok_mkApps //=; now apply forallb_skipn. }
+  6: { cbn in hw; rtoProp. apply IHt1 => //. cbn. rewrite hsp andb_true_r. now apply IHt2. }
+  all: rewrite hsp andb_true_r; clear hsp; cbn in *; rtoProp; try solve [solve_all].
+  - split; auto. solve_all.
+  - solve_all. move/andP: b => [b1 b2]. apply/andP; split; auto. destruct (dbody x) => //.
+  - destruct p as [? []]; cbn in *; auto. depelim X. destruct p as [hd hv].
+    unfold test_array_model, map_array_model in *; cbn in *. rtoProp. split; auto. solve_all.
+Qed.
+
+Lemma fix_ok_spec_static b ds T : spec_static b ds = Some T -> fix_ok b -> forallb fix_ok ds ->
+  fix_ok T.
+Proof.
+  move/spec_static_inv => [nas [mfix [F' [-> [hc [hsf [hlt ->]]]]]]].
+  rewrite !fix_ok_lams !fix_ok_mkApps. move/andP => [hf _] hds.
+  apply/andP; split; [|clear; generalize (#|nas| - #|ds|); induction n => //].
+  move/static_fix_inv: hsf => [d [inner [hm [_ [hk [hr [hcl [hv [hl [hlam [hs ->]]]]]]]]]]].
+  subst mfix. cbn in hf |- *. rewrite andb_true_r in hf. rewrite andb_true_r.
+  move/andP: hf => [_ hf].
+  apply lam_body_lams in hl as (nas' & hnas & hb). rewrite hb fix_ok_lams in hf.
+  apply/andP; split; [destruct inner => //|].
+  apply fix_ok_strip_rec => //. apply fix_ok_subst => //. now rewrite forallb_rev.
+Qed.
+
+Lemma fix_ok_spec_body_dflt b ds : fix_ok b -> forallb fix_ok ds -> fix_ok (spec_body_dflt b ds).
+Proof.
+  intros hb hds. unfold spec_body_dflt, specialize_instances.
   destruct b; try (apply fix_ok_spec_aux => //; now apply fix_ok_spec_beta).
   destruct cunfold_fix as [[n f]|] eqn:hc; apply fix_ok_spec_aux => //.
-  - apply fix_ok_spec_beta => //. now eapply fix_ok_cunfold_fix.
-  - now rewrite fix_ok_mkApps hb hd.
+  - apply fix_ok_spec_beta => //. eapply fix_ok_cunfold_fix; tea.
+  - now rewrite fix_ok_mkApps hb hds.
+Qed.
+
+Lemma fix_ok_spec_body b ds : fix_ok b -> forallb fix_ok ds -> fix_ok (spec_body b ds).
+Proof.
+  intros hb hds. unfold spec_body. destruct spec_static as [T|] eqn:hs.
+  - apply fix_ok_spec_aux => //. eapply fix_ok_spec_static; tea.
+  - now apply fix_ok_spec_body_dflt.
 Qed.
 
 
@@ -1385,12 +1521,6 @@ Section Static.
 
 End Static.
 
-
-Lemma list_eqb_eq (l1 l2 : list term) : list_eqb (fun a b => eqb a b) l1 l2 -> l1 = l2.
-Proof.
-  induction l1 in l2 |- *; destruct l2; cbn; try easy.
-  move/andP => [h1 h2]. f_equal; auto. now destruct (eqb_spec a t).
-Qed.
 
 Lemma eqb_key_eq k1 k2 : eqb_key k1 k2 -> k1 = k2.
 Proof.
@@ -1676,9 +1806,10 @@ Definition spec_head (b : term) : term :=
   end.
 
 Lemma spec_body_head b ds :
-  spec_body b ds = specialize_instances (beta_body (spec_head b) ds).
+  spec_body_dflt b ds = specialize_instances (beta_body (spec_head b) ds).
 Proof.
-  destruct b; cbn; auto. destruct cunfold_fix as [[]|]; auto. now destruct ds.
+  unfold spec_body_dflt. destruct b; cbn; auto. destruct cunfold_fix as [[]|]; auto.
+  now destruct ds.
 Qed.
 
 Lemma fix_ok_spec_head b : fix_ok b -> fix_ok (spec_head b).
@@ -1740,8 +1871,62 @@ Proof.
   eapply fix_ok_env_lookup; tea.
 Qed.
 
+(** ** The stage of the static argument transformation *)
+
+Lemma beta_body_lams nas X ds : #|ds| < #|nas| ->
+  beta_body (lams nas X) ds = lams (skipn #|ds| nas) (subst (List.rev ds) (#|nas| - #|ds|) X).
+Proof.
+  induction ds as [|d ds IH] in nas, X |- *; intros hlt.
+  - cbn. rewrite subst_empty skipn_0. reflexivity.
+  - destruct nas as [|na nas]; cbn in hlt; [lia|]. cbn [lams fold_right beta_body].
+    change (fold_right tLambda X nas) with (lams nas X).
+    rewrite /subst1 subst_lams Nat.add_0_r IH; [lia|]. cbn [List.rev length skipn].
+    f_equal. rewrite subst_app_simpl. cbn. f_equal. rewrite List.length_rev. f_equal. lia.
+Qed.
+
+Lemma subst_rels_down_closed ds s' m : forallb (closedn 0) ds ->
+  map (subst (List.rev ds ++ s') m) (rels_down (#|ds| + m)) = ds ++ rels_down m.
+Proof.
+  induction ds as [|d ds IH] in s' |- *; cbn; intros hc.
+  - apply subst_rels_down. lia.
+  - move/andP: hc => [hd hds]. rewrite -app_assoc. cbn. rewrite IH //. f_equal.
+    destruct (Nat.leb_spec m (#|ds| + m)); [|lia].
+    rewrite nth_error_app2 List.length_rev; [lia|]. replace (#|ds| + m - m - #|ds|) with 0 by lia.
+    cbn. now rewrite lift_closed.
+Qed.
+
+Lemma G_lams Σa Σb nas t t' : G Σa Σb t t' -> G Σa Σb (lams nas t) (lams nas t').
+Proof. induction nas; cbn; auto. intros h. apply G_s. constructor. now apply IHnas. Qed.
+
+Lemma fix_ok_rels_down n : forallb fix_ok (rels_down n).
+Proof. induction n; cbn; auto. Qed.
+
+(** The constant applied to its dictionaries, beta-reduced, against its specialization
+    by [spec_static]: [Gs_sat] under the lambdas of the arguments left. *)
+Lemma G_sat_stage {efl : EEnvFlags} Σs Σa Σb nas mfix F' ds :
+  cstr_as_blocks -> extends Σs Σa -> forallb (wellformed Σs 0) ds ->
+  static_fix mfix 0 ds = Some F' -> closedn 0 (tFix mfix 0) -> fix_ok (tFix mfix 0) ->
+  #|ds| < #|nas| ->
+  G Σa Σb (beta_body (lams nas (mkApps (tFix mfix 0) (rels_down #|nas|))) ds)
+    (lams (skipn #|ds| nas) (mkApps F' (rels_down (#|nas| - #|ds|)))).
+Proof.
+  intros hbl hext hwd hsf hc hok hlt.
+  move/static_fix_inv: (hsf) => [? [? [_ [_ [_ [_ [hcl [hv _]]]]]]]].
+  rewrite beta_body_lams //. apply G_lams.
+  set (m := #|nas| - #|ds|). replace #|nas| with (#|ds| + m) by lia.
+  rewrite subst_mkApps (subst_closed _ m _ (closed_upwards m hc ltac:(lia))).
+  have := subst_rels_down_closed ds [] m hcl. rewrite app_nil_r => ->.
+  have hm : 0 < m by (subst m; lia). clearbody m.
+  destruct m as [|m]; [lia|]. cbn [rels_down]. rewrite mkApps_app /=.
+  apply G_mkApps; [|apply Forall2_G_refl, fix_ok_rels_down].
+  apply G_s. eapply Gs_sat; tea.
+  - solve_all. now eapply wellformed_fix_ok.
+  - solve_all. eapply eval_syn_value; tea.
+  - now apply G_refl.
+Qed.
+
 Section Chain.
-  Context {efl : EEnvFlags} {hasapp : has_tApp}.
+  Context {efl : EEnvFlags} {hasapp : has_tApp} {hblocks : cstr_as_blocks}.
   Context (Σ : global_declarations).
 
   Record chain_inv (Σs : global_declarations) (seen : list (dkey × kername))
@@ -1838,9 +2023,36 @@ Section Chain.
         as [s2 [cl2 ok2]].
       { apply fix_ok_spec_beta; auto. now apply fix_ok_spec_head. }
       { apply G_spec_beta; [now apply Forall2_G_refl|now apply G_refl, fix_ok_spec_head]. }
-      destruct (body_stage pre ienv fn _ (spec_body b k.2) t cl2 ok2 hc hct hok3) as [s3 [cl3 ok3]].
-      { rewrite spec_body_head. apply G_specialize.
-        apply fix_ok_spec_beta; auto. now apply fix_ok_spec_head. }
+      (* to [spec_body b k.2]: by [spec_static], or else by [spec_body_dflt] *)
+      assert (h3 : gstages (pre ++ (fn, cdecl (beta_body (spec_head b) k.2)) :: ienv, t)
+                     (pre ++ (fn, cdecl (spec_body b k.2)) :: ienv, t) /\
+                   closed_env (pre ++ (fn, cdecl (spec_body b k.2)) :: ienv) /\
+                   fix_ok_env (pre ++ (fn, cdecl (spec_body b k.2)) :: ienv)).
+      { destruct (spec_static b k.2) as [T|] eqn:hss.
+        - have hsb : spec_body b k.2 = specialize_instances T by rewrite /spec_body hss.
+          move/spec_static_inv: (hss) => [nas [mfix [F' [hbeq [hcf [hsf [hlt hT]]]]]]].
+          have hsh : spec_head b = b.
+          { rewrite hbeq. destruct nas; [cbn in hlt; lia|reflexivity]. }
+          have hokT : fix_ok T by (eapply fix_ok_spec_static; tea).
+          destruct (body_stage pre ienv fn _ T t cl2 ok2 hc hct hokT) as [s3 [cl3 ok3]].
+          { rewrite hsh hbeq hT. eapply (G_sat_stage Σs); tea.
+            - intros c d hl. now apply hlk, hraw.
+            - rewrite hbeq fix_ok_lams fix_ok_mkApps in hokb. now move/andP: hokb => [-> _]. }
+          rewrite hsb.
+          destruct (body_stage pre ienv fn _ (specialize_instances T) t cl3 ok3 hc hct)
+            as [s3' [cl3' ok3']].
+          { now apply fix_ok_spec_aux. }
+          { now apply G_specialize. }
+          split; [|split; auto].
+          eapply gstages_step; [eassumption|]. now apply gstages_one.
+        - have hsb : spec_body b k.2 = spec_body_dflt b k.2 by rewrite /spec_body hss.
+          rewrite hsb in hok3 |- *.
+          destruct (body_stage pre ienv fn _ (spec_body_dflt b k.2) t cl2 ok2 hc hct hok3)
+            as [s3 [cl3 ok3]].
+          { rewrite spec_body_head. apply G_specialize.
+            apply fix_ok_spec_beta; auto. now apply fix_ok_spec_head. }
+          split; [now apply gstages_one|auto]. }
+      destruct h3 as [h3 [cl3 ok3]].
       destruct (body_stage pre ienv fn _ (redirect Σ seen [] (spec_body b k.2)) t cl3 ok3 hc hct hok4)
         as [s4 [cl4 ok4]].
       { eapply G_redirect0 with (Σs := Σs) (k := 0).
@@ -1856,7 +2068,8 @@ Section Chain.
         as [s5 [cl5 ok5]].
       { now apply fix_ok_spec_aux. }
       { now apply G_specialize. }
-      do 5 (eapply gstages_step; [eassumption|]).
+      do 2 (eapply gstages_step; [eassumption|]). eapply gstages_trans; [exact h3|].
+      do 2 (eapply gstages_step; [eassumption|]).
       now apply (chain_tail Σs seen).
   Qed.
 
@@ -2045,10 +2258,11 @@ Section Chain.
 End Chain.
 
 Theorem specialize_instances_program_gstages {efl : EEnvFlags} {hasapp : has_tApp}
-  (p : eprogram) :
+  {hblocks : cstr_as_blocks} (p : eprogram) :
   wf_eprogram efl p -> gstages p (specialize_instances_program p).
 Proof.
-  destruct p as [Σ main]. intros [hwf hm]. now apply (drive_env_gstages (hasapp := hasapp)).
+  destruct p as [Σ main]. intros [hwf hm].
+  now apply (drive_env_gstages (hasapp := hasapp) (hblocks := hblocks)).
 Qed.
 
 
@@ -2063,7 +2277,7 @@ Theorem specialize_instances_program_pres (p : eprogram) (v : term) :
 Proof.
   intros hwf ev.
   pose proof (specialize_instances_program_gstages (efl := extra_env_flags)
-                (hasapp := eq_refl) p hwf) as hs.
+                (hasapp := eq_refl) (hblocks := eq_refl) p hwf) as hs.
   exact (gstages_eval _ _ hs v ev).
 Qed.
 

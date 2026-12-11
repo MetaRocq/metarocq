@@ -6,7 +6,7 @@ From MetaRocq.Common Require Import BasicAst Kernames.
 From MetaRocq.Erasure Require Import EPrimitive EAst EAstUtils EInduction ELiftSubst
   ECSubst EGlobalEnv EWcbvEval EProgram EImplementBox.
 From MetaRocq.Erasure Require EWellformed.
-From MetaRocq.Erasure.Optimizations Require Import ELiftConstants.
+From MetaRocq.Erasure.Optimizations Require Import ELiftConstants EStaticArgs.
 Import ListNotations.
 From Stdlib Require Import ssreflect ssrbool.
 From Equations Require Import Equations.
@@ -113,6 +113,12 @@ Section Rel.
       G d (tConstruct i c cargs') -> brs_rel G brs brs' ->
       nth_error brs' c = Some br' -> #|skipn npar cargs'| = #|br'.1| ->
       Gs (tCase (ind, npar) d brs) (subst (List.rev (skipn npar cargs')) 0 br'.2)
+  (* a fixpoint applied to the dictionaries that its recursive calls pass on, and to
+     one more argument, against its static argument transformation *)
+  | Gs_sat mfix ds a F' a' :
+      static_fix mfix 0 ds = Some F' -> closedn 0 (tFix mfix 0) -> fix_ok (tFix mfix 0) ->
+      forallb fix_ok ds -> Forall (fun d => ∥ eval Σ d d ∥) ds -> G a a' ->
+      Gs (tApp (mkApps (tFix mfix 0) ds) a) (tApp F' a')
 
   with G : term -> term -> Prop :=
   | G_s t u : Gs t u -> G t u
@@ -227,6 +233,8 @@ Section Rel.
       eapply closedn_subst; cbn; rewrite ?andb_true_r; eauto.
     - (* fix unfold *)
       split; eauto. eapply closed_upwards; [eapply closed_cunfold_fix; tea|lia].
+    - (* static argument transformation *)
+      split; eauto. eapply closed_upwards; [eapply closed_static_fix; tea|lia].
     - eapply closed_pres_list; tea.
     - split; eauto. eapply closed_pres_brs; tea.
     - (* iota *)
@@ -307,6 +315,13 @@ Section Rel.
         apply G_s; eapply Gs_fix_unfold; [|exact Hfx|exact Hcu|eauto].
         match goal with H : G t1 (tFix _ _) |- _ =>
           apply (IHt1 k) in H; rewrite (subst_closed _ k _ (closed_upwards k Hfx ltac:(lia))) in H; exact H end.
+      - (* static argument transformation *)
+        have HcF' := closed_static_fix _ _ _ _ H2 H3.
+        have Hcds : forallb (closedn 0) ds by (now move/static_fix_inv: H2 => [? [? [_ [_ [_ [_ [? _]]]]]]]).
+        have Hch : closedn 0 (mkApps (tFix mfix 0) ds) by rewrite closedn_mkApps H3 Hcds.
+        cbn. rewrite (subst_closed _ k _ (closed_upwards k Hch ltac:(lia)))
+          (subst_closed _ k _ (closed_upwards k HcF' ltac:(lia))).
+        apply G_s; eapply Gs_sat; eauto.
       - (* unfold *)
         match goal with Hc : is_true (closed u) |- _ =>
           rewrite (subst_closed _ k _ (closed_upwards k Hc ltac:(lia))) end. exact H.
@@ -409,6 +424,85 @@ Section Rel.
     - apply nth_error_None in E. rewrite (Forall2_length H) in E. apply nth_error_None in E. now rewrite E.
   Qed.
 
+  (** The body of a fixpoint against its static argument transformation: the
+      recursive calls [F ds a ..] against [F' a ..]. *)
+  Lemma G_strip_rec mfix ds F' :
+    static_fix mfix 0 ds = Some F' -> closedn 0 (tFix mfix 0) -> fix_ok (tFix mfix 0) ->
+    forallb fix_ok ds -> Forall (fun d => ∥ eval Σ d d ∥) ds ->
+    forall t n sp sp', static_args ds n sp t -> fix_ok t ->
+    Forall2 (fun s s' => G (subst [tFix mfix 0] n s) (subst [F'] n s')) sp sp' ->
+    G (subst [tFix mfix 0] n (mkApps t sp)) (subst [F'] n (strip_rec #|ds| n sp' t)).
+  Proof.
+    intros hsf hcl hok hdok hev.
+    have hcF' := closed_static_fix _ _ _ _ hsf hcl.
+    have hcds : forallb (closedn 0) ds by (now move/static_fix_inv: hsf => [? [? [_ [_ [_ [_ [? _]]]]]]]).
+    have hk : 0 < #|ds| by (now move/static_fix_inv: hsf => [? [? [_ [_ [? _]]]]]).
+    set (F := tFix mfix 0) in *.
+    induction t using term_forall_list_ind; intros n' sp sp' hs hok' hsp; cbn in hs, hok'.
+    all: try (cbn [strip_rec]; rewrite !subst_mkApps; apply G_mkApps; [|now apply Forall2_map]).
+    - cbn. apply G_s; constructor.
+    - cbn [strip_rec]. destruct (Nat.eqb_spec n n').
+      + (* a recursive call *)
+        subst n. move/andP: hs => [/Nat.ltb_lt hlt /list_eqb_eq heq].
+        have e : sp = ds ++ skipn #|ds| sp by rewrite -{1}(firstn_skipn #|ds| sp) heq.
+        have hsk := Forall2_skipn _ _ _ _ _ #|ds| hsp.
+        destruct (skipn #|ds| sp) as [|r rest] eqn:hskl.
+        { have := length_skipn #|ds| sp. rewrite hskl /=. lia. }
+        destruct (skipn #|ds| sp') as [|r' rest'] eqn:hskl'; [now inversion hsk|].
+        inversion hsk as [|? ? ? ? hr hrest]; subst.
+        rewrite !subst_mkApps map_app.
+        have hmds : map (subst [F] n') ds = ds.
+        { clear -hcds. induction ds; cbn in *; rtoProp; f_equal; auto.
+          apply subst_closed. eapply closed_upwards; tea; lia. }
+        rewrite hmds. cbn [map]. rewrite mkApps_app.
+        have hFn : forall G0, closed G0 -> subst [G0] n' (tRel n') = G0.
+        { intros G0 hc. cbn. rewrite Nat.leb_refl Nat.sub_diag /=. now rewrite lift_closed. }
+        rewrite !hFn //.
+        apply (G_mkApps (tApp (mkApps F ds) _) (tApp F' _)); [|now apply Forall2_map].
+        apply G_s. eapply Gs_sat; eauto.
+      + have hrel : subst [F] n' (tRel n) = subst [F'] n' (tRel n).
+        { cbn. destruct (Nat.leb_spec n' n) => //. destruct (n - n') eqn:? => //. lia. }
+        rewrite !subst_mkApps hrel. apply G_mkApps; [|now apply Forall2_map].
+        apply G_refl. cbn. destruct (Nat.leb_spec n' n) => //. destruct (n - n') eqn:?; [lia|].
+        cbn. now rewrite nth_error_nil.
+    - cbn. apply G_s; constructor.
+    - cbn. apply G_s; constructor. clear -X hs hok'. induction X; cbn in *; rtoProp; constructor; auto.
+      exact (p n' [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+    - cbn. apply G_s; constructor. exact (IHt (S n') [] [] hs hok' (Forall2_nil _)).
+    - cbn. rtoProp. apply G_s; constructor.
+      + exact (IHt1 n' [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+      + exact (IHt2 (S n') [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+    - change (mkApps (tApp t1 t2) sp) with (mkApps t1 (t2 :: sp)). cbn [strip_rec]. rtoProp.
+      apply IHt1; auto. constructor; auto.
+      exact (IHt2 n' [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+    - cbn. apply G_s; constructor.
+    - cbn. apply G_s; constructor. clear -X hs hok'. induction X; cbn in *; rtoProp; constructor; auto.
+      exact (p n' [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+    - cbn. rtoProp. apply G_s; constructor.
+      + exact (IHt n' [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+      + clear -X H0 H2. induction X; cbn in *; rtoProp; constructor; [|now apply IHX].
+        split; auto. exact (p (#|x.1| + n') [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+    - cbn. apply G_s; constructor. exact (IHt n' [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+    - cbn. rewrite length_map. remember #|m| as len eqn:hlen. clear hlen. apply G_s; constructor.
+      + clear -X hs hok'. induction X; cbn in *; rtoProp; constructor; [|now apply IHX].
+        repeat split; auto. exact (p (len + n') [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+      + clear -hok'. induction m as [|[na0 b0 ra0] m IHm]; cbn in *; rtoProp; constructor; [|now apply IHm].
+        cbn. destruct b0 => //=.
+    - cbn. rewrite length_map. remember #|m| as len eqn:hlen. clear hlen. apply G_s; constructor.
+      clear -X hs hok'. induction X; cbn in *; rtoProp; constructor; [|now apply IHX].
+      repeat split; auto. exact (p (len + n') [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+    - destruct p as [? []]; cbn; try (apply G_s; constructor; fail).
+      inversion X as [| | | ? X0]; subst. destruct X0 as [hd hv].
+      cbn in hs, hok'. unfold test_array_model in *; cbn in *. rtoProp.
+      apply G_s; constructor.
+      + exact (hd n' [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+      + clear -hv H0 H2. destruct a as [ad av]; cbn in *.
+        induction hv; cbn in *; rtoProp; constructor; [|now apply IHhv].
+        exact (p n' [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+    - cbn. apply G_s; constructor. exact (IHt n' [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+    - cbn. apply G_s; constructor. exact (IHt n' [] [] ltac:(assumption) ltac:(assumption) (Forall2_nil _)).
+  Qed.
+
 End Rel.
 
 Lemma eval_construct_block_inv Σ ind c args w :
@@ -418,6 +512,103 @@ Proof.
   intros ev. depelim ev.
   - eexists; split; [reflexivity|]. now sq.
   - destruct args; cbn in i; discriminate.
+Qed.
+
+(** With constructors as blocks, a well-formed [syn_value] evaluates to itself. *)
+Lemma eval_syn_value {efl : EWellformed.EEnvFlags} Σs Σa d :
+  EWellformed.cstr_as_blocks -> extends Σs Σa ->
+  syn_value d -> EWellformed.wellformed Σs 0 d -> ∥ eval Σa d d ∥.
+Proof.
+  intros hbl hext.
+  induction d using term_forall_list_ind; cbn [syn_value EWellformed.wellformed] => //;
+    intros hv hw.
+  1-2: sq; now apply eval_atom.
+  move/andP: hw => [/andP [_ hl]]. rewrite hbl.
+  destruct (lookup_constructor Σs i n) as [[[mdecl idecl] cdecl]|] eqn:hlc => //.
+  rewrite (lookup_constructor_pars_args_cstr_arity _ _ _ _ _ _ hlc).
+  move/andP => [harity hargs].
+  have hlc' : lookup_constructor Σa i n = Some (mdecl, idecl, cdecl).
+  { move: hlc. rewrite /lookup_constructor /lookup_inductive /lookup_minductive.
+    destruct (lookup_env Σs (inductive_mind i)) eqn:hle => //. now rewrite (hext _ _ hle). }
+  have [ha] : ∥ All2_Set (eval Σa) args args ∥.
+  { clear -X hv hargs. induction X; cbn in *; [sq; constructor|].
+    move/andP: hv => [hv1 hv2]. move/andP: hargs => [ha1 ha2].
+    destruct (p hv1 ha1) as [e1]. destruct (IHX hv2 ha2) as [e2]. sq. now constructor. }
+  sq. eapply eval_construct_block; tea.
+  all: first [reflexivity | rewrite /cstr_arity; move: harity; case: eqb_spec => //].
+Qed.
+
+Lemma eval_mkApps_head Σ f f' l v :
+  eval Σ f f' -> eval Σ (mkApps f' l) v -> eval Σ (mkApps f l) v.
+Proof.
+  revert v; induction l using rev_ind; cbn; intros v evf ev.
+  { have hv := eval_to_value _ _ evf. have e := eval_deterministic ev (value_final _ hv). now subst. }
+  rewrite mkApps_app in ev |- *. cbn in ev |- *. rewrite mkApps_app /=.
+  depelim ev; try (cbn in i; discriminate); have IH := IHl _ evf ev1;
+    first [ solve [eapply eval_box; tea] | solve [eapply eval_beta; tea] | solve [eapply eval_fix; tea]
+          | solve [eapply eval_fix_value; tea] | solve [eapply eval_fix'; tea]
+          | solve [eapply eval_cofix_value; tea] | solve [eapply eval_construct; tea] ].
+Qed.
+
+Lemma subst_lams s k nas t : subst s k (lams nas t) = lams nas (subst s (#|nas| + k) t).
+Proof. induction nas in k |- *; cbn => //. rewrite IHnas. now rewrite Nat.add_succ_r. Qed.
+
+Lemma eval_mkApps_lams Σ nas body ds v :
+  #|nas| = #|ds| -> Forall (fun d => ∥ eval Σ d d ∥) ds -> forallb (closedn 0) ds ->
+  ∥ eval Σ (subst0 (List.rev ds) body) v ∥ -> ∥ eval Σ (mkApps (lams nas body) ds) v ∥.
+Proof.
+  induction ds as [|d ds IH] in nas, body |- *; intros hl hv hc [ev].
+  - destruct nas => //. cbn in *. rewrite subst_empty in ev. now sq.
+  - destruct nas as [|na nas] => //. cbn in hl, hc. injection hl as hl. move/andP: hc => [hcd hcds].
+    inversion hv as [|? ? [evd] hvs]; subst.
+    have e : subst0 (List.rev (d :: ds)) body = subst0 (List.rev ds) (subst [d] #|nas| body).
+    { cbn. rewrite subst_app_simpl /= List.length_rev hl //. }
+    rewrite e in ev.
+    destruct ds as [|d2 ds].
+    + destruct nas => //. cbn in *. rewrite subst_empty in ev. sq.
+      eapply eval_beta; [eapply eval_atom; reflexivity|exact evd|]. now rewrite closed_subst.
+    + destruct nas as [|na2 nas] => //.
+      have [ev'] := IH (na2 :: nas) (subst [d] #|na2 :: nas| body) ltac:(cbn in *; lia) hvs hcds (sq ev).
+      sq. change (mkApps (lams (na :: na2 :: nas) body) (d :: d2 :: ds)) with
+        (mkApps (tApp (lams (na :: na2 :: nas) body) d) (d2 :: ds)).
+      eapply eval_mkApps_head; [|exact ev'].
+      eapply eval_beta; [eapply eval_atom; reflexivity|exact evd|].
+      change (eval Σ (csubst d 0 (lams (na2 :: nas) body)) (lams (na2 :: nas) (subst [d] #|na2 :: nas| body))).
+      rewrite closed_subst // subst_lams Nat.add_0_r. now eapply eval_atom.
+Qed.
+
+Lemma subst_static_body (F : term) ds inner : closedn 0 F -> forallb (closedn 0) ds ->
+  subst0 (List.rev ds) (subst [F] #|ds| inner) = subst [F] 0 (subst0 (List.rev ds) inner).
+Proof.
+  intros hF hds.
+  rewrite -(List.length_rev ds) -[subst0 (List.rev ds) (subst _ _ _)](subst_app_simpl _ _ 0) /=.
+  rewrite subst_app_decomp. f_equal. f_equal.
+  rewrite -{2}(map_id (List.rev ds)). apply map_ext_in. intros x hin.
+  apply lift_closed. apply In_rev in hin. now move/forallb_forall: hds => /(_ x hin).
+Qed.
+
+(** A fixpoint applied to the values [ds] that its static argument transformation
+    removes evaluates to its body, where they are substituted. *)
+Lemma eval_static_fix_head Σ d nas inner ds :
+  #|nas| = #|ds| -> 0 < #|ds| -> isLambda inner -> forallb (closedn 0) ds ->
+  Forall (fun d => ∥ eval Σ d d ∥) ds -> closedn 0 (tFix [d] 0) -> dbody d = lams nas inner ->
+  ∥ eval Σ (mkApps (tFix [d] 0) ds) (subst [tFix [d] 0] 0 (subst0 (List.rev ds) inner)) ∥.
+Proof.
+  intros hl hk hlam hcds hev hcF hb.
+  set (Fx := tFix [d] 0).
+  destruct ds as [|d1 ds']; [cbn in hk; lia|]. destruct nas as [|na nas']; [discriminate|].
+  inversion hev as [|? ? [evd1] hvs]; subst.
+  set (V := subst [Fx] 0 (subst0 (List.rev (d1 :: ds')) inner)).
+  have hV : isLambda V by (destruct inner => //).
+  have [evall] : ∥ eval Σ (mkApps (lams (na :: nas') (subst [Fx] #|d1 :: ds'| inner)) (d1 :: ds')) V ∥.
+  { apply eval_mkApps_lams => //. rewrite subst_static_body //. sq.
+    apply eval_atom. destruct V => //. }
+  cbn [mkApps] in evall |- *.
+  destruct (eval_mkApps_inv _ _ _ evall) as [f' [evh evr]].
+  sq. eapply eval_mkApps_head; [|exact evr].
+  eapply eval_fix'; [reflexivity|eapply eval_atom; reflexivity| |exact evd1|].
+  { unfold cunfold_fix. cbn. reflexivity. }
+  rewrite closed_subst //. rewrite hb subst_lams Nat.add_0_r hl. exact evh.
 Qed.
 
 Section Sim.
@@ -536,6 +727,75 @@ Section Sim.
       let w := fresh "w" in let evw := fresh "evw" in let Hw := fresh "Hw" in
       destruct (sim_lift _ _ ev IH Hc _ HG) as (w & [evw] & Hw); clear IH end.
 
+  Lemma fix_ok_subst s k t : forallb (closedn 0) s -> forallb fix_ok s -> fix_ok t -> fix_ok (subst s k t).
+  Proof.
+    intros hc hs. induction t using term_forall_list_ind in k |- *; cbn; intros h; rtoProp; auto.
+    all: try solve [solve_all].
+    - destruct (Nat.leb_spec k n) => //. destruct nth_error eqn:e => //.
+      rewrite lift_closed. { eapply nth_error_forallb in hc; tea. }
+      eapply nth_error_forallb in hs; tea.
+    - split; auto. solve_all.
+    - solve_all. unfold map_def; cbn. rtoProp; split; auto. destruct (dbody x) => //.
+    - destruct p as [? []]; cbn in *; auto. inversion X as [| | | ? X0]; subst. destruct X0 as [hd hv].
+      unfold test_array_model in *; cbn in *. rtoProp. split; auto. solve_all.
+  Qed.
+
+  Lemma fix_ok_lams nas t : fix_ok (lams nas t) = fix_ok t.
+  Proof. induction nas; cbn; auto. Qed.
+
+  (** The fixpoint of [Gs_sat] applied to its dictionaries evaluates to the
+      unfolded body of the fixpoint, a λ-abstraction. *)
+  Lemma static_fix_head_eval mfix ds F' w :
+    static_fix mfix 0 ds = Some F' -> closedn 0 (tFix mfix 0) -> Forall (fun d => ∥ eval Σ d d ∥) ds ->
+    eval Σ (mkApps (tFix mfix 0) ds) w ->
+    exists d na body, mfix = [d] /\ w = tLambda na (subst [tFix mfix 0] 1 body) /\
+      F' = tFix [{| dname := dname d; dbody := tLambda na (strip_rec #|ds| 1 [] body);
+                    rarg := rarg d - #|ds| |}] 0 /\
+      static_args ds 1 [] body /\ (fix_ok (tFix mfix 0) -> forallb fix_ok ds -> fix_ok body).
+  Proof.
+    intros hsf hcl hev ev.
+    move/static_fix_inv: hsf => [d [inner [em [_ [hk [hr [hcds [hv [hl [hlam [hs ->]]]]]]]]]]]. subst mfix.
+    apply lam_body_lams in hl as (nas & hnas & hb).
+    have [ev'] := eval_static_fix_head Σ d nas inner ds hnas hk hlam hcds hev hcl hb.
+    have e := eval_deterministic ev ev'. subst w.
+    destruct inner as [| | | |na0 b0| | | | | | | | | | |] => //.
+    cbn in hs |- *. exists d, na0, (subst (List.rev ds) 1 b0). repeat split => //.
+    intros hok hdok. cbn in hok. rewrite andb_true_r in hok. move/andP: hok => [_ hok].
+    rewrite hb fix_ok_lams /= in hok.
+    apply fix_ok_subst => //; rewrite forallb_rev //.
+  Qed.
+
+  (** The β-reduction of [Gs_sat]: the body of the source fixpoint against the
+      unfolding of its static argument transformation. *)
+  Lemma sim_sat_beta mfix ds F' na b av a0 w res :
+    static_fix mfix 0 ds = Some F' -> closedn 0 (tFix mfix 0) -> fix_ok (tFix mfix 0) -> forallb fix_ok ds ->
+    Forall (fun d => ∥ eval Σ d d ∥) ds ->
+    eval Σ (mkApps (tFix mfix 0) ds) (tLambda na b) ->
+    closedn 0 av -> closedn 0 w -> Gv av w -> eval Σ' a0 w ->
+    eval Σ (csubst av 0 b) res -> sim_s (csubst av 0 b) res ->
+    simQ res (tApp F' a0).
+  Proof.
+    intros hsf hcl hok hdok hev evh hcav hcw hGv evw ev3 IH.
+    have hcF' := closed_static_fix _ _ _ _ hsf hcl.
+    have hcds : forallb (closedn 0) ds by (now move/static_fix_inv: hsf => [? [? [_ [_ [_ [_ [? _]]]]]]]).
+    have hcm : closedn 0 (mkApps (tFix mfix 0) ds) by rewrite closedn_mkApps hcl hcds.
+    have hclam := evcl _ _ hcm evh.
+    pose proof hsf as hsf'.
+    destruct (static_fix_head_eval _ _ _ _ hsf hcl hev evh) as (d & na0 & body & -> & e & -> & hsa & hfo).
+    injection e as -> ->.
+    have HGb := G_strip_rec Σ Σ' [d] ds _ hsf' hcl hok hdok hev body 1 [] [] hsa (hfo hok hdok) (Forall2_nil _).
+    cbn [mkApps] in HGb.
+    have HG3 := G_csubst Σ Σ' _ _ _ _ (Gv_G _ _ _ _ hGv) hcav hcw HGb.
+    have hc3 : closedn 0 (csubst av 0 (subst [tFix [d] 0] 1 body)) by (apply closed_csubst => //).
+    destruct (sim_lift _ _ ev3 IH hc3 _ HG3) as (v' & [ev'] & hv').
+    exists v'. split; auto. sq.
+    eapply eval_fix'; [reflexivity|eapply eval_atom; reflexivity| |exact evw|].
+    { unfold cunfold_fix. cbn. reflexivity. }
+    cbn. rewrite closed_subst //.
+    eapply eval_beta; [eapply eval_atom; reflexivity|eapply value_final, eval_to_value; exact evw|].
+    exact ev'.
+  Qed.
+
   Lemma G_simulation_s t v (ev : eval Σ t v) : sim_s t v.
   Proof.
     induction ev using eval_rect; intros Hc u Hs.
@@ -544,6 +804,20 @@ Section Sim.
               | H : context [with_constructor_as_block] |- _ => cbv in H; discriminate H
               | H : context [with_prop_case] |- _ => cbv in H; discriminate H end).
     all: cbn in Hc; rtoProp; inversion Hs; subst; lft.
+    (* the static argument transformation: the head [mkApps F ds] evaluates to a
+       λ-abstraction, so only the β-reduction rule applies *)
+    all: try (match goal with
+      | hsf : static_fix _ 0 _ = Some _, ev1 : eval Σ (mkApps (tFix _ 0) _) _,
+        HGa : ESpecRel.G Σ Σ' ?a ?a0, evw : eval Σ' ?a0 ?w, ev2 : eval Σ ?a ?av,
+        Hca : is_true (closedn 0 ?a) |- _ =>
+        have hcav := evcl _ _ Hca ev2; have hcw := evcl' _ _ (Gcl _ _ Hca HGa) evw;
+        first [ solve [eapply (sim_sat_beta _ _ _ _ _ av _ w); tea]
+              | destruct (static_fix_head_eval _ _ _ _ hsf ltac:(assumption) ltac:(assumption) ev1)
+                  as (? & ? & ? & _ & e & _);
+                solve [ discriminate e
+                      | match type of e with mkApps _ ?l = _ =>
+                          destruct l using rev_case; [discriminate e|rewrite mkApps_app in e; discriminate e] end ] ]
+      end).
     (* atoms *)
     all: try (match goal with i : is_true (atom _ (tConstruct _ _ ?args)) |- _ => destruct args; cbn in i; discriminate i end).
     all: try (match goal with i : is_true (atom _ _) |- _ => cbn in i; discriminate i end).
