@@ -1,3 +1,23 @@
+## The CertiRocq that CI builds for a MetaRocq PR: when the first line of
+## the PR's description links to a CertiRocq PR, as in
+##   Needs https://github.com/CertiRocq/certirocq/pull/270
+## the head commit of that PR ("#270"), otherwise (pushes to 9.1, local
+## nix-shell) CertiRocq's main branch.  The workflow passes the description
+## in PR_BODY, and an edit of the description reruns CI.  CertiRocq does the
+## same for MetaRocq, with a "MetaRocq: #<PR>" line in its PRs' descriptions.
+let
+  prBody = builtins.getEnv "PR_BODY";
+  prLines = builtins.filter
+    (line: builtins.isString line && builtins.match "[[:space:]]*" line == null)
+    (builtins.split "\r?\n" prBody);
+  firstLine = if prLines == [ ] then "" else builtins.head prLines;
+  certirocqPR = builtins.match
+    (".*https?://(www\\.)?github\\.com/[Cc]erti[Rr]ocq/[Cc]erti[Rr]ocq"
+     + "/pull/([0-9]+)([^0-9].*)?") firstLine;
+  certirocqVersion =
+    if certirocqPR == null then "main"
+    else "#" + builtins.elemAt certirocqPR 1;
+in
 {
   ## DO NOT CHANGE THIS
   format = "1.0.0";
@@ -53,14 +73,23 @@
     coqPackages.stdlib.job = false;
 
     ## CertiRocq, the main client of the erasure pipeline, built with dune
-    ## from its main branch, which follows Rocq 9.1 and MetaRocq 9.1, using
-    ## a copy of that branch's overlay in .nix/coq-overlays/CertiRocq.  For a
-    ## PR that needs a matching CertiRocq change, set the version to "#<PR>"
-    ## (that CertiRocq PR's head) and back to "main" before merging.
+    ## from its main branch, which follows Rocq 9.1 and MetaRocq 9.1, with
+    ## the jobs of CertiRocq's own CI: its theories (CertiRocq-theories, into
+    ## dune's cache, which the other two start from), its packages and their
+    ## tests, with the plugin on CompCert's backend (CertiRocq), and the
+    ## bootstrapped compiler and checker and the .vo reader (CertiRocq-bootstrap).
+    ## The overlays in .nix/coq-overlays/CertiRocq* are copies of those of
+    ## CertiRocq's main branch: the job certirocq-overlays checks that they
+    ## are those of the CertiRocq version built.  A PR that needs a matching
+    ## CertiRocq change links to the CertiRocq PR on the first line of its
+    ## description (see certirocqVersion above): no pin to commit, nor to
+    ## revert before merging.
     ## CompCert and WasmCert do not depend on MetaRocq: their own jobs build
     ## (and cache) them in parallel with MetaRocq's.  Their other dependencies
     ## are built inside these jobs.
-    coqPackages.CertiRocq.override.version = "main";
+    coqPackages.CertiRocq.override.version = certirocqVersion;
+    coqPackages.CertiRocq-theories.job = true;
+    coqPackages.CertiRocq-bootstrap.job = true;
     coqPackages.compcert.override.version = "3.17";
     coqPackages.wasmcert.override.version = "v2.2.1";
 
@@ -76,12 +105,20 @@
     coqPackages.metarocq-translations.job = true;
 
     push-branches = ["9.1"];
+    ## genNixActions does not know that the CertiRocq and CertiRocq-bootstrap
+    ## jobs start from the cache of CertiRocq-theories (an optional argument of
+    ## the overlay): after regenerating the workflow, add CertiRocq-theories
+    ## back to their needs and to their previous CI targets, and the job
+    ## certirocq-overlays (.nix/check-certirocq-overlays.sh).
     ## genNixActions makes the workflow run on pull_request_target, and on
     ## pull_request only for changes to the workflow file.  After regenerating
     ## .github/workflows/nix-action-rocq-9.1.yml, replace its pull_request and
     ## pull_request_target triggers by a plain, unfiltered pull_request one,
     ## as on main, so that each PR runs the workflow of its base branch (fork
-    ## PRs then cannot push to the metacoq cache, but are still built).
+    ## PRs then cannot push to the metacoq cache, but are still built), with
+    ## the "edited" type, and add back its top-level env PR_BODY (the PR's
+    ## description, which chooses the CertiRocq version: see
+    ## certirocqVersion above).
   };
 
   ## Cachix caches to use in CI
