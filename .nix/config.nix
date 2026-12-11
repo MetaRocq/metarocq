@@ -5,6 +5,9 @@
 ## nix-shell) CertiRocq's main branch.  The workflow passes the description
 ## in PR_BODY, and an edit of the description reruns CI.  CertiRocq does the
 ## same for MetaRocq, with a "MetaRocq: #<PR>" line in its PRs' descriptions.
+## Likewise the vo-checker (MetaRocq/vo-checker, the theories of the .vo reader
+## that CertiRocq compiles): a "VoChecker: <version>" line of the description,
+## e.g. "VoChecker: #3", or its main branch.
 let
   prBody = builtins.getEnv "PR_BODY";
   prLines = builtins.filter
@@ -17,6 +20,12 @@ let
   certirocqVersion =
     if certirocqPR == null then "main"
     else "#" + builtins.elemAt certirocqPR 1;
+  vocheckerVersions = builtins.concatMap (line:
+    let m = builtins.match
+      "[[:space:]]*[Vv]o-?[Cc]hecker:[[:space:]]*([^[:space:]]+)[[:space:]]*" line;
+    in if m == null then [ ] else m) prLines;
+  vocheckerVersion =
+    if vocheckerVersions == [ ] then "main" else builtins.head vocheckerVersions;
 in
 {
   ## DO NOT CHANGE THIS
@@ -90,6 +99,11 @@ in
     coqPackages.CertiRocq.override.version = certirocqVersion;
     coqPackages.CertiRocq-theories.job = true;
     coqPackages.CertiRocq-bootstrap.job = true;
+    ## The theories of the .vo reader, which CertiRocq's bootstrap compiles:
+    ## vo-checker, built on this MetaRocq, by its overlay in
+    ## .nix/coq-overlays/vo-checker (a copy of vo-checker's, as CertiRocq's).
+    coqPackages.vo-checker.override.version = vocheckerVersion;
+    coqPackages.vo-checker.job = true;
     coqPackages.compcert.override.version = "3.17";
     coqPackages.wasmcert.override.version = "v2.2.1";
 
@@ -109,7 +123,9 @@ in
     ## jobs start from the cache of CertiRocq-theories (an optional argument of
     ## the overlay): after regenerating the workflow, add CertiRocq-theories
     ## back to their needs and to their previous CI targets, and the job
-    ## certirocq-overlays (.nix/check-certirocq-overlays.sh).
+    ## certirocq-overlays (.nix/check-certirocq-overlays.sh).  The vo-checker
+    ## job, and the dependencies of those two jobs on it, were added by hand
+    ## as well.
     ## genNixActions makes the workflow run on pull_request_target, and on
     ## pull_request only for changes to the workflow file.  After regenerating
     ## .github/workflows/nix-action-rocq-9.1.yml, replace its pull_request and

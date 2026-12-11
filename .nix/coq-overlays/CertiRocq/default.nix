@@ -8,6 +8,9 @@
   metarocq-erasure,
   metarocq-safechecker,
   ExtLib,
+  # The theories of the .vo reader (MetaRocq/vo-checker), which bootstrap/voreader
+  # compiles
+  vo-checker ? null,
   version ? null,
   # Whether to build and test the bootstrapped compiler and checker instead of the
   # packages (only in the CertiRocq-bootstrap overlay)
@@ -24,10 +27,10 @@ let
   # The theories, the optimized plugin and its runtime, and the vanilla plugin
   packages = concatStringsSep "," [ "rocq-certirocq" "rocq-certirocq-vanilla" ];
   # With the bootstrapped compiler and checker, which are only built by the tests, and
-  # the .vo reader (bootstrap/voreader)
+  # the .vo reader compiled by CertiRocq (bootstrap/voreader)
   allPackages = concatStringsSep "," [
     "rocq-certirocq" "rocq-certirocq-vanilla" "rocq-certirocqc" "rocq-certirocqchk"
-    "rocq-voreader" "rocq-certirocq-cli" "rocq-voreader-plugin"
+    "rocq-certirocq-cli" "rocq-voreader-plugin"
   ];
   # A dune command, printed in the log, with the progress of the builds, but each
   # command of the tests and of the bootstrap (to see what a long one is running)
@@ -95,7 +98,7 @@ in
     metarocq-safechecker
     # The command line of the certirocq command (bootstrap/certirocq)
     coq.ocamlPackages.cmdliner
-  ];
+  ] ++ optional (!theoriesOnly && vo-checker != null) vo-checker;
 
   # The plugin invokes a C compiler to build the code it generates,
   # so dependents need one too.
@@ -126,11 +129,11 @@ in
     export DUNE_CACHE=enabled DUNE_CACHE_ROOT="$TMPDIR/dune-cache" DUNE_CACHE_STORAGE_MODE=copy
   '';
   # With the bootstrap, only the theories of the compiler (from the cache of
-  # CertiRocq-theories, which also has their proofs), the plugins and the runtime, and the
-  # theories of the .vo reader with their proofs (they only depend on MetaRocq)
+  # CertiRocq-theories, which also has their proofs), the plugins and the runtime (the
+  # theories of the .vo reader are those of vo-checker)
   buildPhase = ''
     runHook preBuild
-  '' + (if bootstrap then dune-rocq "build -p ${allPackages} @@compiler @bootstrap/voreader/theories/all"
+  '' + (if bootstrap then dune-rocq "build -p ${allPackages} @@compiler"
         else if theoriesOnly then dune-rocq "build -p rocq-certirocq @theories/all"
         else dune-rocq "build -p ${packages}") + ''
     runHook postBuild
