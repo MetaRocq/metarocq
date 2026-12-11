@@ -66,7 +66,7 @@ Lemma lookup_minductive_specialize (p : eprogram) kn :
   lookup_minductive (specialize_instances_program p).1 kn = lookup_minductive p.1 kn.
 Proof.
   intros hwf. apply gstages_lookup_minductive.
-  exact (specialize_instances_program_gstages (efl := extra_env_flags) (hasapp := eq_refl) p hwf).
+  exact (specialize_instances_program_gstages (efl := extra_env_flags) (hasapp := eq_refl) (hblocks := eq_refl) p hwf).
 Qed.
 
 Theorem specialize_instances_program_app (p : eprogram) u v :
@@ -77,7 +77,7 @@ Theorem specialize_instances_program_app (p : eprogram) u v :
     gchain (p.1, tApp p.2 u) (p'.1, tApp p'.2 u) v v'.
 Proof.
   intros hwf hu ev p'.
-  have hs := specialize_instances_program_gstages (efl := extra_env_flags) (hasapp := eq_refl) p hwf.
+  have hs := specialize_instances_program_gstages (efl := extra_env_flags) (hasapp := eq_refl) (hblocks := eq_refl) p hwf.
   have hs' := gstages_app _ _ u hs (wellformed_closed hu) (wellformed_fix_ok _ _ _ hu).
   exact (gstages_eval _ _ hs' v (sq ev)).
 Qed.
