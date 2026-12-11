@@ -1357,7 +1357,7 @@ Module GlobalMaps (T: Term) (E: EnvironmentSig T) (TU : TermUtils T E) (ET: EnvT
     Reserved Notation " mdecl ;;; Γ |arg+> t " (at level 50, Γ, t at next level).
     Abbreviation subst0 t := (subst t 0).
     Set Warnings "-postfix-notation-not-level-1".
-    Notation "M { j := N }" := (subst [N] j M) (at level 10, right associativity).
+    Notation "M { j := N }" := (subst [N] j M) (at level 10, left associativity).
 
     Inductive positive_cstr_arg mdecl Γ : term -> Type :=
     | pos_arg_closed ty :

@@ -87,7 +87,7 @@ Definition subst1 t k u := subst [t] k u.
 Abbreviation subst10 t := (subst1 t 0).
 (* At level 10 like the corresponding Template and PCUIC notation. *)
 #[warning="-postfix-notation-not-level-1"]
-Notation "M { j := N }" := (subst1 N j M) (at level 10, right associativity) : erasure.
+Notation "M { j := N }" := (subst1 N j M) (at level 10, left associativity) : erasure.
 
 Fixpoint closedn k (t : term) : bool :=
   match t with
