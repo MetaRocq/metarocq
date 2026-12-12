@@ -1,6 +1,7 @@
 (* Distributed under the terms of the MIT license. *)
 From Stdlib Require Import Program ssreflect ssrbool.
 From Equations Require Import Equations.
+From Stdlib Require Wellfounded.Transitive_Closure.
 Set Equations Transparent.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config Kernames uGraph.
@@ -716,7 +717,7 @@ Section fix_sigma.
 
   Lemma wf_cod' : WellFounded (Relation_Operators.clos_trans _ cod).
   Proof using Type.
-    eapply Subterm.WellFounded_trans_clos. exact wf_cod.
+    eapply Transitive_Closure.wf_clos_trans. exact wf_cod.
   Defined.
 
   Lemma Acc_no_loop A (R : A -> A -> Prop) t : Acc R t -> R t t -> False.
