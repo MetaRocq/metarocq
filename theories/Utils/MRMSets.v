@@ -2,6 +2,7 @@ From Stdlib.Structures Require Import Orders.
 From Stdlib.MSets Require Import MSetInterface MSetList MSetAVL MSetFacts MSetProperties MSetDecide.
 From MetaRocq.Utils Require Import MRReflect.
 From Equations.Prop Require Import Classes.
+From Stdlib Require Import FunctionalExtensionality.
 
 Module Type IsLeibniz (Import T : Eq).
   Parameter eq_leibniz : forall x y, eq x y -> x = y.

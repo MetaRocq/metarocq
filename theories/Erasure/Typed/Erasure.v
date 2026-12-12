@@ -2,6 +2,7 @@ From Stdlib Require Import Program.
 From MetaRocq.Erasure.Typed Require Import Utils.
 From MetaRocq.Erasure.Typed Require Import ExAst.
 From Equations Require Import Equations.
+From Stdlib Require Vector.
 From MetaRocq.Erasure Require Import EArities.
 From MetaRocq.Erasure Require Import EAstUtils.
 From MetaRocq.Erasure Require ErasureFunction.

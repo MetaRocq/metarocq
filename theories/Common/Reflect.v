@@ -5,6 +5,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst UnivConstraintType Universes Kernames.
 From Stdlib Require Import ssreflect.
 From Equations Require Import Equations.
+From Stdlib Require Import FunctionalExtensionality.
 
 #[program,global] Instance reflect_prim_int : ReflectEq Numbers.Cyclic.Int63.Uint63.int :=
   { eqb := Numbers.Cyclic.Int63.Uint63.eqb }.
