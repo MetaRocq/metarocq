@@ -331,13 +331,16 @@ MetaRocq is developed by (left to right)
 
 ```
 Copyright (c) 2014-2023 Gregory Malecha
-Copyright (c) 2015-2025 Abhishek Anand, Matthieu Sozeau
+Copyright (c) 2015-2025 Abhishek Anand
+Copyright (c) 2015-2026 Matthieu Sozeau
 Copyright (c) 2017-2023 Simon Boulier, Cyril Cohen
-Copyright (c) 2017-2025 Nicolas Tabareau, Yannick Forster, Théo Winterhalter
+Copyright (c) 2017-2026 Nicolas Tabareau, Yannick Forster, Théo Winterhalter
 Copyright (c) 2018-2023 Danil Annenkov
-Copyright (c) 2020-2023 Jakob Botsch Nielsen, Meven Lennon-Bertrand
-Copyright (c) 2022-2025 Kenji Maillard
+Copyright (c) 2020-2023 Jakob Botsch Nielsen
+Copyright (c) 2020-2026 Meven Lennon-Bertrand
+Copyright (c) 2022-2026 Kenji Maillard
 Copyright (c) 2023      Jason Gross
+Copyright (c) 2026      Félix Sassus-Bourda, Johann Rosain
 ```
 
 This software is distributed under the terms of the MIT license.
