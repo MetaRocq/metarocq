@@ -340,6 +340,7 @@ Copyright (c) 2020-2023 Jakob Botsch Nielsen
 Copyright (c) 2020-2026 Meven Lennon-Bertrand
 Copyright (c) 2022-2026 Kenji Maillard
 Copyright (c) 2023      Jason Gross
+Copyright (c) 2026      Félix Sassus-Bourda, Johann Rosain
 ```
 
 This software is distributed under the terms of the MIT license.
