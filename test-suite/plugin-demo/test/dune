@@ -1,8 +1,8 @@
 (rocq.theory
  (name MetaRocq.ExtractedPluginDemoTest)
  (theories
-  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
-  MetaRocq.Template MetaRocq.ExtractedPluginDemo))
+  micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
+  MetaRocq.Template MetaRocq.ExtractedPluginDemo))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 (rule
  (alias runtest)

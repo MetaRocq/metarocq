@@ -12,18 +12,18 @@
   Environment EnvironmentTyping EnvMap EqDec EqDecInstances Equalities
   Extractable FloatClass FloatOps FMapAVL FMapFacts FMapInterface FMapList
   Functor Hexadecimal Induction0 Init Int0 IntDef Kernames LiftSubst List0
-  ListDef Logic0 Logic1 Logic2 monad_utils Monad0 MonadExc MonadPlus
+  ListDef ListDef0 Logic0 Logic1 Logic2 monad_utils Monad0 MonadExc MonadPlus
   MonadReader MonadState MonadTrans MonadZero MRClasses MRCompare MRFSets
   MRList MRMSets MROption MRPrelude MRProd MRReflect MRRelations MRString
   MRUtils MSetAVL MSetDecide MSetFacts MSetInterface MSetList
   MSetProperties Nat0 NatDef NoConfusion NonEmptyLevelExprSet Number
   OptionMonad OrderedType0 OrderedTypeAlt Orders OrdersAlt OrdersFacts
-  OrdersLists OrdersTac PeanoNat PosDef Pretty PrimFloat PrimInt63
+  OrdersLists OrdersTac PeanoNat PosDef PosDef0 Pretty PrimFloat PrimInt63
   Primitive PrimString PrimStringAxioms Reflect ReflectEq Relation
   SemiLattice Show Signature Sint63Axioms SpecFloat Specif String0
   TemplateEnvMap TemplateProgram TermEquality Transform Typing0
   Uint63Axioms UnivConstraintType Universes0 Wf)
- (theories Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template))
+ (theories micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 (library
  (name metarocq_template_plugin)

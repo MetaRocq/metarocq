@@ -16,9 +16,9 @@
   issue1182
   unquote_evars)
  (theories
-  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template
+  micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template
   MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC MetaRocq.Erasure
-  MetaRocq.SafeCheckerPlugin MetaRocq.ErasurePlugin))
+  MetaRocq.SafeCheckerPlugin MetaRocq.ErasurePlugin))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 (rule
  (alias runtest)

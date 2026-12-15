@@ -2,4 +2,4 @@
  (name MetaRocq.LoopChecking)
  (package rocq-metarocq-test-suite)
  (plugins rocq-metarocq-test-suite.loop-checking)
- (theories Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template))
+ (theories micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template))  ; we need micromega_plugin because dune doesn't handle transitive dependencies

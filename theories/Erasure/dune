@@ -2,7 +2,7 @@
  (name MetaRocq.Erasure)
  (package rocq-metarocq-erasure)
  (theories
-  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template
-  MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC))
+  micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template
+  MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 (include_subdirs qualified)

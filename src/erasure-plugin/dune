@@ -20,8 +20,8 @@
   PCUICWfEnvImpl ResultMonad ssrbool TemplateToPCUIC uGraph0
   UnivLoopChecking Utils Vector VectorDef)
  (theories
-  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
-  MetaRocq.Template MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC MetaRocq.Erasure MetaRocq.ErasurePlugin))
+  micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
+  MetaRocq.Template MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC MetaRocq.Erasure MetaRocq.ErasurePlugin))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 (library
  (name metarocq_erasure_plugin)
