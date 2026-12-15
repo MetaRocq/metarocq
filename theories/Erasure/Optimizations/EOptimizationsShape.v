@@ -2,8 +2,9 @@
 
     [vshape v v'] says that [v'] has the shape of [v]: constructor blocks of the same
     constructor whose arguments have the same shapes, the same primitive integers, floats and
-    strings, and otherwise values with heads of the same kind: boxes, functions (λ-abstractions
-    and fixpoints), lazy values or primitive arrays. The values of the programs optimised by
+    strings, primitive arrays whose default values and elements have the same shapes, and
+    otherwise values with heads of the same kind: boxes, functions (λ-abstractions and
+    fixpoints) or lazy values. The values of the programs optimised by
     the λ□ simplifications ([iota_shape], [case_id_shape], [lbox_opts_shape]) and by
     [lift_constants] ([lift_constants_shape]) have the shapes of the values of the original
     programs. ([common_subexpressions] keeps the values, and [specialize_instances] relates
@@ -33,27 +34,30 @@ Definition is_prim_array (p : prim_val term) : bool :=
   match prim_val_tag p with primArray => true | _ => false end.
 
 (** Heads of the same kind, for the values that are neither constructor blocks nor primitive
-    literals *)
+    values *)
 Definition same_head_kind (h h' : term) : bool :=
   match h, h' with
   | tBox, tBox => true
   | (tLambda _ _ | tFix _ _), (tLambda _ _ | tFix _ _) => true
   | tLazy _, tLazy _ => true
-  | tPrim p, tPrim p' => is_prim_array p && is_prim_array p'
   | _, _ => false
   end.
 
 Lemma same_head_kind_trans h1 h2 h3 :
   same_head_kind h1 h2 -> same_head_kind h2 h3 -> same_head_kind h1 h3.
 Proof.
-  destruct h1, h2 => //; destruct h3 => //=. move/andP => [-> _] /andP [_ ->] //.
+  destruct h1, h2 => //; destruct h3 => //=.
 Qed.
 
 Inductive vshape : term -> term -> Prop :=
 | vshape_refl v : vshape v v
 | vshape_construct ind c args args' :
     Forall2 vshape args args' -> vshape (tConstruct ind c args) (tConstruct ind c args')
-| vshape_head v v' : same_head_kind (head v) (head v') -> vshape v v'.
+| vshape_head v v' : same_head_kind (head v) (head v') -> vshape v v'
+| vshape_array d d' vs vs' :
+    vshape d d' -> Forall2 vshape vs vs' ->
+    vshape (tPrim (prim_array {| array_default := d; array_value := vs |}))
+      (tPrim (prim_array {| array_default := d'; array_value := vs' |})).
 
 (** The intermediate relation, which also relates any value to a cofixpoint application *)
 Inductive vshape_co : term -> term -> Prop :=
@@ -61,19 +65,28 @@ Inductive vshape_co : term -> term -> Prop :=
 | vshape_co_construct ind c args args' :
     Forall2 vshape_co args args' -> vshape_co (tConstruct ind c args) (tConstruct ind c args')
 | vshape_co_head v v' : same_head_kind (head v) (head v') -> vshape_co v v'
-| vshape_co_cofix v v' : isCoFix (head v') -> vshape_co v v'.
+| vshape_co_cofix v v' : isCoFix (head v') -> vshape_co v v'
+| vshape_co_array d d' vs vs' :
+    vshape_co d d' -> Forall2 vshape_co vs vs' ->
+    vshape_co (tPrim (prim_array {| array_default := d; array_value := vs |}))
+      (tPrim (prim_array {| array_default := d'; array_value := vs' |})).
 
 Lemma vshape_ind' (P : term -> term -> Prop) :
   (forall v, P v v) ->
   (forall ind c args args', Forall2 vshape args args' -> Forall2 P args args' ->
      P (tConstruct ind c args) (tConstruct ind c args')) ->
   (forall v v', same_head_kind (head v) (head v') -> P v v') ->
+  (forall d d' vs vs', vshape d d' -> P d d' -> Forall2 vshape vs vs' -> Forall2 P vs vs' ->
+     P (tPrim (prim_array {| array_default := d; array_value := vs |}))
+       (tPrim (prim_array {| array_default := d'; array_value := vs' |}))) ->
   forall v v', vshape v v' -> P v v'.
 Proof.
-  intros Hr Hc Hh. fix F 3. intros v v' [v0|ind c args args' Hargs|v0 v0' H].
+  intros Hr Hc Hh Ha. fix F 3.
+  intros v v' [v0|ind c args args' Hargs|v0 v0' H|d d' vs vs' Hd Hvs].
   - apply Hr.
   - apply Hc; auto. induction Hargs; constructor; auto.
   - now apply Hh.
+  - apply Ha; auto. induction Hvs; constructor; auto.
 Qed.
 
 Lemma vshape_co_ind' (P : term -> term -> Prop) :
@@ -82,22 +95,51 @@ Lemma vshape_co_ind' (P : term -> term -> Prop) :
      P (tConstruct ind c args) (tConstruct ind c args')) ->
   (forall v v', same_head_kind (head v) (head v') -> P v v') ->
   (forall v v', isCoFix (head v') -> P v v') ->
+  (forall d d' vs vs', vshape_co d d' -> P d d' -> Forall2 vshape_co vs vs' -> Forall2 P vs vs' ->
+     P (tPrim (prim_array {| array_default := d; array_value := vs |}))
+       (tPrim (prim_array {| array_default := d'; array_value := vs' |}))) ->
   forall v v', vshape_co v v' -> P v v'.
 Proof.
-  intros Hr Hc Hh Hco. fix F 3. intros v v' [v0|ind c args args' Hargs|v0 v0' H|v0 v0' H].
+  intros Hr Hc Hh Hco Ha. fix F 3.
+  intros v v' [v0|ind c args args' Hargs|v0 v0' H|v0 v0' H|d d' vs vs' Hd Hvs].
   - apply Hr.
   - apply Hc; auto. induction Hargs; constructor; auto.
   - now apply Hh.
   - now apply Hco.
+  - apply Ha; auto. induction Hvs; constructor; auto.
 Qed.
 
 Lemma vshape_vshape_co v v' : vshape v v' -> vshape_co v v'.
 Proof.
-  induction 1 using vshape_ind'; now constructor.
+  induction 1 using vshape_ind'.
+  - apply vshape_co_refl.
+  - now apply vshape_co_construct.
+  - now apply vshape_co_head.
+  - now apply vshape_co_array.
 Qed.
 
 Lemma same_head_kind_construct h ind c args : same_head_kind h (tConstruct ind c args) = false.
 Proof. destruct h => //. Qed.
+
+Lemma same_head_kind_prim h p : same_head_kind h (tPrim p) = false.
+Proof. destruct h => //. Qed.
+
+Lemma same_head_kind_prim_l p h : same_head_kind (tPrim p) h = false.
+Proof. destruct h => //. Qed.
+
+(** The elements of an array value are values *)
+Lemma value_prim_array_inv {wfl : WcbvFlags} Σ d vs :
+  value Σ (tPrim (prim_array {| array_default := d; array_value := vs |})) ->
+  value Σ d × All (value Σ) vs.
+Proof.
+  intros Hv.
+  change (value Σ (mkApps (tPrim (prim_array {| array_default := d; array_value := vs |})) []))
+    in Hv.
+  apply value_mkApps_inv in Hv as [[[_ Hat]|[_ Hc]]|[Hne _ _]] => //.
+  - depelim Hat; cbn in *; try discriminate.
+    match goal with H : primitive_value _ _ |- _ => depelim H end. split; assumption.
+  - destruct Hc as (? & ? & ? & ? & ? & ? & [_ _ [=] _ _]).
+Qed.
 
 Lemma vshape_co_cofix_inv v v' : vshape_co v v' -> isCoFix (head v) -> isCoFix (head v').
 Proof.
@@ -108,32 +150,47 @@ Qed.
 Lemma vshape_co_trans v1 v2 v3 : vshape_co v1 v2 -> vshape_co v2 v3 -> vshape_co v1 v3.
 Proof.
   intros H; revert v3. induction H using vshape_co_ind'; intros v3 H'; auto.
-  - inversion H' as [|ind' c' args0 args'' H2| v0 v0' Hk|v0 v0' Hc]; subst.
+  - inversion H' as [|ind' c' args0 args'' H2| v0 v0' Hk|v0 v0' Hc|]; subst.
     + now constructor.
     + constructor. clear -H0 H2. induction H0 in args'', H2 |- *; inversion H2; subst;
         constructor; auto.
     + apply vshape_co_head. cbn in Hk |- *. now destruct (head v3).
     + now apply vshape_co_cofix.
-  - destruct H' as [|ind c args args' H2|v0 v0' Hk|v0 v0' Hc].
+  - destruct H' as [|ind c args args' H2|v0 v0' Hk|v0 v0' Hc|d d' vs vs' Hd Hvs].
     + now apply vshape_co_head.
     + cbn in H. now rewrite same_head_kind_construct in H.
     + apply vshape_co_head. eapply same_head_kind_trans; tea.
     + now apply vshape_co_cofix.
+    + cbn in H. now rewrite same_head_kind_prim in H.
   - apply vshape_co_cofix. eapply vshape_co_cofix_inv; tea.
+  - inversion H' as [| |v0 v0' Hk|v0 v0' Hc|d0 d'' vs0 vs'' Hd' Hvs']; subst.
+    + now apply vshape_co_array.
+    + cbn in Hk. now destruct (head v3).
+    + now apply vshape_co_cofix.
+    + constructor; [now apply IHvshape_co|].
+      clear -H1 Hvs'. induction H1 in vs'', Hvs' |- *; inversion Hvs'; subst;
+        constructor; auto.
 Qed.
 
 Lemma vshape_trans v1 v2 v3 : vshape v1 v2 -> vshape v2 v3 -> vshape v1 v3.
 Proof.
   intros H; revert v3. induction H using vshape_ind'; intros v3 H'; auto.
-  - inversion H' as [|ind' c' args0 args'' H2| v0 v0' Hk]; subst.
+  - inversion H' as [|ind' c' args0 args'' H2| v0 v0' Hk|]; subst.
     + now constructor.
     + constructor. clear -H0 H2. induction H0 in args'', H2 |- *; inversion H2; subst;
         constructor; auto.
     + apply vshape_head. cbn in Hk |- *. now destruct (head v3).
-  - destruct H' as [|ind c args args' H2|v0 v0' Hk].
+  - destruct H' as [|ind c args args' H2|v0 v0' Hk|d d' vs vs' Hd Hvs].
     + now apply vshape_head.
     + cbn in H. now rewrite same_head_kind_construct in H.
     + apply vshape_head. eapply same_head_kind_trans; tea.
+    + cbn in H. now rewrite same_head_kind_prim in H.
+  - inversion H' as [| |v0 v0' Hk|d0 d'' vs0 vs'' Hd' Hvs']; subst.
+    + now apply vshape_array.
+    + cbn in Hk. now destruct (head v3).
+    + constructor; [now apply IHvshape|].
+      clear -H1 Hvs'. induction H1 in vs'', Hvs' |- *; inversion Hvs'; subst;
+        constructor; auto.
 Qed.
 
 Lemma wellformed_head_cofix {efl : EEnvFlags} Σ t k :
@@ -153,6 +210,9 @@ Proof.
   - constructor. cbn in Hwf. rewrite Hbl in Hwf. move/and3P: Hwf => [_ _ Hargs].
     clear -H0 Hargs. induction H0; constructor; cbn in Hargs; rtoProp; auto.
   - exfalso. rewrite (wellformed_head_cofix _ _ _ H Hwf) in Hco. discriminate.
+  - cbn in Hwf. move/andP: Hwf => [_ Hwf]. rewrite /test_array_model /= in Hwf.
+    move/andP: Hwf => [Hd Hl]. apply vshape_array; [now apply IHvshape_co|].
+    clear -H1 Hl. induction H1; constructor; cbn in Hl; rtoProp; auto.
 Qed.
 
 (** ** Values with the flags of the λ□ optimisations *)
@@ -227,6 +287,10 @@ Section Values.
     - (* Rh_cofix *) intros. now apply vshape_co_cofix.
     - (* Rh_construct *) intros ind c args args' _ IH Σ Hv Hv'.
       constructor. eapply IH; eapply value_construct_args; eassumption.
+    - (* Rh_prim_array *) intros d d' v v' _ IHd _ IHv Σ Hv Hv'.
+      apply value_prim_array_inv in Hv as [Hd Hvs].
+      apply value_prim_array_inv in Hv' as [Hd' Hvs'].
+      apply vshape_co_array; [exact (IHd _ Hd Hd')|exact (IHv _ Hvs Hvs')].
     - (* Rh_app_dead *) intros f t0 a' _ _ Hd _ _ _ _ _ Σ Hv _.
       apply value_app_cofix in Hv. apply dead_head_shape in Hd.
       exfalso. destruct (head f) => //.
@@ -243,6 +307,9 @@ Section Values.
     - now apply vshape_co_cofix.
     - constructor. apply value_construct_args in Hv'. clear -IH H Hv'.
       induction H; depelim Hv'; constructor; auto.
+    - apply value_prim_array_inv in Hv' as [Hd Hvs].
+      apply vshape_co_array; [now apply IH|].
+      clear -IH H0 Hvs. induction H0; depelim Hvs; constructor; auto.
   Qed.
 
   (** The chains of [R] steps between values keep their shapes *)
