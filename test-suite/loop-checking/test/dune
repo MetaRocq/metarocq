@@ -1,8 +1,8 @@
 (rocq.theory
  (name MetaRocq.LoopCheckingTest)
  (theories
-  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
-  MetaRocq.Template MetaRocq.LoopChecking))
+  micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
+  MetaRocq.Template MetaRocq.LoopChecking))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 ; The output of the test depends on the universes of the Stdlib, so it is not
 ; checked. To keep it off the terminal, generate test.expected as a copy of

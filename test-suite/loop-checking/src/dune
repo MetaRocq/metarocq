@@ -5,8 +5,8 @@
   InitialSemilattice Interfaces LoopCheckingPlugin Model Models MRInstances
   PartialLoopChecking ssrbool uGraph0 UnivLoopChecking)
  (theories
-  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
-  MetaRocq.Template MetaRocq.LoopChecking))
+  micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
+  MetaRocq.Template MetaRocq.LoopChecking))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 (library
  (name metarocq_loop_checking_plugin)

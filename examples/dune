@@ -4,9 +4,9 @@
  (name MetaRocq.Examples)
  (modules :standard \ typing_correctness)
  (theories
-  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template
+  micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template
   MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC MetaRocq.Erasure
-  MetaRocq.SafeCheckerPlugin MetaRocq.ErasurePlugin))
+  MetaRocq.SafeCheckerPlugin MetaRocq.ErasurePlugin))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 ; The output of the demo and of the tour depends on generated universe names,
 ; so it is not checked. To keep it off the terminal, generate their

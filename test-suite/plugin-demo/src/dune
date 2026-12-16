@@ -2,8 +2,8 @@
  (prelude ExtractDemo)
  (extracted_modules Lens MyPlugin)
  (theories
-  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
-  MetaRocq.Template MetaRocq.ExtractedPluginDemo))
+  micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
+  MetaRocq.Template MetaRocq.ExtractedPluginDemo))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 (library
  (name demo_plugin)

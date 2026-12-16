@@ -205,7 +205,7 @@ Inductive clause(0 parameters,computational, elimination into any sort) :=
 | PureClause 4 arguments
 | PosSpaceClause 3 arguments
 | NegSpaceClause 3 arguments
-Definition Stdlib.Lists.List.fold_left := fun A => fun B => fun f => fun l => (let fix fold_left { struct 0 } := 
+Definition micromega_plugin.ListDef.fold_left := fun A => fun B => fun f => fun l => (let fix fold_left { struct 0 } := 
 fun l0 => fun a0 => match l0 with 
 nil => a0
  | cons b  l  => fold_left l (f a0 b)
@@ -485,7 +485,7 @@ end
 Definition MetaRocq.TestSuite.vs.M.add := fun x => fun s => Mkt[(MetaRocq.TestSuite.vs.M.Raw.add x (MetaRocq.TestSuite.vs.M.this s)) ∎]
 Definition MetaRocq.TestSuite.vs.M.Raw.empty := Leaf
 Definition MetaRocq.TestSuite.vs.M.empty := Mkt[MetaRocq.TestSuite.vs.M.Raw.empty ∎]
-Definition MetaRocq.TestSuite.vs.clause_list2set := fun l => Stdlib.Lists.List.fold_left ∎ ∎ (fun s0 => fun c => MetaRocq.TestSuite.vs.M.add c s0) l MetaRocq.TestSuite.vs.M.empty
+Definition MetaRocq.TestSuite.vs.clause_list2set := fun l => micromega_plugin.ListDef.fold_left ∎ ∎ (fun s0 => fun c => MetaRocq.TestSuite.vs.M.add c s0) l MetaRocq.TestSuite.vs.M.empty
 Inductive bool(0 parameters,computational, elimination into any sort) := 
 | true 0 arguments
 | false 0 arguments

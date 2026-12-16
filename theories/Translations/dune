@@ -3,5 +3,5 @@
  (package rocq-metarocq-translations)
  (modules :standard \ param_generous_unpacked)
  (theories
-  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
-  MetaRocq.Template))
+  micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
+  MetaRocq.Template))  ; we need micromega_plugin because dune doesn't handle transitive dependencies

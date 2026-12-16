@@ -14,8 +14,8 @@
   PCUICWfEnv PCUICWfEnvImpl SafeTemplateChecker ssrbool TemplateToPCUIC
   uGraph0 UnivLoopChecking)
  (theories
-  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
-  MetaRocq.Template MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC MetaRocq.SafeCheckerPlugin))
+  micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common
+  MetaRocq.Template MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC MetaRocq.SafeCheckerPlugin))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 (library
  (name metarocq_safechecker_plugin)

@@ -2,6 +2,6 @@
  (name MetaRocq.Utils)
  (package rocq-metarocq-utils)
  (modules :standard \ ByteCompare_opt)
- (theories Stdlib Ltac2 Equations ExtLib))
+ (theories micromega_plugin Stdlib Ltac2 Equations ExtLib))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 (include_subdirs qualified)

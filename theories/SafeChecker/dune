@@ -1,4 +1,4 @@
 (rocq.theory
  (name MetaRocq.SafeChecker)
  (package rocq-metarocq-safechecker)
- (theories Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.PCUIC))
+ (theories micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.PCUIC))  ; we need micromega_plugin because dune doesn't handle transitive dependencies

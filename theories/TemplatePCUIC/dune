@@ -2,7 +2,7 @@
  (name MetaRocq.TemplatePCUIC)
  (package rocq-metarocq-template-pcuic)
  (theories
-  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template
-  MetaRocq.PCUIC))
+  micromega_plugin Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template
+  MetaRocq.PCUIC))  ; we need micromega_plugin because dune doesn't handle transitive dependencies
 
 (include_subdirs qualified)
