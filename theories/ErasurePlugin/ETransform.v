@@ -1264,9 +1264,9 @@ Proof.
   eapply Forall_map, Forall_impl; tea. now intros [].
 Qed.
 
-Lemma eta_expand_env_fresh_globals Σ0 (Σ : EAst.global_declarations) :
+Lemma eta_expand_env_fresh_globals (f : EAst.global_decl -> EAst.global_decl) (Σ : EAst.global_declarations) :
   EnvMap.EnvMap.fresh_globals Σ ->
-  EnvMap.EnvMap.fresh_globals (map (on_snd (EEtaExpand.eta_decl Σ0)) Σ).
+  EnvMap.EnvMap.fresh_globals (map (on_snd f) Σ).
 Proof. apply map_on_snd_fresh_globals. Qed.
 
 (** The pass looks constructors up in the map of [p.1];
@@ -1325,6 +1325,10 @@ Proof.
   rewrite /EGlobalEnv.lookup_constructor_pars_args EEtaExpand.lookup_constructor_eta_env_gen //.
 Qed.
 
+Lemma firstorder_evalue_eta_expand_env (Σ : EAst.global_declarations) t :
+  firstorder_evalue Σ t -> firstorder_evalue (EEtaExpand.eta_expand_env Σ) t.
+Proof. rewrite EEtaExpand.eta_expand_env_spec. apply firstorder_evalue_eta_env_gen. Qed.
+
 Definition fo_ctor_tree_map (p : Transform.program GlobalContextMap.t EAst.term) : Prop :=
   firstorder_evalue p.1 p.2 /\ EEtaExpandSim.ctor_tree p.1 p.2.
 
@@ -1332,7 +1336,7 @@ Lemma fo_ctor_tree_eta (Σ : GlobalContextMap.t) fr t :
   firstorder_evalue Σ t -> EEtaExpandSim.ctor_tree Σ t ->
   fo_ctor_tree_map (GlobalContextMap.make (EEtaExpand.eta_expand_env Σ) fr, t).
 Proof.
-  intros fo ct. split; cbn.
+  intros fo ct. split; cbn; rewrite EEtaExpand.eta_expand_env_spec.
   - now apply firstorder_evalue_eta_env_gen.
   - now apply EEtaExpandSim.ctor_tree_eta_env_gen.
 Qed.

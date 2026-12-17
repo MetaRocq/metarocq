@@ -2177,7 +2177,7 @@ Section PCUICErase.
     - exfalso. rewrite EEtaExpandedFix.isEtaExp_Constructor in heta.
       move/andP: heta => [/andP [hea _] _].
       rewrite /EEtaExpandedFix.isEtaExp_app /EGlobalEnv.lookup_constructor_pars_args in hea.
-      change (EEtaExpand.eta_expand_env Σ) with (EEtaExpand.eta_env_gen Σ Σ) in hea.
+      rewrite EEtaExpand.eta_expand_env_spec in hea.
       rewrite EEtaExpand.lookup_constructor_eta_env_gen in hea.
       destruct (EGlobalEnv.lookup_constructor Σ ind c) as [[[mdecl idecl] cdecl]|] eqn:hl => //.
       move/Nat.leb_le: hea => hea.

@@ -212,7 +212,7 @@ Section PipelineLboxEta.
     { rewrite /P3. cbn [transform lambdabox_eta_expand_transform].
       now rewrite lambdabox_eta_expand_program_spec. }
     have fow3' : EFirstorder.firstorder_evalue P3.1 w3.
-    { rewrite hP3. exact (firstorder_evalue_eta_env_gen Σer Σer w3 fow3). }
+    { rewrite hP3. exact (firstorder_evalue_eta_expand_env Σer w3 fow3). }
     have e3 : EConstructorsAsBlocks.compile_evalue_box
       (ERemoveParams.strip P3.1 w3) [] = v_t.
     { rewrite compile_evalue_strip // hP3.
@@ -410,7 +410,7 @@ Section PipelineLboxEtaSyntactic.
     have [fow3 ecomp3] := eta_firstorder_evalue_strip Σer te fow.
     rewrite -eP3 in fow3 ecomp3.
     have fow3' : EFirstorder.firstorder_evalue P3.1 P3.2.
-    { rewrite {1}hP3. exact (firstorder_evalue_eta_env_gen Σer Σer _ fow3). }
+    { rewrite {1}hP3. exact (firstorder_evalue_eta_expand_env Σer _ fow3). }
     have e3 : EConstructorsAsBlocks.compile_evalue_box (ERemoveParams.strip P3.1 P3.2) [] =
       compile_value_box (PCUICExpandLets.trans_global_env Σ) v [].
     { rewrite compile_evalue_strip // {1}hP3.
@@ -1047,7 +1047,7 @@ Section PipelineLboxEtaGen.
     { cbn [transform lambdabox_eta_expand_transform].
       rewrite lambdabox_eta_expand_program_spec /=.
       eapply fo_erel_eta; [| |exact hrel|exact rel|exact val3].
-      - intros i n. apply EEtaExpand.lookup_constructor_eta_env_gen.
+      - intros i n. exact (EEtaExpand.lookup_constructor_eta_expand_env Σer i n).
       - intros kn. apply is_coind_eta_expand_env. }
     exists v'. split; [exact ev4|].
     exact (fo_erel_lambdabox_pipeline _ econf _ pr3 _ _ obs hrel3).
@@ -1231,7 +1231,7 @@ Section PipelineLboxEtaSyntacticGen.
       have h := fo_erel_eta_term Σer _ _ hrel.
       eapply fo_erel_mono; [|exact h]. intros i n np na.
       apply fo_ccond_ext.
-      - intros i' n'. apply EEtaExpand.lookup_constructor_eta_env_gen.
+      - intros i' n'. exact (EEtaExpand.lookup_constructor_eta_expand_env Σer i' n').
       - intros kn. apply is_coind_eta_expand_env. }
     exact (fo_erel_lambdabox_pipeline_tr _ econf _ pr3 hrel3).
   Qed.

@@ -655,7 +655,8 @@ Lemma lookup_inductive_pars_eta_expand_env (Σ : GlobalContextMap.t) wf kn :
     (GlobalContextMap.make (EEtaExpand.eta_expand_env Σ) wf) kn =
   GlobalContextMap.lookup_inductive_pars Σ kn.
 Proof.
-  rewrite !GlobalContextMap.lookup_inductive_pars_spec /EGlobalEnv.lookup_inductive_pars.
+  rewrite !GlobalContextMap.lookup_inductive_pars_spec /EGlobalEnv.lookup_inductive_pars /=.
+  rewrite EEtaExpand.eta_expand_env_spec.
   exact (f_equal (option_map _) (EEtaExpand.lookup_minductive_eta_env_gen Σ Σ kn)).
 Qed.
 
@@ -663,7 +664,7 @@ Lemma is_coind_eta_expand_env (Σ : EAst.global_declarations) kn :
   EGlobalEnv.is_coind (EEtaExpand.eta_expand_env Σ) kn = EGlobalEnv.is_coind Σ kn.
 Proof.
   rewrite /EGlobalEnv.is_coind /EGlobalEnv.lookup_inductive_kind.
-  now rewrite (EEtaExpand.lookup_minductive_eta_env_gen Σ Σ kn).
+  now rewrite EEtaExpand.eta_expand_env_spec (EEtaExpand.lookup_minductive_eta_env_gen Σ Σ kn).
 Qed.
 
 Lemma fo_eta_value_strip (Σ : GlobalContextMap.t) Σ' v :
@@ -788,7 +789,7 @@ Section ReadbackTheoremLboxEta.
     { rewrite /P3. cbn [transform lambdabox_eta_expand_transform].
       now rewrite lambdabox_eta_expand_program_spec. }
     have fow3' : EFirstorder.firstorder_evalue P3.1 w3.
-    { rewrite hP3. exact (firstorder_evalue_eta_env_gen Σer Σer w3 fow3). }
+    { rewrite hP3. exact (firstorder_evalue_eta_expand_env Σer w3 fow3). }
     have e3 : EConstructorsAsBlocks.compile_evalue_box
       (ERemoveParams.strip P3.1 w3) [] = v_t.
     { rewrite compile_evalue_strip // hP3.

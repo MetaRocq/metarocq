@@ -483,15 +483,15 @@ Section pipeline_obseq_lbox_eta.
       (eta_expand_env_fresh_globals _ _ (EEnvMap.GlobalContextMap.wf P2.1)).
     { rewrite eP3 lambdabox_eta_expand_program_spec //. }
     have fo3 : firstorder_evalue P3.1 w.
-    { rewrite hP3. exact (firstorder_evalue_eta_env_gen _ _ _ fo2). }
+    { rewrite hP3. exact (firstorder_evalue_eta_expand_env _ _ fo2). }
     have hpres3 : erase_preserves_inductives (PCUICExpandLets.trans_global_env Σ.1) P3.1.
-    { rewrite hP3. exact (erase_preserves_inductives_eta_env_gen _ _ _ hpres). }
+    { rewrite hP3 /= EEtaExpand.eta_expand_env_spec. exact (erase_preserves_inductives_eta_env_gen _ _ _ hpres). }
     have wf3 : @EWellformed.wellformed EWellformed.all_env_flags P3.1 0 w.
     { rewrite hP3. exact (@EEtaExpandSim.ctor_tree_wellformed_eta_env EWellformed.all_env_flags P2.1 w
            eq_refl eq_refl eq_refl eq_refl wfv2 ctor2). }
     have exp3 : EEtaExpandedFix.expanded P3.1 [] w.
     { apply (@EEtaExpandSim.ctor_tree_expanded EWellformed.all_env_flags P3.1 w eq_refl eq_refl wf3).
-      rewrite hP3. exact (EEtaExpandSim.ctor_tree_eta_env_gen P2.1 P2.1 w ctor2). }
+      rewrite hP3 /= EEtaExpand.eta_expand_env_spec. exact (EEtaExpandSim.ctor_tree_eta_env_gen P2.1 P2.1 w ctor2). }
     have E : EConstructorsAsBlocks.compile_evalue_box (ERemoveParams.strip P3.1 w) [] = v_t.
     { rewrite compile_evalue_strip //. subst w v_t.
       apply (compile_evalue_erase (PCUICExpandLets.trans_global Σ) P3.1) => //. apply wft. }
