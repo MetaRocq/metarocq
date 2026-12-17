@@ -55,7 +55,9 @@
     ## CompCert and WasmCert do not depend on MetaRocq: their own jobs build
     ## (and cache) them in parallel with MetaRocq's.  Their other
     ## dependencies are built inside these jobs.
-    rocqPackages.CertiRocq.override.version = "rocq-master";
+    ## Until CertiRocq/certirocq#306 is merged into rocq-master: the
+    ## dependency on the theory of micromega-plugin, required by Stdlib master.
+    rocqPackages.CertiRocq.override.version = "nix-micromega-plugin-rocq-master";
     rocqPackages.compcert.override.version = "master";
     ## Until it is merged into rocq-master: the dependency on the theory of
     ## micromega-plugin, required by Stdlib master.
