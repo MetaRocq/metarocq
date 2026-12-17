@@ -2,7 +2,7 @@
 
 From Stdlib Require Import List Arith Lia ssreflect ssrbool.
 From MetaRocq.Utils Require Import utils.
-From MetaRocq.Common Require Import BasicAst Kernames.
+From MetaRocq.Common Require Import BasicAst Kernames EnvMap.
 From MetaRocq.Erasure Require Import EPrimitive EAst EAstUtils EInduction ELiftSubst ECSubst
   EGlobalEnv EWellformed EProgram EEnvMap.
 From MetaRocq.Erasure Require EEtaExpandedFix.
@@ -138,20 +138,66 @@ Proof.
   apply eta_gen_ext. intros i c. now rewrite GlobalContextMap.lookup_constructor_pars_args_spec.
 Qed.
 
+(** The arities of constructors read from an [EnvMap] of the declarations, for
+    environments given as a list: [eta_expand_env] builds the map once
+    ([EnvMap.of_global_env], no freshness proof needed) instead of searching the
+    list at every constructor. [eta_expand_env_spec] relates it to [eta_env_gen]. *)
+Definition cstr_pars_args (m : EnvMap.t global_decl) (ind : inductive) (c : nat) : option (nat × nat) :=
+  match EnvMap.lookup (inductive_mind ind) m with
+  | Some (InductiveDecl mdecl) =>
+    match nth_error mdecl.(ind_bodies) (inductive_ind ind) with
+    | Some idecl =>
+      match nth_error idecl.(ind_ctors) c with
+      | Some cdecl => Some (mdecl.(ind_npars), cdecl.(cstr_nargs))
+      | None => None
+      end
+    | None => None
+    end
+  | _ => None
+  end.
+
 Definition eta_expand_env (Σ : global_declarations) : global_declarations :=
-  map (on_snd (eta_decl Σ)) Σ.
+  map (on_snd (eta_decl_gen (cstr_pars_args (EnvMap.of_global_env Σ)))) Σ.
 
 Definition eta_expand_program (p : program) : program :=
   (eta_expand_env p.1, eta p.1 [] 0 p.2).
 
+Definition eta_env_gen (Σ0 Σ : global_declarations) : global_declarations :=
+  map (on_snd (eta_decl Σ0)) Σ.
+
+Lemma lookup_of_global_env Σ kn :
+  EnvMap.lookup kn (EnvMap.of_global_env Σ) = lookup_env Σ kn.
+Proof.
+  induction Σ as [|[kn' d] Σ IH]; [reflexivity|].
+  change (EnvMap.of_global_env ((kn', d) :: Σ)) with (EnvMap.add kn' d (EnvMap.of_global_env Σ)).
+  cbn [lookup_env fst snd]. destruct (eqb_spec kn kn') as [->|neq].
+  - apply EnvMap.lookup_add.
+  - rewrite EnvMap.lookup_add_other //.
+Qed.
+
+Lemma cstr_pars_args_spec Σ ind c :
+  cstr_pars_args (EnvMap.of_global_env Σ) ind c = lookup_constructor_pars_args Σ ind c.
+Proof.
+  rewrite /cstr_pars_args lookup_of_global_env /lookup_constructor_pars_args
+    /lookup_constructor /lookup_inductive /lookup_minductive.
+  destruct lookup_env as [[]|]; cbn; try reflexivity.
+  destruct nth_error; cbn; try reflexivity.
+  destruct nth_error; reflexivity.
+Qed.
+
+(** [eta_expand_env Σ] expands every body of [Σ] with [eta Σ]. *)
+Lemma eta_expand_env_spec Σ : eta_expand_env Σ = eta_env_gen Σ Σ.
+Proof.
+  apply map_ext. intros [kn d]. rewrite /on_snd /=. f_equal.
+  apply eta_decl_gen_ext, cstr_pars_args_spec.
+Qed.
+
 Lemma eta_expand_env_map_spec Σ : eta_expand_env_map Σ = eta_expand_env Σ.
 Proof.
+  rewrite eta_expand_env_spec.
   apply map_ext. intros [kn d]. rewrite /on_snd /=. f_equal.
   apply eta_decl_gen_ext. intros i c. now rewrite GlobalContextMap.lookup_constructor_pars_args_spec.
 Qed.
-
-Definition eta_env_gen (Σ0 Σ : global_declarations) : global_declarations :=
-  map (on_snd (eta_decl Σ0)) Σ.
 
 Lemma lookup_env_eta_env_gen Σ0 Σ kn :
   lookup_env (eta_env_gen Σ0 Σ) kn = option_map (eta_decl Σ0) (lookup_env Σ kn).
@@ -181,6 +227,10 @@ Proof. now rewrite /lookup_inductive lookup_minductive_eta_env_gen. Qed.
 Lemma lookup_constructor_eta_env_gen Σ0 Σ ind c :
   lookup_constructor (eta_env_gen Σ0 Σ) ind c = lookup_constructor Σ ind c.
 Proof. now rewrite /lookup_constructor lookup_inductive_eta_env_gen. Qed.
+
+Lemma lookup_constructor_eta_expand_env Σ ind c :
+  lookup_constructor (eta_expand_env Σ) ind c = lookup_constructor Σ ind c.
+Proof. now rewrite eta_expand_env_spec lookup_constructor_eta_env_gen. Qed.
 
 Lemma lookup_projection_eta_env_gen Σ0 Σ p :
   lookup_projection (eta_env_gen Σ0 Σ) p = lookup_projection Σ p.
@@ -321,7 +371,7 @@ Section Wf.
   Theorem eta_expand_program_wf (p : eprogram) :
     wf_eprogram efl p -> wf_eprogram efl (eta_expand_program p).
   Proof using hlam happ hrel hblocks.
-    intros [wfe wft]. split; cbn.
+    intros [wfe wft]. rewrite /eta_expand_program eta_expand_env_spec. split; cbn.
     - now apply eta_env_gen_wf.
     - now apply eta_wellformed.
   Qed.
@@ -535,7 +585,7 @@ Theorem eta_expand_program_expanded {efl : EEnvFlags} (p : eprogram) :
   cstr_as_blocks = false -> has_tLazy_Force = false ->
   wf_eprogram efl p -> expanded_eprogram (eta_expand_program p).
 Proof.
-  intros hblocks hnolazy [wfe wft]. split; cbn.
+  intros hblocks hnolazy [wfe wft]. rewrite /eta_expand_program eta_expand_env_spec. split; cbn.
   - apply eta_env_gen_expanded; auto. now intros ? ?.
   - apply (eta_expanded hblocks hnolazy p.1 p.1 (eta_env_gen p.1 p.1) (fun _ _ _ H => H)
              (lookup_constructor_eta_env_gen p.1 p.1) p.2 [] 0 []); auto.
@@ -637,7 +687,7 @@ Qed.
 Lemma eta_expand_program_id {efl : EEnvFlags} (p : eprogram) :
   wf_glob p.1 -> expanded_eprogram p -> eta_expand_program p = p.
 Proof.
-  intros wf [expΣ expt]. destruct p as [Σ t]; rewrite /eta_expand_program /=.
+  intros wf [expΣ expt]. destruct p as [Σ t]; rewrite /eta_expand_program /= eta_expand_env_spec.
   f_equal.
   - eapply eta_env_gen_expanded_id; tea. now intros ? ?.
   - eapply eta_expanded_id; tea.
@@ -690,8 +740,7 @@ Lemma eta_expand_env_extends {efl : EEnvFlags} Σ Σ' :
   wf_glob Σ -> wf_glob Σ' -> extends Σ Σ' -> extends (eta_expand_env Σ) (eta_expand_env Σ').
 Proof.
   intros wf wf' ext kn d.
-  change (eta_expand_env Σ) with (eta_env_gen Σ Σ).
-  change (eta_expand_env Σ') with (eta_env_gen Σ' Σ').
+  rewrite !eta_expand_env_spec.
   rewrite !lookup_env_eta_env_gen.
   destruct (lookup_env Σ kn) as [g|] eqn:e; cbn; [|discriminate].
   intros [= <-]. rewrite (ext _ _ e) /=. f_equal.
@@ -758,7 +807,7 @@ Qed.
 
 Lemma trans_env_eta_expand_ex_env Σ :
   ExAst.trans_env (eta_expand_ex_env Σ) = eta_expand_env (ExAst.trans_env Σ).
-Proof. apply trans_env_eta_ex_gen. Qed.
+Proof. rewrite eta_expand_env_spec. apply trans_env_eta_ex_gen. Qed.
 
 Lemma wf_inductives_mapping_eta_expand_env Σ m :
   EReorderCstrs.wf_inductives_mapping Σ m ->
@@ -766,5 +815,5 @@ Lemma wf_inductives_mapping_eta_expand_env Σ m :
 Proof.
   unfold EReorderCstrs.wf_inductives_mapping, EReorderCstrs.wf_inductive_mapping.
   intros H. eapply forallb_impl; [|exact H]. intros [ind [na tags]] _.
-  now rewrite (lookup_inductive_eta_env_gen Σ Σ).
+  now rewrite eta_expand_env_spec (lookup_inductive_eta_env_gen Σ Σ).
 Qed.

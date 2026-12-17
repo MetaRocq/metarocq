@@ -1406,13 +1406,13 @@ Theorem eta_expand_eval {efl : EWellformed.EEnvFlags} Σ t v :
   wf_glob Σ -> closedn 0 t -> eval Σ t v ->
   exists v', ∥ eval (eta_expand_env Σ) (eta Σ [] 0 t) v' ∥ /\ eta_value_rel Σ v v'.
 Proof.
-  intros wfΣ Hc ev.
-  eapply (eta_simulation Σ (eta_expand_env Σ)); tea.
+  intros wfΣ Hc ev. rewrite /eta_value_rel eta_expand_env_spec.
+  eapply (eta_simulation Σ (eta_env_gen Σ Σ)); tea.
   - now eapply wellformed_closed_env.
   - intros kn. symmetry. apply (lookup_minductive_eta_env_gen Σ Σ).
   - intros c decl b Hd Hb.
     exists (eta_constant_decl Σ decl), (eta Σ [] 0 b). repeat split.
-    + unfold declared_constant, eta_expand_env in *.
+    + unfold declared_constant in *.
       rewrite (lookup_env_eta_env_gen Σ Σ) Hd //.
     + cbn. now rewrite Hb.
     + apply eta_R. intros. apply lookup_constructor_eta_env_gen.
@@ -1555,6 +1555,6 @@ Lemma ctor_tree_wellformed_eta_env {efl : EEnvFlags} Σ t :
   wellformed Σ 0 t -> ctor_tree Σ t -> wellformed (eta_expand_env Σ) 0 t.
 Proof.
   intros hb happ hlam hrel wf ct.
-  rewrite -(ctor_tree_eta_id Σ t) //.
+  rewrite eta_expand_env_spec -(ctor_tree_eta_id Σ t) //.
   now eapply (eta_wellformed hlam happ hrel hb Σ Σ t 0 [] 0).
 Qed.
