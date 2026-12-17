@@ -366,12 +366,17 @@ Set Equations Transparent.
 Section PrimIn.
   Universe i. Context {term : Type@{i}}.
 
-  Equations InPrim (x : term) (p : prim_val term) : Prop :=
-    | x | (primInt; primIntModel i) := False
-    | x | (primFloat; primFloatModel _) := False
-    | x | (primString; primStringModel _) := False
-    | x | (primArray; primArrayModel a) :=
-      x = a.(array_default) \/ In x a.(array_value).
+  (** [InPrim], [test_primIn] and [map_primIn] are plain matches on the
+      primitive's model: no dependent elimination of a proof (no
+      [noConfusion], [True_rect_dep] or [False_rect_dep]), so that code
+      using them can be certified. *)
+  Definition InPrim (x : term) (p : prim_val term) : Prop :=
+    match p.π2 with
+    | primIntModel _ => False
+    | primFloatModel _ => False
+    | primStringModel _ => False
+    | primArrayModel a => x = a.(array_default) \/ In x a.(array_value)
+    end.
 
   Lemma InPrim_primProp p P : (forall x, InPrim x p -> P x) -> primProp P p.
   Proof.
@@ -384,33 +389,37 @@ Section PrimIn.
     intros. eapply hin. intuition eauto. now right; right.
   Qed.
 
-  Equations test_primIn (p : prim_val term) (f : forall x : term, InPrim x p -> bool) : bool :=
-    | (primInt; primIntModel i) | _ := true
-    | (primFloat; primFloatModel _) | _ := true
-    | (primString; primStringModel _) | _ := true
-    | (primArray; primArrayModel a) | f :=
-      f a.(array_default) (or_introl eq_refl) && forallb_InP a.(array_value) (fun x H => f x (or_intror H)).
+  Definition test_primIn (p : prim_val term) : (forall x : term, InPrim x p -> bool) -> bool :=
+    match p.π2 as m in prim_model t return (forall x : term, InPrim x (t; m) -> bool) -> bool with
+    | primIntModel _ => fun _ => true
+    | primFloatModel _ => fun _ => true
+    | primStringModel _ => fun _ => true
+    | primArrayModel a => fun f =>
+      f a.(array_default) (or_introl eq_refl) && forallb_InP a.(array_value) (fun x H => f x (or_intror H))
+    end.
 
   Lemma test_primIn_spec p (f : term -> bool) :
     test_primIn p (fun x H => f x) = test_prim f p.
   Proof.
-    funelim (test_primIn p (fun x H => f x)); cbn => //.
+    destruct p as [? []]; cbn => //.
     rewrite forallb_InP_spec //.
   Qed.
 
-  Equations map_primIn (p : prim_val term) (f : forall x : term, InPrim x p -> term) : prim_val term :=
-    | (primInt; primIntModel i) | _ := (primInt; primIntModel i)
-    | (primFloat; primFloatModel f) | _ := (primFloat; primFloatModel f)
-    | (primString; primStringModel f) | _ := (primString; primStringModel f)
-    | (primArray; primArrayModel a) | f :=
+  Definition map_primIn (p : prim_val term) : (forall x : term, InPrim x p -> term) -> prim_val term :=
+    match p.π2 as m in prim_model t return (forall x : term, InPrim x (t; m) -> term) -> prim_val term with
+    | primIntModel i => fun _ => (primInt; primIntModel i)
+    | primFloatModel f => fun _ => (primFloat; primFloatModel f)
+    | primStringModel s => fun _ => (primString; primStringModel s)
+    | primArrayModel a => fun f =>
       (primArray; primArrayModel
         {| array_default := f a.(array_default) (or_introl eq_refl);
-          array_value := map_InP a.(array_value) (fun x H => f x (or_intror H)) |}).
+          array_value := map_InP a.(array_value) (fun x H => f x (or_intror H)) |})
+    end.
 
   Lemma map_primIn_spec p f :
     map_primIn p (fun x _ => f x) = map_prim f p.
   Proof.
-    funelim (map_primIn p _); cbn => //.
+    destruct p as [? []]; cbn => //.
     do 2 f_equal. unfold map_array_model; destruct a => //.
     rewrite map_InP_spec //.
   Qed.
