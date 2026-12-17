@@ -252,7 +252,7 @@ let interp_tm ~opaque_access (t : 'a coq_TM) : 'a tm =
   | Coq_tmInferInstance t ->
     tmBind (tmInferInstance (to_constr t))
       (function
-          None -> Obj.magic None
+          None -> Obj.magic (tmReturn None)
         | Some inst -> Obj.magic (tmMap (fun x -> Some x) (tmOfConstr inst)))
   in interp_tm t
 
