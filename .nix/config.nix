@@ -41,6 +41,8 @@
 
   bundles."rocq-dev" = {
     rocqPackages.rocq-core.override.version = "master";
+    ## Stdlib master depends on micromega-plugin master
+    rocqPackages.micromega-plugin.override.version = "master";
     rocqPackages.stdlib.override.version = "master";
     coqPackages.equations.override.version = "main";
     coqPackages.ExtLib.override.version = "master";
@@ -53,11 +55,13 @@
     ## CompCert and WasmCert do not depend on MetaRocq: their own jobs build
     ## (and cache) them in parallel with MetaRocq's.  Their other
     ## dependencies are built inside these jobs.
-    rocqPackages.CertiRocq.override.version = "rocq-master";
+    ## Until CertiRocq/certirocq#306 is merged into rocq-master: the
+    ## dependency on the theory of micromega-plugin, required by Stdlib master.
+    rocqPackages.CertiRocq.override.version = "nix-micromega-plugin-rocq-master";
     rocqPackages.compcert.override.version = "master";
-    ## Until WasmCert/WasmCert-Rocq#109 is merged into rocq-master: the fix for
-    ## the parser's level tolerance, removed in Rocq master (rocq#22711).
-    rocqPackages.wasmcert.override.version = "mattam82:fix-level-tolerance";
+    ## Until it is merged into rocq-master: the dependency on the theory of
+    ## micromega-plugin, required by Stdlib master.
+    rocqPackages.wasmcert.override.version = "mattam82:micromega-plugin";
     rocqPackages.MenhirLib.job = false;
     rocqPackages.MenhirLib.override.version = "master";
     rocqPackages.flocq.job = false;
