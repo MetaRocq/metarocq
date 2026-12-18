@@ -89,7 +89,7 @@ in
   releaseRev = v: "v${v}";
 
   propagatedBuildInputs = [
-    # Used by the runtime, and by the programs compiled with its GMP bindings
+    # Used by the runtime, and by the programs compiled with RemapBig
     pkgs.gmp
     wasmcert
     compcert
