@@ -105,7 +105,7 @@ in
     coqPackages.metarocq-vo-checker.override.version = vocheckerVersion;
     coqPackages.metarocq-vo-checker.job = true;
     coqPackages.compcert.override.version = "3.17";
-    coqPackages.wasmcert.override.version = "v2.2.1";
+    coqPackages.wasmcert.override.version = "v2.2.2";
 
     ## One job per MetaRocq package, as on main: each is built once, in
     ## parallel when possible, and CertiRocq waits for the ones it uses.
