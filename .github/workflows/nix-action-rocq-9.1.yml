@@ -24,14 +24,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -119,14 +112,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -212,14 +198,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -307,14 +286,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -376,14 +348,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -440,14 +405,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -526,14 +484,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -605,14 +556,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -687,14 +631,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -766,14 +703,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -848,14 +778,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -927,14 +850,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -1009,14 +925,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -1086,14 +995,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -1158,14 +1060,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -1216,14 +1111,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:
@@ -1302,14 +1190,7 @@ jobs:
         fetch-depth: 0
         ref: ${{ env.target_commit }}
     - name: Determine which commit to test
-      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{
-        github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url
-        }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  mergeable=$(git
-        merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} > /dev/null
-        2>&1; echo $?; git merge --abort > /dev/null 2>&1 || true)\n  if [ -z \"$merge_commit\"\
-        \ -o \"x$mergeable\" != \"x0\" ]; then\n    echo \"tested_commit=${{ github.event.pull_request.head.sha
-        }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n\
-        \  fi\nfi\n"
+      run: "if [ ${{ github.event_name }} = \"push\" ]; then\n  echo \"tested_commit=${{ github.sha }}\" >> $GITHUB_ENV\nelse\n  merge_commit=$(git ls-remote ${{ github.event.repository.html_url }} refs/pull/${{ github.event.number }}/merge | cut -f1)\n  # The runner has no git identity, which git merge needs even with --no-commit\n  if merge_log=$(git -c user.name=ci -c user.email=ci@invalid merge --no-commit --no-ff ${{ github.event.pull_request.base.sha }} 2>&1); then\n    mergeable=0\n  else\n    mergeable=$?\n  fi\n  git merge --abort > /dev/null 2>&1 || true\n  if [ -z \"$merge_commit\" ]; then\n    echo \"::warning title=Testing the head of the PR::no merge commit refs/pull/${{ github.event.number }}/merge: testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  elif [ \"x$mergeable\" != \"x0\" ]; then\n    echo \"$merge_log\"\n    echo \"::warning title=Testing the head of the PR::the PR does not merge with ${{ github.event.pull_request.base.sha }} (git merge exited with $mergeable, output above): testing the head ${{ github.event.pull_request.head.sha }} instead of its merge with ${{ github.event.pull_request.base.ref }}\"\n    echo \"tested_commit=${{ github.event.pull_request.head.sha }}\" >> $GITHUB_ENV\n  else\n    echo \"tested_commit=$merge_commit\" >> $GITHUB_ENV\n  fi\nfi\n"
     - name: Git checkout
       uses: actions/checkout@v7
       with:

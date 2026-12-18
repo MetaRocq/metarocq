@@ -135,6 +135,11 @@ in
     ## the "edited" type, and add back its top-level env PR_BODY (the PR's
     ## description, which chooses the CertiRocq version: see
     ## certirocqVersion above).
+    ## Until coq-nix-toolbox has it, also edit by hand the step "Determine
+    ## which commit to test" of each job: its trial merge with the base gets a
+    ## git identity (the runners have none, and git merge needs one even with
+    ## --no-commit: without it, the step tested the head of the PR instead of
+    ## its merge), and it warns when it tests the head.
   };
 
   ## Cachix caches to use in CI
