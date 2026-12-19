@@ -32,14 +32,14 @@ print_term (empty_ext empty_global_env) [] true
    [Universe.of_level (Level.level "MetaRocq.TestSuite.modules_sections:4")])
 0
 
-t' : nat
-t : nat
-u : nat
-A.t' : nat
-A.t : nat
-A.t'' : nat
-A.t' : nat
-A.t : nat
+t' : nat | 0
+t : nat | 0
+u : nat | 0
+A.t' : nat | 0
+A.t : nat | 0
+A.t'' : nat | 0
+A.t' : nat | 0
+A.t : nat | 0
 (MPdot (MPfile ["modules_sections"; "TestSuite"; "MetaRocq"]) "B")
 (MPdot (MPfile ["modules_sections"; "TestSuite"; "MetaRocq"]) "S")
 (MPdot (MPfile ["modules_sections"; "TestSuite"; "MetaRocq"]) "X")
