@@ -222,21 +222,21 @@ Inductive comparison(0 parameters,computational, elimination into any sort) :=
 | Eq 0 arguments
 | Lt 0 arguments
 | Gt 0 arguments
-Definition Corelib.BinNums.PosDef.Pos.compare_cont := fun r => fun x => fun y => (let fix compare_cont { struct 2 } := 
-fun r0 => fun x0 => fun y0 => match x0 with 
-xI p  => match y0 with 
+Definition Corelib.BinNums.PosDef.Pos.compare_cont := fun r => fun x => (let fix compare_cont { struct 1 } := 
+fun r0 => fun x0 => fun y => match x0 with 
+xI p  => match y with 
 xI q  => compare_cont r0 p q
  | xO q  => compare_cont Gt p q
  | xH => Gt
 end
 
- | xO p  => match y0 with 
+ | xO p  => match y with 
 xI q  => compare_cont Lt p q
  | xO q  => compare_cont r0 p q
  | xH => Gt
 end
 
- | xH => match y0 with 
+ | xH => match y with 
 xI q  => Lt
  | xO q  => Lt
  | xH => r0
@@ -244,7 +244,7 @@ end
 
 end
 
- in compare_cont) r x y
+ in compare_cont) r x
 Definition Corelib.BinNums.PosDef.Pos.compare := Corelib.BinNums.PosDef.Pos.compare_cont Eq
 Definition MetaRocq.TestSuite.vs.prio1000 := MetaRocq.TestSuite.vs.Z2id (Zpos[(xO[(xO[(xO[(xI[(xO[(xI[(xI[(xI[(xI[xH])])])])])])])])])])
 Definition MetaRocq.TestSuite.vs.prio1001 := MetaRocq.TestSuite.vs.Z2id (Zpos[(xI[(xO[(xO[(xI[(xO[(xI[(xI[(xI[(xI[xH])])])])])])])])])])
