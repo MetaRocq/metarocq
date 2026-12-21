@@ -115,7 +115,9 @@ in
   src = if theoriesOnly then theoriesSource else filtered;
 })).overrideAttrs (o: {
   nativeBuildInputs = (o.nativeBuildInputs or [ ])
-    ++ optional useTheoriesCache CertiRocq-theories;
+    ++ optional useTheoriesCache CertiRocq-theories
+    # For the wrapper of the certirocq command (see installPhase)
+    ++ optional bootstrap pkgs.makeWrapper;
   # Rocq warns about COQPATH, deprecated, which the setup hooks of the Rocq packages set
   # along with ROCQPATH: its directories go to ROCQPATH
   preBuild = (o.preBuild or "") + ''
@@ -157,14 +159,44 @@ in
   '' else dune "short" "build -p ${packages} @runtest") + ''
     runHook postCheck
   '';
-  # The plugin with CompCert's verified backend for CompileIO (COMPCERT_BACKEND=1), and the
-  # tests of CompileIO through the Asm route (tests/fo_io), with CompCert's sources from the
-  # compcert package, of the same version as the submodule. This plugin replaces the default
-  # one in the build directory, so the check runs after the installation of the default one.
-  # Its start and its result are marked in the log, the result also as an annotation of the
-  # CI run.
-  doInstallCheck = !bootstrap && !theoriesOnly;
-  installCheckPhase = optionalString (!bootstrap) ''
+  # With the bootstrap, the installed certirocq command, in an environment emptied of
+  # the variables of the build, so that it runs with what its wrapper gives it: it
+  # evaluates a definition of a source file with each compiler, with the verified
+  # pipeline (CompCert), and compiles it to an executable, which runs.
+  # Otherwise, the plugin with CompCert's verified backend for CompileIO
+  # (COMPCERT_BACKEND=1), and the tests of CompileIO through the Asm route (tests/fo_io),
+  # with CompCert's sources from the compcert package, of the same version as the
+  # submodule. This plugin replaces the default one in the build directory, so the check
+  # runs after the installation of the default one. Its start and its result are marked in
+  # the log, the result also as an annotation of the CI run.
+  doInstallCheck = !theoriesOnly;
+  installCheckPhase = if bootstrap then ''
+    runHook preInstallCheck
+    echo "===== the installed certirocq command, in an empty environment ====="
+    certirocq() {
+      ( set -x; env -i PATH=${makeBinPath [ pkgs.coreutils ]} HOME="$TMPDIR" TMPDIR="$TMPDIR" \
+          $out/bin/certirocq "$@" )
+    }
+    # A copy of tests/cli/Programs.v without a .vo, as tests/cli/source makes it
+    expected=$PWD/tests/cli/expected
+    mkdir "$TMPDIR/smoke"
+    cp tests/cli/Programs.v "$TMPDIR/smoke/"
+    pushd "$TMPDIR/smoke"
+    certirocq eval Programs.v demo1 > eval_demo1.txt
+    diff -u "$expected/eval_source_demo1.txt" eval_demo1.txt
+    for c in unverified-remap ocaml vanilla-ocaml; do
+      certirocq eval --compiler $c Programs.v demo1 | diff -u eval_demo1.txt -
+    done
+    certirocq eval Programs.v demo2 > eval_demo2.txt
+    certirocq eval --verified Programs.v demo2 | diff -u eval_demo2.txt -
+    certirocq compile -o list_sum Programs.v list_sum
+    ./list_sum
+    certirocq compile --target wasm -o list_sum.wasm Programs.v list_sum
+    [ "$(head -c 4 list_sum.wasm | od -An -c | tr -d " ")" = "\\0asm" ]
+    popd
+    echo "===== the installed certirocq command: passed ====="
+    runHook postInstallCheck
+  '' else ''
     runHook preInstallCheck
     echo "===== COMPCERT_BACKEND=1: the plugin with CompCert's backend, and tests/fo_io through the Asm route ====="
     rm -rf submodules/CompCert
@@ -182,11 +214,31 @@ in
     fi
     runHook postInstallCheck
   '';
-  # The bootstrap only tests: there is nothing to install
+  # The bootstrap installs all the packages, with the certirocq command, so that
+  # `nix-build` (whose default job is the bootstrap: see default.nix) gives
+  # ./result/bin/certirocq. The command is a Rocq toplevel which loads the theories
+  # and the plugins of the compilers when it runs: its wrapper gives it the load paths
+  # of the build (those of $out and of the dependencies), in place of those of the
+  # environment (whose libraries, of another Rocq, would clash with them: other
+  # libraries are given with -Q and -R), the C compilers (clang, and
+  # CompCert's ccomp for --verified), OCaml and ocamlfind (eval links the compiled
+  # program into a plugin, which ocamlopt links with the C compiler of stdenv) and GMP,
+  # for the programs that use it, through the variables of Nix's compiler wrappers.
   installPhase = ''
     runHook preInstall
-  '' + (if bootstrap then ''
-    mkdir -p $out
+  '' + (if bootstrap then dune "short" "build -p ${allPackages} @install" + ''
+    dune install --prefix=$out --libdir $OCAMLFIND_DESTDIR ${replaceStrings [","] [" "] allPackages}
+    mkdir $out/lib/coq/
+    mv $OCAMLFIND_DESTDIR/coq $out/lib/coq/${coq.coq-version}
+    wrapProgram $out/bin/certirocq \
+      --set OCAMLPATH "$OCAMLFIND_DESTDIR''${OCAMLPATH:+:$OCAMLPATH}" \
+      --set ROCQPATH "$out/lib/coq/${coq.coq-version}/user-contrib''${ROCQPATH:+:$ROCQPATH}" \
+      --unset COQPATH --unset ROCQLIB --unset COQLIB --unset OCAMLFIND_CONF \
+      --prefix PATH : ${makeBinPath [
+        pkgs.clang compcert coq.ocamlPackages.findlib coq.ocamlPackages.ocaml pkgs.stdenv.cc
+      ]} \
+      --prefix NIX_CFLAGS_COMPILE_${pkgs.clang.suffixSalt} " " "-isystem ${getDev pkgs.gmp}/include" \
+      --prefix NIX_LDFLAGS_${pkgs.clang.suffixSalt} " " "-L${getLib pkgs.gmp}/lib"
   '' else if theoriesOnly then ''
     rm -rf $out/dune-cache/temp
   '' else ''
