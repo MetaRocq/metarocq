@@ -9,7 +9,10 @@ From Equations Require Import Equations.
 
 Class abstract_guard_impl :=
   { guard_impl : FixCoFix -> global_env_ext -> context -> mfixpoint term -> bool ;
-    guard_correct : forall fix_cofix Σ Γ mfix, guard fix_cofix Σ Γ mfix <-> guard_impl fix_cofix Σ Γ mfix
+    (* Only this direction is needed for the soundness of the type checker.  When
+       guard_impl refuses, the checker reports an error without a proof that the
+       term is ill-typed (TypeError_unproved2 in PCUICTypeChecker). *)
+    guard_correct : forall fix_cofix Σ Γ mfix, guard_impl fix_cofix Σ Γ mfix -> guard fix_cofix Σ Γ mfix
   }.
 
 Definition fake_guard_impl : FixCoFix -> global_env_ext -> context -> mfixpoint term -> bool
@@ -531,7 +534,7 @@ Next Obligation.
         eapply declared_univ_cstr_levels_subset. lsets. reflexivity. }
 Qed.
 
-Next Obligation. apply guard_correct. Qed.
+Next Obligation. now apply guard_correct. Qed.
 
 Program Global Instance optimized_abstract_env_prop {cf:checker_flags} {guard : abstract_guard_impl} :
   @abstract_env_prop _ _ _ optimized_abstract_env_struct :=
@@ -566,7 +569,7 @@ Qed.
 Next Obligation.
   rewrite (abstract_env_is_consistent_correct X.(wf_env_reference)) //.
 Qed.
-Next Obligation. eapply guard_correct. Qed.
+Next Obligation. now eapply guard_correct. Qed.
 
 Definition canonical_abstract_env_impl {cf:checker_flags} {guard : abstract_guard_impl} : abstract_env_impl :=
   (reference_impl ; reference_impl_ext ; canonical_abstract_env_struct ; canonical_abstract_env_prop).

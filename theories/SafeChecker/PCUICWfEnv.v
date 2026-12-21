@@ -115,7 +115,7 @@ Class abstract_env_prop {cf:checker_flags} (abstract_env_impl abstract_env_ext_i
     consistent (UnivConstraintSet.union (global_uctx Σ).2 udecl.2) <-> abstract_env_is_consistent X udecl;
 
   abstract_env_guard_correct X {Σ} (wfΣ : abstract_env_ext_rel X Σ) fix_cofix Γ mfix :
-      guard fix_cofix Σ Γ mfix <-> abstract_env_guard X fix_cofix Γ mfix;
+      abstract_env_guard X fix_cofix Γ mfix -> guard fix_cofix Σ Γ mfix;
   abstract_primitive_constant_correct X tag Σ :
     abstract_env_ext_rel X Σ -> abstract_primitive_constant X tag = PCUICEnvironment.primitive_constant Σ tag
   }.

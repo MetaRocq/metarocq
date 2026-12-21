@@ -63,7 +63,7 @@ Axiom fake_abstract_guard_impl_properties:
   {
     guard_impl := PCUICWfEnvImpl.fake_guard_impl
   }.
-Next Obligation. eapply fake_abstract_guard_impl_properties. Qed.
+Next Obligation. intros; now apply fake_abstract_guard_impl_properties. Qed.
 
 Definition infer_and_print_template_program_with_guard {cf} {nor} :=
   @SafeTemplateChecker.infer_and_print_template_program cf nor fake_abstract_guard_impl.
