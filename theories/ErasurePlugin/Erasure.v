@@ -1319,8 +1319,8 @@ PCUICTyping.guard fix_cofix Σ Γ mfix <-> fake_guard_impl fix_cofix Σ Γ mfix.
 
 
 Global Program Instance fake_guard_impl : abstract_guard_impl :=
-{| guard_impl := fake_guard_impl |}.
-Next Obligation. now apply fake_guard_impl_properties. Qed.
+two_way_guard_impl fake_guard_impl _.
+Next Obligation. apply fake_guard_impl_properties. Qed.
 
 (** Ideally we'd have a MetaRocq template program that generates a proof of Strong Normalization for the particular program we're erasing.  For now we just axiomatize SN. *)
 Axiom fake_normalization : PCUICSN.Normalization.

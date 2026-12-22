@@ -36,7 +36,7 @@ Definition kername_of_string (s : string) : kername :=
   (MPfile [], s).
 
 Global Program Instance fake_guard_impl : abstract_guard_impl :=
-{| guard_impl := fake_guard_impl |}.
+two_way_guard_impl fake_guard_impl _.
 Next Obligation. Admitted.
 
 Global Existing Instance normalization. (* to convert from Normalization to NormalizationIn *)

@@ -38,6 +38,7 @@ Class abstract_env_struct {cf:checker_flags} (abstract_env_impl abstract_env_ext
   abstract_env_level_mem : abstract_env_ext_impl -> Level.t -> bool;
   abstract_env_check : abstract_env_ext_impl -> UnivConstraint.t -> bool;
   abstract_env_guard : abstract_env_ext_impl -> FixCoFix -> context -> mfixpoint term -> bool;
+  abstract_env_guard_two_way : bool;
   abstract_env_is_consistent : abstract_env_impl -> LevelSet.t * UnivConstraintSet.t -> bool ;
 
 }.
@@ -116,6 +117,9 @@ Class abstract_env_prop {cf:checker_flags} (abstract_env_impl abstract_env_ext_i
 
   abstract_env_guard_correct X {Σ} (wfΣ : abstract_env_ext_rel X Σ) fix_cofix Γ mfix :
       abstract_env_guard X fix_cofix Γ mfix -> guard fix_cofix Σ Γ mfix;
+  abstract_env_guard_complete X {Σ} (wfΣ : abstract_env_ext_rel X Σ) fix_cofix Γ mfix :
+      abstract_env_guard_two_way = true ->
+      guard fix_cofix Σ Γ mfix -> abstract_env_guard X fix_cofix Γ mfix;
   abstract_primitive_constant_correct X tag Σ :
     abstract_env_ext_rel X Σ -> abstract_primitive_constant X tag = PCUICEnvironment.primitive_constant Σ tag
   }.

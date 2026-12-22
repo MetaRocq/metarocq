@@ -60,10 +60,8 @@ Axiom fake_abstract_guard_impl_properties:
       PCUICWfEnvImpl.fake_guard_impl fix_cofix Σ Γ mfix.
 
 #[local,program] Instance fake_abstract_guard_impl : PCUICWfEnvImpl.abstract_guard_impl :=
-  {
-    guard_impl := PCUICWfEnvImpl.fake_guard_impl
-  }.
-Next Obligation. intros; now apply fake_abstract_guard_impl_properties. Qed.
+  PCUICWfEnvImpl.two_way_guard_impl PCUICWfEnvImpl.fake_guard_impl _.
+Next Obligation. eapply fake_abstract_guard_impl_properties. Qed.
 
 Definition infer_and_print_template_program_with_guard {cf} {nor} :=
   @SafeTemplateChecker.infer_and_print_template_program cf nor fake_abstract_guard_impl.

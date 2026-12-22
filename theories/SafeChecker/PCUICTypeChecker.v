@@ -30,32 +30,39 @@ From Stdlib Require Import Program.
 Local Set Keyed Unification.
 Set Equations Transparent.
 
-(* The type checker's result type.  Besides Checked_comp2, and TypeError_comp2, which
-   carries a proof that the term is ill-typed, TypeError_unproved2 is an error that
-   carries no such proof.  Only the guard check produces it, since abstract_guard_impl
-   only provides guard_impl = true -> guard.  Functions outside the type checker
-   (reduce_to_univ, reduce_to_prod, reduce_to_ind, retyping, erasure) keep
-   PCUICErrors.typing_result_comp; their results are lifted with
-   typing_result_comp_lift2. *)
-Inductive typing_result_comp2 (A : Type) :=
+(* The type checker's result type.  [TypeError_comp2] carries a proof that the term is
+   ill-typed.  [TypeError_unproved2] does not: only the guard check produces it, and
+   only when the guard implementation is not two-way (see [abstract_guard_impl]).
+   With a two-way guard, [typing_result_comp2_two_way] gives back a [typing_result_comp].
+   Functions outside the type checker (reduce_to_univ, reduce_to_prod, reduce_to_ind,
+   retyping, erasure) keep [typing_result_comp]; their results are lifted with
+   [typing_result_comp_lift2]. *)
+Inductive typing_result_comp2 (two_way : bool) (A : Type) :=
 | Checked_comp2 (a : A)
 | TypeError_comp2 (t : type_error) (a : A -> False)
-| TypeError_unproved2 (t : type_error).
-Global Arguments Checked_comp2 {A} a.
-Global Arguments TypeError_comp2 {A} t a.
-Global Arguments TypeError_unproved2 {A} t.
+| TypeError_unproved2 (t : type_error) (h : two_way = false).
+Global Arguments Checked_comp2 {two_way A} a.
+Global Arguments TypeError_comp2 {two_way A} t a.
+Global Arguments TypeError_unproved2 {two_way A} t h.
 
-Definition typing_result_comp_lift2 {A : Type} (t : typing_result_comp A) : typing_result_comp2 A :=
+Definition typing_result_comp_lift2 {two_way} {A : Type} (t : typing_result_comp A) : typing_result_comp2 two_way A :=
   match t with
   | Checked_comp a => Checked_comp2 a
   | TypeError_comp e a => TypeError_comp2 e a
   end.
 
-Coercion typing_error_forget2 {A : Type} (t : typing_result_comp2 A) : typing_result A :=
+Definition typing_result_comp2_two_way {A : Type} (t : typing_result_comp2 true A) : typing_result_comp A :=
+  match t with
+  | Checked_comp2 a => Checked_comp a
+  | TypeError_comp2 e a => TypeError_comp e a
+  | TypeError_unproved2 e h => False_rect _ (diff_true_false h)
+  end.
+
+Coercion typing_error_forget2 {two_way} {A : Type} (t : typing_result_comp2 two_way A) : typing_result A :=
   match t with
   | Checked_comp2 a => Checked a
   | TypeError_comp2 e _ => TypeError e
-  | TypeError_unproved2 e => TypeError e
+  | TypeError_unproved2 e _ => TypeError e
   end.
 
 (* Import MonadNotation. *)
@@ -280,13 +287,16 @@ Section Typecheck.
   Ltac specialize_Σ wfΣ :=
     repeat match goal with | h : _ |- _ => specialize (h _ wfΣ) end.
 
+  Local Notation two_way :=
+    (abstract_env_guard_two_way (abstract_env_impl := X_type.π1) (abstract_env_ext_impl := X_type.π2.π1)).
+  Local Notation typing_result_comp2 := (typing_result_comp2 two_way).
   Local Notation ret := Checked_comp2 (only parsing).
   Local Notation raise := (fun e => TypeError_comp2 e _) (only parsing).
 
   Local Notation "x <- c1 ;; c2" := (
     match c1 with
       | TypeError_comp2 e absurd => raise e
-      | TypeError_unproved2 e => TypeError_unproved2 e
+      | TypeError_unproved2 e h => TypeError_unproved2 e h
       | Checked_comp2 x => c2
     end)
     (at level 100, c1 at next level, right associativity).
@@ -1552,6 +1562,19 @@ Section Typecheck.
     now exists t.
   Qed.
 
+  (* A refusal is proved only if the guard implementation is two-way. *)
+  Definition check_guard fix_cofix Γ mfix (e : type_error)
+    : typing_result_comp2 (forall Σ (wfΣ : abstract_env_ext_rel X Σ), guard fix_cofix Σ Γ mfix).
+  Proof.
+    destruct (abstract_env_guard X fix_cofix Γ mfix) eqn:Hguard.
+    - apply Checked_comp2. abstract (intros Σ wfΣ; now eapply abstract_env_guard_correct).
+    - destruct two_way eqn:Htwo_way.
+      + apply (TypeError_comp2 e).
+        abstract (intros Hg; destruct (abstract_env_ext_exists X) as [[Σ wfΣ]];
+          pose proof (abstract_env_guard_complete X wfΣ fix_cofix Γ mfix Htwo_way (Hg Σ wfΣ)); congruence).
+      + exact (TypeError_unproved2 e eq_refl).
+  Defined.
+
   Equations infer (Γ : context) (HΓ : forall Σ (wfΣ : abstract_env_ext_rel X Σ), ∥ wf_local Σ Γ ∥) (t : term)
   : typing_result_comp2 ({ A : term & forall Σ (wfΣ : abstract_env_ext_rel X Σ), ∥ Σ ;;; Γ |- t ▹ A ∥ }) by struct t :=
 
@@ -1610,7 +1633,7 @@ Section Typecheck.
 
   infer Γ HΓ (tConstruct ind k u) with lookup_ind_decl ind := {
     | TypeError_comp2 e absurd := raise e ;
-    | TypeError_unproved2 e := TypeError_unproved2 e ;
+    | TypeError_unproved2 e h := TypeError_unproved2 e h ;
     | Checked_comp2 (mdecl;(idecl;decl))
         with inspect (nth_error idecl.(ind_ctors) k) := {
     | exist (Some cdecl) HH :=
@@ -1656,7 +1679,7 @@ Section Typecheck.
 
   infer Γ HΓ (tProj p c) with lookup_ind_decl p.(proj_ind) := {
     | TypeError_comp2 e absurd := raise e ;
-    | TypeError_unproved2 e := TypeError_unproved2 e ;
+    | TypeError_unproved2 e h := TypeError_unproved2 e h ;
     | Checked_comp2 (mdecl;(idecl;decl))
       with inspect (nth_error idecl.(ind_projs) p.(proj_arg)) := {
         | exist None _ := raise (Msg "projection not found") ;
@@ -1679,15 +1702,9 @@ Section Typecheck.
     | exist (Some decl) Hnth :=
       wf_types <- check_mfix_types infer Γ HΓ mfix ;;
       wf_bodies <- check_mfix_bodies infer Γ HΓ mfix _ (fix_context mfix) _ ;;
-      (* An unguarded fixpoint is refused without a proof of ill-typedness. *)
-      match (if abstract_env_fixguard X Γ mfix as b return typing_result_comp2 (is_true b)
-             then ret eq_refl else TypeError_unproved2 (Msg "Unguarded fixpoint")) with
-      | TypeError_comp2 e _ => TypeError_unproved2 e
-      | TypeError_unproved2 e => TypeError_unproved2 e
-      | Checked_comp2 guarded =>
+      guarded <- check_guard PCUICTyping.Fix Γ mfix (Msg "Unguarded fixpoint") ;;
       wffix <- check_eq_true (wf_fixpoint_gen (abstract_env_lookup X) mfix) (Msg "Ill-formed fixpoint: not defined on a mutually inductive family") ;;
-      ret (dtype decl; _)
-      end };
+      ret (dtype decl; _) };
 
   infer Γ HΓ (tCoFix mfix n)
     with inspect (nth_error mfix n) := {
@@ -1695,15 +1712,9 @@ Section Typecheck.
     | exist (Some decl) Hnth :=
       wf_types <- check_mfix_types infer Γ HΓ mfix ;;
       wf_bodies <- check_mfix_bodies infer Γ HΓ mfix _ (fix_context mfix) _ ;;
-      (* An unguarded cofixpoint is refused without a proof of ill-typedness. *)
-      match (if abstract_env_cofixguard X Γ mfix as b return typing_result_comp2 (is_true b)
-             then ret eq_refl else TypeError_unproved2 (Msg "Unguarded cofixpoint")) with
-      | TypeError_comp2 e _ => TypeError_unproved2 e
-      | TypeError_unproved2 e => TypeError_unproved2 e
-      | Checked_comp2 guarded =>
+      guarded <- check_guard PCUICTyping.CoFix Γ mfix (Msg "Unguarded cofixpoint") ;;
       wfcofix <- check_eq_true (wf_cofixpoint_gen (abstract_env_lookup X) mfix) (Msg "Ill-formed cofixpoint: not producing values in a mutually coinductive family") ;;
       ret (dtype decl; _)
-      end
     };
 
   infer Γ HΓ (tPrim p) with inspect (abstract_primitive_constant X p.π1) :=
@@ -2738,8 +2749,6 @@ Section Typecheck.
   Next Obligation.
     pose proof (heΣ _ wfΣ) as [heΣ].
     cbn in *. specialize_Σ wfΣ ; sq.
-    unfold abstract_env_fixguard in guarded.
-    apply (abstract_env_guard_correct X wfΣ) in guarded.
     constructor; auto.
     - eapply All_impl with (1 := wf_types); cbn.
       intros.
@@ -2753,6 +2762,12 @@ Section Typecheck.
     destruct (abstract_env_ext_exists X) as [[Σ wfΣ]].
     cbn in *. specialize_Σ wfΣ ; sq.
     apply absurd. erewrite abstract_wf_fixpoint; eauto.
+    now inversion X1.
+  Qed.
+  Next Obligation.
+    destruct (abstract_env_ext_exists X) as [[Σ wfΣ]].
+    cbn in *. specialize_Σ wfΣ ; sq.
+    apply absurd. intros Σ' wfΣ'. erewrite (abstract_env_ext_irr _ wfΣ' wfΣ).
     now inversion X1.
   Qed.
   Next Obligation.
@@ -2787,8 +2802,6 @@ Section Typecheck.
   Next Obligation.
     pose proof (heΣ _ wfΣ) as [heΣ].
     cbn in *. specialize_Σ wfΣ ; sq.
-    unfold abstract_env_cofixguard in guarded.
-    apply (abstract_env_guard_correct X wfΣ) in guarded.
     constructor; auto.
     - eapply All_impl with (1 := wf_types); cbn.
       intros.
@@ -2802,6 +2815,12 @@ Section Typecheck.
     destruct (abstract_env_ext_exists X) as [[Σ wfΣ]].
     cbn in *. specialize_Σ wfΣ ; sq.
     apply absurd. erewrite abstract_wf_cofixpoint; eauto.
+    now inversion X1.
+  Qed.
+  Next Obligation.
+    destruct (abstract_env_ext_exists X) as [[Σ wfΣ]].
+    cbn in *. specialize_Σ wfΣ ; sq.
+    apply absurd. intros Σ' wfΣ'. erewrite (abstract_env_ext_irr _ wfΣ' wfΣ).
     now inversion X1.
   Qed.
   Next Obligation.
