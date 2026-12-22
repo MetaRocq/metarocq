@@ -87,7 +87,7 @@ Ltac set_head_match c :=
   end.
 
 Arguments infer_type {cf nor X_type X normalization_in infer}.
-About Checked_comp.
+About Checked_comp2.
 
 (** We construct a proof of typing entirely within Rocq, calling the typechecker to produce the derivation *)
 Lemma identity_typing (u := UnivLvl.of_level univ):

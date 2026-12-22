@@ -53,7 +53,7 @@ Definition make_wf_env_ext (Σ : global_env_ext) : EnvCheck wf_env_ext wf_env_ex
 Ltac abs_checked_comp H :=
     let t := eval cbv delta [H] in H in
     match t with
-    | Checked_comp ((?t; ?prf)) =>
+    | Checked_comp2 ((?t; ?prf)) =>
       let Hc := fresh in set (Hc := prf) in H; clearbody Hc; cbn in H, Hc
     end.
 
