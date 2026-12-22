@@ -1402,8 +1402,7 @@ Axiom fake_guard_correct : forall (fix_cofix : FixCoFix) (Σ : global_env_ext)
       guard fix_cofix Σ Γ mfix <-> fake_guard_impl fix_cofix Σ Γ mfix.
 
 Instance fake_guard_impl_instance : abstract_guard_impl :=
-  {| guard_impl := fake_guard_impl;
-     guard_correct := fake_guard_correct |}.
+  two_way_guard_impl fake_guard_impl fake_guard_correct.
 
 Axiom fake_normalization : PCUICSN.Normalization.
 Global Existing Instance fake_normalization.

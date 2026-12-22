@@ -7,10 +7,25 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICEquality PCUICRed
 From MetaRocq.SafeChecker Require Import PCUICEqualityDec PCUICWfEnv.
 From Equations Require Import Equations.
 
+(* A guard checker must be sound: what it accepts is guarded.  [guard_two_way] says
+   whether it is also complete.  If it is, the type checker proves that the terms
+   it refuses are ill-typed; if not, a guard refusal comes without that proof. *)
 Class abstract_guard_impl :=
   { guard_impl : FixCoFix -> global_env_ext -> context -> mfixpoint term -> bool ;
-    guard_correct : forall fix_cofix Σ Γ mfix, guard fix_cofix Σ Γ mfix <-> guard_impl fix_cofix Σ Γ mfix
+    guard_two_way : bool ;
+    guard_correct : forall fix_cofix Σ Γ mfix, guard_impl fix_cofix Σ Γ mfix -> guard fix_cofix Σ Γ mfix ;
+    guard_complete : guard_two_way = true ->
+      forall fix_cofix Σ Γ mfix, guard fix_cofix Σ Γ mfix -> guard_impl fix_cofix Σ Γ mfix
   }.
+
+Definition two_way_guard_impl
+  (impl : FixCoFix -> global_env_ext -> context -> mfixpoint term -> bool)
+  (correct : forall fix_cofix Σ Γ mfix, guard fix_cofix Σ Γ mfix <-> impl fix_cofix Σ Γ mfix)
+  : abstract_guard_impl :=
+  {| guard_impl := impl ;
+     guard_two_way := true ;
+     guard_correct := fun fix_cofix Σ Γ mfix => proj2 (correct fix_cofix Σ Γ mfix) ;
+     guard_complete := fun _ fix_cofix Σ Γ mfix => proj1 (correct fix_cofix Σ Γ mfix) |}.
 
 Definition fake_guard_impl : FixCoFix -> global_env_ext -> context -> mfixpoint term -> bool
   := fun fix_cofix Σ Γ mfix => true.
@@ -222,6 +237,7 @@ Program Global Instance canonical_abstract_env_struct {cf:checker_flags} {guard 
     fun Σ => check_univ_cstr (reference_impl_ext_graph Σ) ;
   abstract_env_level_mem := fun Σ l => global_ext_levels_mem (reference_impl_env_ext Σ) l;
   abstract_env_guard := fun Σ fix_cofix => guard_impl fix_cofix (reference_impl_env_ext Σ);
+  abstract_env_guard_two_way := guard_two_way;
   abstract_env_ext_rel := fun X Σ => Σ = reference_impl_env_ext X;
   abstract_env_init := fun cs retro H =>
     build_reference_impl {| ulvls := cs ;
@@ -351,6 +367,7 @@ Program Global Instance optimized_abstract_env_struct {cf:checker_flags} {guard 
  abstract_env_check X := abstract_env_check X.(wf_env_ext_reference);
  abstract_env_level_mem X := abstract_env_level_mem X.(wf_env_ext_reference);
  abstract_env_guard := fun Σ fix_cofix => guard_impl fix_cofix (wf_env_ext_reference Σ);
+ abstract_env_guard_two_way := guard_two_way;
  abstract_env_ext_rel X := abstract_env_ext_rel X.(wf_env_ext_reference);
 
  abstract_env_init := wf_env_init;
@@ -531,7 +548,8 @@ Next Obligation.
         eapply declared_univ_cstr_levels_subset. lsets. reflexivity. }
 Qed.
 
-Next Obligation. apply guard_correct. Qed.
+Next Obligation. now apply guard_correct. Qed.
+Next Obligation. now apply guard_complete. Qed.
 
 Program Global Instance optimized_abstract_env_prop {cf:checker_flags} {guard : abstract_guard_impl} :
   @abstract_env_prop _ _ _ optimized_abstract_env_struct :=
@@ -566,7 +584,8 @@ Qed.
 Next Obligation.
   rewrite (abstract_env_is_consistent_correct X.(wf_env_reference)) //.
 Qed.
-Next Obligation. eapply guard_correct. Qed.
+Next Obligation. now eapply guard_correct. Qed.
+Next Obligation. now eapply guard_complete. Qed.
 
 Definition canonical_abstract_env_impl {cf:checker_flags} {guard : abstract_guard_impl} : abstract_env_impl :=
   (reference_impl ; reference_impl_ext ; canonical_abstract_env_struct ; canonical_abstract_env_prop).

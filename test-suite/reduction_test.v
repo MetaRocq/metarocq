@@ -23,9 +23,7 @@ From MetaRocq.SafeChecker Require Import PCUICEqualityDec PCUICWfReduction PCUIC
 From MetaRocq.SafeCheckerPlugin Require Import SafeTemplateChecker.
 
 #[local,program] Instance fake_abstract_guard_impl : PCUICWfEnvImpl.abstract_guard_impl :=
-  {
-    guard_impl := PCUICWfEnvImpl.fake_guard_impl
-  }.
+  PCUICWfEnvImpl.two_way_guard_impl PCUICWfEnvImpl.fake_guard_impl _.
 Next Obligation. todo "this axiom is inconsitent, only used to make infer compute". Qed.
 #[local,program] Instance assume_normalization {nor} : @PCUICSN.Normalization default_checker_flags nor.
 Next Obligation. todo "we should write a Template Monad program to prove normalization for the particular program being inferred, rather than axiomatizing it". Qed.

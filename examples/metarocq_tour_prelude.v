@@ -36,7 +36,7 @@ Definition kername_of_string (s : string) : kername :=
   (MPfile [], s).
 
 Global Program Instance fake_guard_impl : abstract_guard_impl :=
-{| guard_impl := fake_guard_impl |}.
+two_way_guard_impl fake_guard_impl _.
 Next Obligation. Admitted.
 
 Global Existing Instance normalization. (* to convert from Normalization to NormalizationIn *)
@@ -53,7 +53,7 @@ Definition make_wf_env_ext (Σ : global_env_ext) : EnvCheck wf_env_ext wf_env_ex
 Ltac abs_checked_comp H :=
     let t := eval cbv delta [H] in H in
     match t with
-    | Checked_comp ((?t; ?prf)) =>
+    | Checked_comp2 ((?t; ?prf)) =>
       let Hc := fresh in set (Hc := prf) in H; clearbody Hc; cbn in H, Hc
     end.
 
